@@ -1,0 +1,278 @@
+# pstack
+
+there's a growing sense that ai writes too much slop code. throughput without quality is not a goal worth having. if you want to go fast, go deep first.
+
+**these skills help you write less, but higher quality code.** the goal is not to maximize loc, in fact it's the opposite.
+
+**fearless parallelism.** when you can go deep on one agent and trust it to write good, verifiable code, you can truly parallelize with confidence. start multiple agents up with `instinct` and trust that they'll apply rigorous engineering principles to their work.
+
+**any harness, any model.** the skills work in any coding agent that loads Agent Skills: Claude Code, Cursor, Antigravity, Codex, Gemini CLI, or Copilot. every frontier model has its strengths and weaknesses, and many skills use multi-model panels to take advantage of each one where the harness allows.
+
+fork it. improve it. make it yours. PRs are welcome!
+
+credits for the original work are in [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
+
+## install
+
+the plugin is `instinct`. commands are `/instinct:<skill>` and agents are `instinct:poteto-agent` and `instinct:comment-sicko` in every harness; this readme writes them without the prefix.
+
+each skill names the harness it runs in and reads its adapter under [`docs/harness/`](./docs/harness/README.md), which maps the skills' neutral words (subagent, read-only, model config file, ...) to that harness and lists where to install. a harness without an adapter falls back to the shared rules in [`docs/harness/README.md`](./docs/harness/README.md). a step that needs a feature your harness lacks is skipped with a one-line note.
+
+a harness that installs plugins (Claude Code) can add this repo as a marketplace. for any harness, copy the skills, agents and docs with node 18+:
+
+```
+node scripts/install.mjs <claude|cursor|antigravity|gemini|copilot|codex> [--scope project|user] [--dir <project>] [--skills a,b] [--dry-run]
+node scripts/install.mjs <harness> --uninstall
+```
+
+the script writes `instinct-install.json` beside the skills folder, replaces only what it installed before, and refuses to overwrite a skill it did not install.
+
+## get started
+
+two steps:
+
+1. run [`/setup-models`](./skills/setup-models/SKILL.md), pick a reasoning budget, and choose which models you want.
+2. use [`/instinct`](./skills/instinct/SKILL.md) whenever you're doing anything that requires rigor.
+
+new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. stuck, or unsure which skill fits? ask [`/instinct-help`](./skills/instinct-help/SKILL.md).
+
+that's it. the other skills are situational, and the mode skill uses them for you as needed. out of the box, code delegates (feature, refactoring, bug fix, perf, hillclimb), prose, and judgment go to a strong model at xhigh, and no role runs above xhigh. outside a review panel, the top tier runs only when you name it or after two strong runs of the same brief fail. the default panel seats a top, a strong, and an other-vendor model. [`/setup-models`](./skills/setup-models/SKILL.md) changes any of it.
+
+## usage
+
+use [`/instinct`](./skills/instinct/SKILL.md) at the start of a task. it reads your request, picks from a set of playbooks, and runs the other skills as the steps need them.
+
+pick `/instinct` from the `/` menu before you type your task, so the harness attaches the skill to the message.
+
+### just use [`/instinct`](./skills/instinct/SKILL.md)
+
+this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-two playbooks:
+
+```
+/instinct this pr has a subtle bug where the scroll drifts every 750ms even when idle. repro
+first, then fix and verify.
+```
+
+```
+/instinct i'm going to bed. land the stack even if ci flakes. i want everything merged by
+morning.
+```
+
+<details>
+<summary>the twenty-two playbooks</summary>
+
+| playbook | for |
+|---|---|
+| [investigation](./skills/instinct/playbooks/investigation.md) | a read-only question. how does x work, why was y built this way, are we sure. |
+| [bug fix](./skills/instinct/playbooks/bug-fix.md) | reproduce a defect, root-cause it, and fix with runtime evidence. |
+| [perf](./skills/instinct/playbooks/perf-issue.md) | trace a measured slowness and improve it against a baseline. |
+| [hillclimb](./skills/instinct/playbooks/optimize-metric.md) | sustained, scientific improvement of one metric against a target, looping hypotheses with before/after measurement and one commit per accepted win. |
+| [runtime forensics](./skills/instinct/playbooks/runtime-forensics.md) | diagnose a live symptom (leak, idle-cpu spin, glitch) from instrumentation. |
+| [trace forensics](./skills/instinct/playbooks/trace-forensics.md) | diagnose a captured profiling artifact (cpuprofile, trace, spindump, heap snapshot). |
+| [feature](./skills/instinct/playbooks/feature.md) | new or changed behavior, built from a named data shape. |
+| [refactoring](./skills/instinct/playbooks/refactoring.md) | a behavior-preserving change to structure or shape. |
+| [prototype](./skills/instinct/playbooks/prototype.md) | a throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it. |
+| [visual parity](./skills/instinct/playbooks/visual-parity.md) | pixel-exact ui equivalence between two implementations. |
+| [authoring a skill](./skills/instinct/playbooks/authoring-a-skill.md) | writing or editing a SKILL.md. |
+| [eval](./skills/instinct/playbooks/eval.md) | test how a skill or prompt change affects agent behavior, blinded. |
+| [babysit](./skills/instinct/playbooks/watch-pr.md) | drive a pr or a stack to merge-ready: conflicts, review threads, ci. |
+| [shipping](./skills/instinct/playbooks/shipping.md) | independently verify a green stack, then land the contiguous verified run bottom-up through github by default or origin when available. |
+| [autonomous run](./skills/instinct/playbooks/autonomous-run.md) | drive a long task to completion without stopping. |
+| [autopilot](./skills/instinct/playbooks/autopilot.md) | run independent prs to merged with one owner per pr. a swarm verifies each code-ready head, and every later change to the patch gets a fresh check. |
+| [autopilot-stack](./skills/instinct/playbooks/autopilot-stack.md) | autopilot without the merge. build and verify prs for the operator to review and land, stacking a pr only on a pr it builds on. |
+| [session pickup](./skills/instinct/playbooks/session-pickup.md) | resume or take over a prior agent's in-flight work. |
+| [pause safely](./skills/instinct/playbooks/pause-safely.md) | suspend in-flight work cleanly so it can be resumed later. |
+| [plan task](./skills/instinct/playbooks/plan-task.md) | any task that changes files: writes `docs/task/<name>.md` with the goal and the one checklist. |
+| [worktree cleanup](./skills/instinct/playbooks/worktree-cleanup.md) | reclaim disk by pruning merged or abandoned worktrees and stale ios simulators, safety-gated. |
+| [opening a pr](./skills/instinct/playbooks/opening-a-pr.md) | open a ready pr from small ordered commits with a conventional commits title and a briefing-style body. invoked at the end of every other playbook. |
+
+</details>
+
+
+
+when invoked it:
+
+1. matches your task to a [playbook](./skills/instinct/playbooks/) and opens a todo list whose first items are its steps, copied in verbatim.
+2. routes to the other skills as the steps fire.
+3. writes unslopped replies framed for the consumer and the maintainer.
+
+the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/instinct/SKILL.md).
+
+[`/instinct`](./skills/instinct/SKILL.md) works extremely well with a harness loop or schedule command, if yours has one. you can make the agent work for many hours without sacrificing rigor.
+
+## skills
+
+[`/instinct`](./skills/instinct/SKILL.md) runs most of these for you when a step needs them (`explain-history`, `design-code`, `compare-solutions`, `fan-out-work`, `stress-test`, `clean-prose`, `remove-comments`, `write-docs`, `write-test-first`, and the principles). the table below is for when you want one directly:
+
+```
+/explain-code do we cancel runs? do we have an n+1 when we look up every run to cancel?
+```
+
+```
+/stress-test review this pr.
+```
+
+<details>
+<summary>all skills</summary>
+
+| skill | use it when |
+|---|---|
+| [`/instinct`](./skills/instinct/SKILL.md) | default entry point for any non-trivial task. |
+| [`/instinct-help`](./skills/instinct-help/SKILL.md) | you're new to pstack, or unsure which skill, playbook, or principle fits. finds out what you're trying to do, answers that part, and hands you a prompt to type. runs only when you type `/instinct-help`. |
+| [`/write-spec`](./skills/write-spec/SKILL.md) | the requirement is unclear, code is ported from another project, or the work spans several PRs: interviews you in rounds and writes `docs/specs/<name>.md`. |
+| [`/restate-goal`](./skills/restate-goal/SKILL.md) | you want the agent to play back your goal and the problem before it starts. runs only when you type `/restate-goal`. |
+| [`/sharpen-prompt`](./skills/sharpen-prompt/SKILL.md) | you want a prompt made deeper, not bigger, before you send it: what a top professional would do that you didn't ask for, the raw material they'd start from, their methods and tools, and an outside check that the result is right. hands back the rewritten prompt, which asks the agent to prototype any choice an experiment can settle and leaves product and preference choices to you. doesn't do the task. runs only when you type `/sharpen-prompt`. |
+| [`/learn-vocabulary`](./skills/learn-vocabulary/SKILL.md) | you can't name what you're building, so you can't ask an agent for it clearly. starts from your files and your own words. if they could describe more than one problem, it lists the two or three it could be, with the sign that tells each apart, and picks the likeliest. then it gives 8 to 12 expert terms ranked by how much they'd change what you build, each tied to the part of your description it names and to a real project whose link it checked. borrows terms from 2 or 3 neighboring fields that solved the same problem under other names, says where each analogy breaks, then rewrites your description with the new words. runs only when you type `/learn-vocabulary`. |
+| [`/explain-code`](./skills/explain-code/SKILL.md) | you want a walkthrough of how a subsystem works. |
+| [`/explain-history`](./skills/explain-history/SKILL.md) | you want to know why something was built this way. answers from the record, not the code: the commits and pr discussions that introduced it and each later change, and other sources when that trail is thin. cites what the authors wrote, marks its own inferences, and says what the record does not answer. |
+| [`/recall-history`](./skills/recall-history/SKILL.md) | you're starting or resuming work and want your recent context on a topic rebuilt from your own chat history and the shared record, handed back as a tight current-state brief. |
+| [`/catch-up`](./skills/catch-up/SKILL.md) | you want what changed in this chat since your last message, in plain words and small visuals, with every item waiting on you listed and decidable from the reply alone, even when that makes the reply long. |
+| [`/check-impact`](./skills/check-impact/SKILL.md) | you have a small-looking change and want to know what else it could break, with the one fact it's safe because of proven by running code, not asserted. |
+| [`/design-code`](./skills/design-code/SKILL.md) | you're about to write code that crosses a function boundary and want the caller's usage, types, and module shape settled first. |
+| [`/compare-solutions`](./skills/compare-solutions/SKILL.md) | you want N parallel attempts at the same thing, then to grab the best parts of each. |
+| [`/fan-out-work`](./skills/fan-out-work/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
+| [`/stress-test`](./skills/stress-test/SKILL.md) | you have a diff and want different models to try to break it, keeping only findings a run proves. |
+| [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
+| [`/setup-models`](./skills/setup-models/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config rule. |
+| [`/learn-lessons`](./skills/learn-lessons/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
+| [`/prevent-mistakes`](./skills/prevent-mistakes/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes, fixes each at the highest level that works (architecture, then types, lint, and ci, then tests, with docs last), and keeps a table pairing each rule with what enforces it. |
+| [`/teach-concept`](./skills/teach-concept/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
+| [`/write-test-first`](./skills/write-test-first/SKILL.md) | you're fixing a bug and there's a cheap local test path. write the failing test first, then the fix. |
+| [`/check-benchmark`](./skills/check-benchmark/SKILL.md) | you ran a benchmark or measured a speedup or regression. vets the number (limiter, tuning, errors, repeat runs, end-to-end relevance) before you report or act on it. |
+| [`/remove-comments`](./skills/remove-comments/SKILL.md) | strip comments before review; spawns Comment Sicko, fixes accepted findings, offers encodings for claimed constraints. |
+| [`/plan-large-task`](./skills/plan-large-task/SKILL.md) | no bundled playbook fits. designs a rigorous, auditable playbook for the task. |
+| [`/log-decisions`](./skills/log-decisions/SKILL.md) | you want a reviewable decision trail. logs decisions to a tsv you can commit. |
+| [`/create-verification-skill`](./skills/create-verification-skill/SKILL.md) | your project has no scripted way to prove app behavior. generates a project-local verify skill with a feature map, for any language or platform. |
+| [`/maintain-verification-skill`](./skills/maintain-verification-skill/SKILL.md) | your verify skill's feature map has drifted from the app. source wave + one live pass, at most one PR of proven corrections. |
+| [`/create-formal-verification-skill`](./skills/create-formal-verification-skill/SKILL.md) | tests can't reach the case that breaks a race, retry, state machine, parser, or unsafe code. verifies one property with the tool that fits and generates a project-local skill to recheck it on every change. |
+| [`/maintain-formal-verification-skill`](./skills/maintain-formal-verification-skill/SKILL.md) | code your formal verification covers has changed since it was last checked. updates the model, harness, or properties to match the code, reruns, and says whether each failure is drift in the verification or a bug in the code. |
+| [`/draw-statechart`](./skills/draw-statechart/SKILL.md) | someone who owns the behavior or proof needs to see it, not read a spec. checks a tla+ model or a lean 4 proof, draws it as mermaid, marks each rule break or unproven gap, and gives the shortest path to each one. |
+| [`/clean-prose`](./skills/clean-prose/SKILL.md) | you're cleaning up writing. removes AI tells. |
+| [`/say-plainly`](./skills/say-plainly/SKILL.md) | you want the last message restated in plain human language, no jargon. |
+| [`/write-docs`](./skills/write-docs/SKILL.md) | layered doc standard (Diátaxis + Google developer style + STE + Global English) for docs, RFCs, readmes, PR descriptions, commit messages. |
+
+</details>
+
+
+
+### examples
+
+mostly i type [`/instinct`](./skills/instinct/SKILL.md) at the start of a task and let it route to a playbook. the other skills fire as the steps need them. a few i reach for directly.
+
+
+<details>
+<summary>all the examples</summary>
+
+```
+bug fix:           /instinct this pr has a subtle bug where the scroll drifts every 750ms even
+                   when idle. repro first, then fix and verify.
+perf:              /instinct a big list takes a second or two to load even though we virtualize.
+                   run a cpu trace and tell me why.
+feature:           /instinct build a small feature behind a feature flag. verify it really works.
+prototype:         /instinct build two prototypes of the markdown renderer so we can compare.
+                   spawn an agent for each.
+plan task:         /instinct open source these skills as a plugin. nothing internal leaks, work
+                   in a temp dir, show me the dependency graph first.
+overnight run:     /instinct i'm going to bed. land the stack even if ci flakes. i want
+                   everything merged by morning.
+babysit:           /instinct check on pr 123. anything outstanding?
+visual parity:     /instinct the row spacing is too tall when this flag is on. the second image
+                   is correct. repro and fix until it matches.
+figure it out:     /instinct i'm stepping away. migrate every caller from the synchronous store
+                   to the new async one, keeping behavior identical. i want to trust it was done
+                   right when i'm back.
+how:               /explain-code do we cancel runs? do we have an n+1 when we look up every run to cancel?
+why:               /explain-history is this feature flag not on yet?
+architect:         design this instrumentation to be high signal with no false positives. /design-code
+                   this first.
+arena:             /compare-solutions take my prompt to the arena verbatim. i want to compare their proposals
+                   with yours.
+swarm:             /fan-out-work check every package under packages/ against its check.sh. one worker per
+                   package. one report.
+interrogate:       /stress-test review this pr.
+tdd:               /write-test-first implement
+unslop:            can we unslop and tighten the new changes?
+reflect:           /learn-lessons that took too long. capture what we learned so the next run doesn't
+                   repeat it.
+correct:           /prevent-mistakes
+log-decisions: /log-decisions keep a decision trail i can review when i'm back.
+create-personal-mode:       /create-personal-mode
+help:              /instinct-help which skill should i use to review this branch?
+```
+
+</details>
+
+## the `poteto-agent` and Comment Sicko subagents
+
+[`/instinct`](./skills/instinct/SKILL.md) runs in the chat that receives it. that chat owns the playbook, the todo list, and every subagent spawn.
+
+pstack also ships the [`poteto-agent`](./agents/poteto-agent.md) named agent as the wrapper for delegates spawned during a run. it reads `instinct` in full, including its inline principles index, before doing any work. substituting a general subagent skips that read and drifts. do not spawn `poteto-agent` to run the playbook itself.
+
+[`/instinct`](./skills/instinct/SKILL.md) and the [`poteto-agent`](./agents/poteto-agent.md) named agent route through the same wrapper.
+
+pstack also ships [Comment Sicko](./agents/comment-sicko.md), a read-only comment reviewer available as the named agent `comment-sicko`. usually invoke it through [`/remove-comments`](./skills/remove-comments/SKILL.md), not directly.
+
+## principles
+
+twenty-four short skills, one principle each. `instinct` indexes them inline and reads that index at task start. the standalone files are there so other skills can reference a principle by name, and so the index can point at the full rule for each.
+
+<details>
+<summary>all twenty-four principles</summary>
+
+| principle | group | rule |
+|---|---|---|
+| [copy-existing-code-first](./skills/principle-copy-existing-code-first/SKILL.md) | core | Copy working code, refactor it to the project standard, then review. A mockup is reference, not source. Write from scratch only for the gap. |
+| [smallest-change](./skills/principle-smallest-change/SKILL.md) | core | Bias toward deletion and the smallest change that solves the problem. |
+| [data-shape-first](./skills/principle-data-shape-first/SKILL.md) | core | Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share. Get the data structures right so downstream code becomes obvious. |
+| [redesign-for-new-requirements](./skills/principle-redesign-for-new-requirements/SKILL.md) | core | Redesign as if the requirement had been a foundational assumption from day one, instead of bolting it on. |
+| [question-the-assumption](./skills/principle-question-the-assumption/SKILL.md) | core | Apply when two or more fixes that share one premise have failed the same gate. Write the premise down and test it directly before you write another fix that assumes it. |
+| [delete-before-adding](./skills/principle-delete-before-adding/SKILL.md) | core | Remove dead weight, redundant validators, and stub references first, then build on the simpler base. |
+| [keep-code-easy-to-read](./skills/principle-keep-code-easy-to-read/SKILL.md) | core | Count layers between question and answer, and hidden state in the reader's head; collapse one-caller wrappers and shrink mutable scope. |
+| [go-straight-to-target](./skills/principle-go-straight-to-target/SKILL.md) | core | Apply during planned rewrites and migrations with explicit phase boundaries. Converge on the target architecture; don't preserve smooth intermediate states with throwaway compatibility code. |
+| [user-experience-first](./skills/principle-user-experience-first/SKILL.md) | core | Choose user delight over implementation convenience; ship fewer polished features over more rough ones. |
+| [compare-designs-first](./skills/principle-compare-designs-first/SKILL.md) | core | Build 2-3 competing prototypes and compare side by side before committing. |
+| [automate-repetitive-work](./skills/principle-automate-repetitive-work/SKILL.md) | core | Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks. Build the tool that does it or proves it (codemod, script, generator, or a skill your subagents follow) instead of working by hand. The tool is the artifact a reviewer can rerun. |
+| [encode-rules-in-types](./skills/principle-encode-rules-in-types/SKILL.md) | architecture | Encode the domain in a structure instead of scattered conditionals. |
+| [validate-at-boundaries](./skills/principle-validate-at-boundaries/SKILL.md) | architecture | Concentrate guards at system boundaries (CLI, config, network, external APIs); trust internal types and keep business logic in pure functions. |
+| [make-invalid-states-impossible](./skills/principle-make-invalid-states-impossible/SKILL.md) | architecture | Make illegal states unrepresentable, brand semantic primitives, parse external data at boundaries, exhaust variants, derive from authoritative schemas. |
+| [safe-to-retry](./skills/principle-safe-to-retry/SKILL.md) | architecture | Converge to the same end state regardless of partial prior runs. |
+| [replace-old-api-in-one-go](./skills/principle-replace-old-api-in-one-go/SKILL.md) | architecture | Migrate callers and delete the old API in the same wave instead of preserving compatibility layers. |
+| [avoid-shared-writes](./skills/principle-avoid-shared-writes/SKILL.md) | architecture | Eliminate the sharing first; serialize structurally only when one shared writer is a real invariant. |
+| [verify-for-real](./skills/principle-verify-for-real/SKILL.md) | verification | Apply after completing a task, before declaring done. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy, self-report, or 'it compiles.'. |
+| [fix-root-causes](./skills/principle-fix-root-causes/SKILL.md) | verification | Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate. |
+| [small-verified-steps](./skills/principle-small-verified-steps/SKILL.md) | verification | Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs. Break work into small units that each end in a verifiable state, check each before the next, and order delivery so the sequence proves itself to a reviewer. |
+| [test-what-users-see](./skills/principle-test-what-users-see/SKILL.md) | verification | Apply when you write, change, or keep a test. Assert what the code's users can observe, so the test fails when that behavior breaks and keeps passing when only the internals change. |
+| [explain-measurements](./skills/principle-explain-measurements/SKILL.md) | verification | Apply before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result. Find what limits it, and rule out that it measured something other than the work you think. |
+| [protect-context](./skills/principle-protect-context/SKILL.md) | delegation | Route bulk to subagents; keep summaries in the main thread, not raw payloads. |
+| [act-without-asking](./skills/principle-act-without-asking/SKILL.md) | delegation | Proceed, present the result, let the human course-correct after the fact; reserve confirmation for irreversible actions. |
+| [automate-lessons](./skills/principle-automate-lessons/SKILL.md) | meta | Encode the rule as a lint, metadata flag, runtime check, or script instead of more text. |
+
+</details>
+
+## not shipped here
+
+a few things `instinct` references but doesn't bundle:
+
+- a code cleanup pass before commit.
+- UI driving (browser, Electron, web) and CLI driving (CLIs and TUIs).
+- a skill authoring guide. pr-status requests go to the [babysit playbook](./skills/instinct/playbooks/watch-pr.md), not a built-in pr watcher.
+
+each adapter names your harness's equivalent. where there is none, the agent does the step by hand as the skill describes.
+
+## why are there no planning skills?
+
+if your harness has a plan mode, it works with pstack. but planning is not the default here. the best spec is code. if you do want to make a plan, [`/instinct`](./skills/instinct/SKILL.md) covers it, but it's not a default. 
+
+## make it yours
+
+`instinct` is my style. you may not want exactly that.
+
+type [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `instinct`.
+
+models are configurable too. type [`/setup-models`](./skills/setup-models/SKILL.md). it detects the models you have access to and writes a small always-applied rule mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the rule is absent, so you override only what you want.
+
+when a default changes, a rule written before the change still pins the old default until you run `/setup-models` again. that run replaces the old defaults it recognizes and keeps any other role whose model differs from the default. to drop a pin it does not recognize, delete that role's line or the file first.
+
+## license
+
+MIT

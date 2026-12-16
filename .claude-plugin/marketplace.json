@@ -1,0 +1,11 @@
+{
+  "name": "instinct",
+  "owner": { "name": "instinct team" },
+  "plugins": [
+    {
+      "name": "instinct",
+      "source": "./",
+      "description": "Team skills for the Problem → Design Doc → Plan → Code lifecycle"
+    }
+  ]
+}
