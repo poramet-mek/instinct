@@ -1,7 +1,7 @@
 {
   "name": "instinct",
   "description": "Fork of pstack (MIT, Lauren Tan): rigorous agent workflows and principles",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "author": {
     "name": "poramet"
   },

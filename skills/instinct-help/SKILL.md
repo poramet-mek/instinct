@@ -93,6 +93,7 @@ The default answer is `/instinct`, which runs most of the others when its steps 
 | Pick a model for each role and a reasoning budget | [`/setup-models`](../setup-models/SKILL.md) |
 | Turn their own working habits into a personal mode skill | [`/create-personal-mode`](../create-personal-mode/SKILL.md) |
 | Turn what a finished task taught into skill edits | [`/learn-lessons`](../learn-lessons/SKILL.md) |
+| Find where the architecture makes change hard, rank by history, and plan the refactor | [`/find-better-architecture`](../find-better-architecture/SKILL.md) |
 | Stop agents from repeating the same mistakes in this repo | [`/prevent-mistakes`](../prevent-mistakes/SKILL.md) |
 | Find their way around pstack | `/instinct-help` |
 
