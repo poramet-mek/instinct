@@ -4,6 +4,8 @@ instinct works in any coding agent. Skills never name a harness's tools, paths, 
 
 Adapters: [Claude Code](claude-code.md) · [Cursor](cursor.md) · [Antigravity](antigravity.md) · [Codex](codex.md) · [Gemini CLI](gemini-cli.md) · [Copilot](copilot.md)
 
+Overlay: [Orca](orca.md), used on top of one of these adapters when the session runs inside Orca.
+
 ## Choosing an adapter
 
 Once per session, before following a skill:
@@ -11,6 +13,7 @@ Once per session, before following a skill:
 1. Name your harness from your own tool list and system prompt: Claude Code, Cursor, Antigravity, Codex, Gemini CLI, or Copilot.
 2. Read `docs/harness/<harness>.md` (`claude-code`, `cursor`, `antigravity`, `codex`, `gemini-cli`, `copilot`) and map each neutral word with its table.
 3. Unknown harness, or a word with no row → use the fallback rules below, and say which harness you assumed.
+4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `docs/harness/orca.md`. Its rows and rules win over your harness's adapter and over the playbooks.
 
 Never pass a field the tool schema rejects. Rows marked unverified or unofficial may be wrong: if the real tool disagrees, trust the tool.
 

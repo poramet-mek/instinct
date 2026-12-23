@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only worktree prune audit. Classifies every git worktree by size, merge
-# state, uncommitted work, remote/PR state, and the most recent chat that
-# operated in it. Emits a table sorted by size with a suggested bucket. Never
+# state, uncommitted work, remote/PR state, open Orca agents, and the most
+# recent chat that operated in it. Emits a table with a suggested bucket. Never
 # deletes anything; deletion stays a human-gated step in the playbook.
 #
 # Usage: worktree-audit.sh [-b|--base <ref>] [repo-path]
@@ -28,7 +28,7 @@ cd "$repo" || exit 1
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "error: not a git repo: $repo" >&2; exit 1; }
 
 # Main worktree is the first entry; everything else is a candidate.
-main_wt=$(git worktree list --porcelain | awk '/^worktree /{print $2; exit}')
+main_wt=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
 
 if [ -z "$base" ]; then
 	for cand in "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main origin/master; do
@@ -69,15 +69,61 @@ elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
+# Worktrees Orca manages, as "<state>\t<path>" with state in-use or managed.
+# Any failure to read them sets orca_state=unknown, which clears nothing for
+# deletion. Bare `orca` on Linux outside Orca is the GNOME screen reader.
+orca_cmd="${ORCA_CLI_COMMAND:-}"
+if [ -z "$orca_cmd" ]; then
+	if [ -z "${ORCA_TERMINAL_HANDLE:-}" ] && [ "$(uname -s)" = Linux ]; then orca_cmd=orca-ide; else orca_cmd=orca; fi
+fi
+norm_path() {
+	case "$(uname -s)" in
+	MINGW*|MSYS*|CYGWIN*) printf '%s' "$1" | tr '\\A-Z' '/a-z' ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+orca_rows=$(mktemp)
+orca_state=absent
+if [ -n "${ORCA_CLI_COMMAND:-}" ] || command -v "$orca_cmd" >/dev/null 2>&1; then
+	orca_state=unknown
+	if raw=$("$orca_cmd" worktree ps --environment local --limit 10000 --json 2>/dev/null) \
+		&& printf '%s' "$raw" | node -e '
+			const r = JSON.parse(require("fs").readFileSync(0, "utf8")).result;
+			if (r.truncated !== false) process.exit(1);
+			for (const w of r.worktrees) {
+				const idle = w.agents.length === 0 && w.liveTerminalCount === 0
+					&& w.unverifiableTerminalCount === 0 && w.isPinned === false;
+				console.log((idle ? "managed" : "in-use") + "\t" + w.path);
+			}' > "$orca_rows" 2>/dev/null; then
+		orca_state=known
+	else
+		echo "warn: could not read Orca's worktrees; nothing is marked safe" >&2
+	fi
+fi
+
+# in-use, managed, "-" (not Orca's), or "?" (Orca could not be read).
+orca_status() {
+	[ "$orca_state" = absent ] && { echo "-"; return; }
+	[ "$orca_state" = unknown ] && { echo "?"; return; }
+	local want found=- state p
+	want=$(norm_path "$1")
+	while IFS=$'\t' read -r state p; do
+		[ "$(norm_path "$p")" = "$want" ] || continue
+		found=$state
+		[ "$state" = in-use ] && break
+	done < "$orca_rows"
+	echo "$found"
+}
+
 # Transcripts dir: ~/.cursor/projects/<slugified-repo-path>/agent-transcripts.
 slug=$(printf '%s' "$main_wt" | sed 's#^/##; s#/#-#g')
 transcripts="$HOME/.cursor/projects/$slug/agent-transcripts"
 now=$(date +%s)
 
 echo "# base: $base"
-printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tLAST_CHAT\tBUCKET\tWORKTREE\n"
+printf "SIZE\tAGE\tMERGED\tDIRTY\tREMOTE\tPR\tORCA\tLAST_CHAT\tBUCKET\tWORKTREE\n"
 
-git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt; do
+git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while read -r wt; do
 	[ "$wt" = "$main_wt" ] && continue
 
 	size=$(du -sh "$wt" 2>/dev/null | awk '{print $1}')
@@ -119,16 +165,20 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
 	fi
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
 
+	orca=$(orca_status "$wt")
+
 	case "$dirty" in wip:*) bucket=hold-wip ;; *)
 		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
-			if [ "$recent" = yes ]; then bucket=verify-recent-chat
+			if [ "$orca" = in-use ]; then bucket=hold-orca
+			elif [ "$orca" = "?" ]; then bucket=verify-orca
+			elif [ "$recent" = yes ]; then bucket=verify-recent-chat
 			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
 			else bucket=review; fi ;;
 		esac ;;
 	esac
 
-	printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
-		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$last" "$bucket" "$wt"
+	printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
+		"$size" "$age" "$merged" "$dirty" "$remote" "$pr" "$orca" "$last" "$bucket" "$wt"
 done | sort -t$'\t' -k1,1 -rh
 
-rm -f "$prs"
+rm -f "$prs" "$orca_rows"

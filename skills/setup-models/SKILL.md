@@ -13,6 +13,8 @@ Write the *model config file* (`instinct-models.md`; the harness adapter names i
 
 Enumerate the models you can pass when you spawn a *subagent* in this session. That is the dependable source. If the harness also exposes a models API or CLI that lists the user's entitled models, prefer it for completeness. If you cannot detect any, ask the user to paste the model names they have access to. Never write a real model you have not confirmed is available. Map each detected model to a tier (`top`, `strong`, `fast`, or `other-vendor` for a model from a different vendor than the parent) and note which efforts it accepts. The aliases `inherit-parent` and `auto` (*inherit*) are always valid even though they are not detected models.
 
+Inside Orca (`ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set), also run `agent installed` and `agent models` with the Orca CLI, as `../../docs/harness/orca.md` describes. Each result is a detected model written `<agent>:<model>`, and `<agent>:default` is valid for every installed agent. Use these for `other-vendor`, judging the vendor by the model's maker, not by the agent's name.
+
 ### 2. Load current state
 
 The default role-to-model mapping is the file shape shown in step 5 below. If the *model config file* already exists, read it and treat its `# budget` line and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
@@ -38,11 +40,11 @@ Every other value is the user's choice and stays, including every `inherit-paren
 
 ### 4. Validate
 
-Every real model written must be in the detected set and at `xhigh` or below. `inherit-parent` and `auto` always pass. If a chosen real model is not available, stop and ask again.
+Every real model written must be in the detected set and at `xhigh` or below. `inherit-parent` and `auto` always pass. `<agent>:default` passes when that agent is installed, and takes no effort. If a chosen real model is not available, stop and ask again.
 
 ### 5. Write the file
 
-Write the *model config file* in the form the harness adapter names (so it loads in every session), with the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels instinct uses. Each value is a detected model plus effort; the defaults below are written as `<tier> <effort>`. Overwrite the whole file so re-runs stay idempotent. Shape:
+Write the *model config file* in the form the harness adapter names (so it loads in every session), with the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels instinct uses. Each value is a detected model plus effort; the defaults below are written as `<tier> <effort>`. When any value names an Orca agent, add the comment line `# <agent>:<model> values run as Orca workers, see docs/harness/orca.md`. Overwrite the whole file so re-runs stay idempotent. Shape:
 
 ```
 # pstack model configuration. One line per role. Delete a line to fall back to the skill default.

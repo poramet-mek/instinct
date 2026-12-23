@@ -18,6 +18,8 @@ the plugin is `instinct`. commands are `/instinct:<skill>` and agents are `insti
 
 each skill names the harness it runs in and reads its adapter under [`docs/harness/`](./docs/harness/README.md), which maps the skills' neutral words (subagent, read-only, model config file, ...) to that harness and lists where to install. a harness without an adapter falls back to the shared rules in [`docs/harness/README.md`](./docs/harness/README.md). a step that needs a feature your harness lacks is skipped with a one-line note.
 
+inside [Orca](./docs/harness/orca.md), an extra overlay lets one session hand roles to agents from other vendors (Claude, Grok, Antigravity, ...) as Orca workers. set who plays which role with `<agent>:<model>` values in the model config file.
+
 a harness that installs plugins (Claude Code) can add this repo as a marketplace. for any harness, copy the skills, agents and docs with node 18+:
 
 ```
