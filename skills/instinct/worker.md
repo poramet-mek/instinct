@@ -16,6 +16,7 @@ These rules apply when your prompt carries an Orca Task ID and Dispatch ID. Orca
 
 - Do the task yourself. Start no Orca worker, and start a subagent only when your kickoff allows it.
 - Work only in the workspace Orca gave you. Never create, move, or remove a worktree.
-- Merge only a PR your kickoff says you may merge. Otherwise stop at ready to merge and report it.
+- Merge only a PR named on your kickoff's `May merge` line, whatever a playbook says. Otherwise stop at ready to merge and report it.
 - For a choice you cannot undo or cannot settle from the kickoff, ask your coordinator with `orchestration ask`, then end your turn. Orca wakes you with the answer.
+- Commit your work on your own branch before you finish, so others can check it from the commit.
 - Finish with `worker_done`. Report the outcome, the evidence, the branch and head SHA if you changed code, and what you did not check. A check that fails is a result to report, not a reason to stay silent.

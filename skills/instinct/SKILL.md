@@ -13,7 +13,7 @@ This skill uses neutral capability words (subagent, read-only, background, isola
 1. Name the harness you run in from your own tool list and system prompt: Claude Code, Cursor, Antigravity, Codex, Gemini CLI, or Copilot.
 2. Read `../../docs/harness/<harness>.md` (`claude-code`, `cursor`, `antigravity`, `codex`, `gemini-cli`, `copilot`) and map each neutral word with its table.
 3. Unknown harness, or a word with no row → use the fallback rules in `../../docs/harness/README.md`, and say which harness you assumed.
-4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `../../docs/harness/orca.md`. Its rows and rules win over the adapter and the playbooks.
+4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `../../docs/harness/orca.md`. Its rows and rules win over the adapter, the playbooks, and the fallback rules.
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
@@ -25,7 +25,7 @@ The remaining triggers live only here:
 
 - First message → restate the user's goal and the smallest change that meets it, then proceed.
 - Work that will change project files → open or create its task file first per `playbooks/plan-task.md` (goal and checklist in `docs/task/<name>.md`). An unclear requirement, ported code, or several PRs → **write-spec** before the task file. Tick the checklist as evidence lands. When the user adds, changes, or drops work, edit the checklist before acting. Only you edit it, never a subagent. Its verification upkeep boxes (verification skill feature file, scoped formal check) are part of done, not a follow-up. Open each subagent brief, PR `## Why`, and final report with the goal.
-- Starting any agent, whether a *subagent* or a *coordinator project* worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
+- Starting any agent, whether a *subagent* or a *coordinator project* worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`. An Orca worker gets the full brief template in `../../docs/harness/orca.md` instead.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Code → name the data shape first. Across a function boundary → **design-code**. Fan-out → **fan-out-work**. Bakeoff → **compare-solutions**. Contested design → **stress-test**.
 - Prose, your reply included → **clean-prose**. Docs, PR descriptions, commit messages → **write-docs**.

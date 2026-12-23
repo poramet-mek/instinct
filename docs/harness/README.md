@@ -12,8 +12,8 @@ Once per session, before following a skill:
 
 1. Name your harness from your own tool list and system prompt: Claude Code, Cursor, Antigravity, Codex, Gemini CLI, or Copilot.
 2. Read `docs/harness/<harness>.md` (`claude-code`, `cursor`, `antigravity`, `codex`, `gemini-cli`, `copilot`) and map each neutral word with its table.
-3. Unknown harness, or a word with no row → use the fallback rules below, and say which harness you assumed.
-4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `docs/harness/orca.md`. Its rows and rules win over your harness's adapter and over the playbooks.
+3. Unknown harness, or a word with no row → use the fallback rules below, and say which harness you assumed. Grok has no adapter yet, so it uses them.
+4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `docs/harness/orca.md`. Its rows and rules win over your harness's adapter, the playbooks, and the fallback rules below.
 
 Never pass a field the tool schema rejects. Rows marked unverified or unofficial may be wrong: if the real tool disagrees, trust the tool.
 
@@ -97,7 +97,7 @@ Use these when the harness is unknown or its adapter says a capability is missin
 
 - **subagent** missing → do each task in the main session, in brief order.
 - **in parallel / background** missing → run one at a time.
-- **read-only** missing → brief says "do not edit files"; check `git status` afterwards; if anything changed, revert it and tell the user.
+- **read-only** missing → brief says "do not edit files"; check `git status` afterwards; if the subagent changed anything, tell the user, and revert only its own changes, never in a workspace someone else is writing in.
 - **isolated workspace** missing → `git worktree add <path> <base branch>` per worker.
 - **continue subagent** missing → spawn a fresh one with the original brief plus the earlier result.
 - **model role** cannot be chosen → *inherit*.
