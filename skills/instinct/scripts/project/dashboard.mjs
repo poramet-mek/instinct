@@ -2,15 +2,19 @@
 // One page for the operator: the questions that wait, the agents running now, the tasks in hand, what waits
 // for a merge, what finished, who did the work, and how the tests ran. It reads the question queue, Orca's
 // list of open agents, the task files on every local branch, the worklog, the Orca ledger and the test-run
-// record, and writes one HTML file.
+// record, and writes one HTML file. With "serve" it keeps a page open on this machine instead: that page shows
+// the present state on every load and saves the answer the operator types under a question.
 // Usage: dashboard.mjs [--group <g> | --project <n> | --all] [--days 7] [--lang th|en] [--out <file>] [--text | --json]
-import { spawnSync } from "node:child_process";
+//        dashboard.mjs serve [--port 4747] [--open] [--hours 12] [the same scope flags]
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 import { read as readBugs } from "./bugs.mjs";
-import { read as readQuestions } from "./questions.mjs";
+import { giveAnswer, read as readQuestions } from "./questions.mjs";
 import { collect as worklog } from "./worklog.mjs";
 
 const US = "\x1f";
@@ -76,10 +80,39 @@ export function tasksOf(root, taskDir, trunk) {
       best = best ? newer(version, best, root) : version;
     }
     if (!best) continue;
-    const { blob, commit, at, ...task } = best;
+    const { blob, at, ...task } = best;
     tasks.push({ name: path.basename(file).replace(/\.md$/i, ""), file, updated: at, landed: Boolean(onTrunk.get(file)?.has(blob)), ...task });
   }
   return tasks.sort((a, b) => new Date(b.updated) - new Date(a.updated));
+}
+
+// When a task was coded and when it was tested. Coding runs from the commit that added the task file to the
+// last commit that changed anything outside the task folder. Testing is the recorded test runs of the task, or
+// of its branch when a run named no task. A squash merge leaves one commit where the branch had many, so the
+// window each test run noted while the branch lived stands in for it then.
+export function timesOf(root, task, taskDir, trunks, runs) {
+  const iso = (d) => (d || d === 0 ? new Date(d).toISOString() : null);
+  const pick = (xs, f) => { const s = xs.filter(Boolean).sort(); return s.length ? f(s) : null; };
+  const min = (...xs) => pick(xs, (s) => s[0]), max = (...xs) => pick(xs, (s) => s.at(-1));
+  const onTrunk = task.landed || trunks.includes(task.branch);
+  const tip = onTrunk ? task.commit : task.branch;
+  const [first, created] = lines(lib.git(["log", "--diff-filter=A", `--format=%H${US}%aI`, tip, "--", task.file], root)).at(-1)?.split(US) || [];
+  // Not what trunk holds: a branch that merged trunk in would count other people's commits as its own.
+  const code = first ? lines(lib.git(["log", "--no-merges", "--format=%aI", tip, "--not", `${first}^@`, ...(onTrunk ? [] : trunks), "--", ".", `:(exclude)${taskDir}`], root)).map(iso).sort() : [];
+  const mine = runs.filter((x) => (x.task ? x.task === task.name : Boolean(x.branch) && x.branch === task.branch && !trunks.includes(x.branch)));
+  const noted = mine.map((x) => x.work).filter(Boolean);
+  const squashed = onTrunk && code.length <= 1 && noted.length > 0;
+  const coding = {
+    start: min(iso(created), code[0], ...noted.flatMap((n) => [n.opened, n.first])),
+    end: (squashed ? null : code.at(-1)) || max(...noted.map((n) => n.last)),
+    commits: squashed || !code.length ? Math.max(0, ...noted.map((n) => n.commits || 0)) : code.length,
+  };
+  const list = mine.filter((x) => x.at).map((x) => {
+    const seconds = typeof x.seconds === "number" ? x.seconds : null;
+    return { start: iso(x.started) || iso(new Date(x.at).getTime() - (seconds || 0) * 1000), end: iso(x.at), tier: x.tier, result: x.result, seconds };
+  }).sort((a, b) => a.end.localeCompare(b.end));
+  const testing = list.length ? { start: min(...list.map((x) => x.start)), end: list.at(-1).end, runs: list.length, failed: list.filter((x) => x.result !== "pass").length, seconds: Math.round(list.reduce((a, x) => a + (x.seconds || 0), 0) * 10) / 10, last: list.at(-1).result, list: list.slice(-60) } : null;
+  return { coding, testing, finished: task.status === "done" ? iso(task.updated) : null };
 }
 
 // The agents Orca has open and not finished, by worktree folder. null outside Orca; a string when Orca did not answer.
@@ -118,16 +151,23 @@ export function gather(o = {}, env = process.env) {
   const open = openAgents(env);
   const projects = picked.map((p) => {
     const root = (p.roots || []).find((r) => fs.existsSync(r) && lib.git(["rev-parse", "--git-dir"], r) !== null) || null;
-    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: readQuestions(p, env).filter((q) => !q.answer), running: [], bugs: readBugs(p, env).bugs.filter((b) => b.state !== "closed" || new Date(b.closedAt) >= since), active: [], waiting: [], team: [], tests: [], worktrees: 0 };
+    const asked = readQuestions(p, env);
+    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: asked.filter((q) => !q.answer), answered: asked.filter((q) => q.answer && !q.answer.applied), running: [], bugs: readBugs(p, env).bugs.filter((b) => b.state !== "closed" || new Date(b.closedAt) >= since), active: [], waiting: [], times: [], team: [], tests: [], worktrees: 0 };
     out.finished = worklog({ project: p.name, from: lib.day(since), to: lib.day(now), "no-derive": true }, env).events
       .filter((e) => e.kind === "done" && new Date(e.ts) >= since).map((e) => ({ at: e.ts, task: e.task, ticket: e.ticket, text: e.text })).reverse();
     if (!root) return out;
     const r = lib.roots(root);
     out.trunk = lib.trunkOf(root, p);
     out.forge = lib.forgeOf(root, p).forge;
-    const tasks = tasksOf(root, lib.docsMap(p).task, out.trunk);
+    const taskDir = lib.docsMap(p).task;
+    const tasks = tasksOf(root, taskDir, out.trunk);
     out.active = tasks.filter((t) => ["in progress", "blocked", "open"].includes(t.status) && (t.status !== "open" || !t.landed));
     out.waiting = tasks.filter((t) => t.status === "done" && !t.landed);
+    const allRuns = readJsonl(path.join(r.common, "instinct", "test-runs.jsonl"));
+    const trunks = [out.trunk, out.trunk && `origin/${out.trunk}`].filter((t) => t && lib.git(["rev-parse", "--verify", "-q", t], root) !== null);
+    out.times = [...out.active, ...out.waiting, ...tasks.filter((t) => t.status === "done" && t.landed && new Date(t.updated) >= since)]
+      .map((t) => ({ name: t.name, ticket: t.ticket, status: t.status, landed: t.landed, branch: t.branch, ...timesOf(root, t, taskDir, trunks, allRuns) }))
+      .sort((a, b) => String(b.coding.start).localeCompare(String(a.coding.start)));
     const trees = lines(lib.git(["worktree", "list", "--porcelain"], root)).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
     out.worktrees = Math.max(0, trees.length - 1);
     if (Array.isArray(open)) out.running = open.filter((a) => a.dir && trees.some((t) => samePath(t, a.dir))).map(({ dir, ...a }) => a).sort((a, b) => String(b.since).localeCompare(String(a.since)));
@@ -145,7 +185,7 @@ export function gather(o = {}, env = process.env) {
     }
     out.team = [...seats.values()].sort((a, b) => b.jobs - a.jobs);
     out.fallbacks = fallbacks;
-    const runs = readJsonl(path.join(r.common, "instinct", "test-runs.jsonl")).filter((x) => new Date(x.at) >= since);
+    const runs = allRuns.filter((x) => new Date(x.at) >= since);
     out.tests = lib.TIERS.map((tier) => {
       const mine = runs.filter((x) => x.tier === tier);
       const passes = mine.filter((x) => x.result === "pass");
@@ -162,12 +202,22 @@ const WORDS = {
     id: "Id", question: "Question", holds: "What waits", took: "What the run did instead", age: "Age", task: "Task", level: "Level", steps: "Steps", stop: "Stop line", moved: "Last change", branch: "Branch", seat: "Agent and model", jobs: "Jobs", by: "By level", notStarted: "Did not start", tier: "Tier", runs: "Runs", failed: "Failed", median: "Median pass", lastPass: "Last pass", when: "When", what: "What",
     blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made", noFolder: "folder not found",
     report: "Report", result: "State", where: "Where it went", tries: "Tries", states: { new: "new", working: "in hand" },
-    agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it." },
+    agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it.",
+    times: "When each task was coded and tested", coding: "Coding", testing: "Testing", finishedAt: "Finished", lane: "Timeline", notDone: "not finished", noRuns: "no recorded test run", noCode: "no code commit yet", runsWord: (n) => `${n} run${n === 1 ? "" : "s"}`, failedRuns: (n) => `${n} failed`, inTests: (s) => `${s} spent in tests`, commits: (n) => `${n} commit${n === 1 ? "" : "s"}`, statuses: { "in progress": "in progress", blocked: "blocked", open: "not started" },
+    timesFoot: "Coding: from the commit that added the task file to the last commit that changed code. Testing: the runs made through test-runs.mjs, first start to last end. Both are clock time, breaks included. Timeline: top bar coding, bottom marks test runs (red failed).",
+    answered: "Answered here, waiting for an agent to act", waitsOn: "waits for this answer", answerCol: "Answer", context: "Why it came up", recommend: "The run would pick", wentOn: "The run went on with", undo: "undo", typeAnswer: "Type your answer", save: "Save answer", copy: "Copy answer", empty: "Type an answer first.", failed2: "Not saved:",
+    saved: "Saved. No agent is woken: the next session in this project acts on it, or tell the lead to go on.", copied: "Copied. Paste it in the chat with the lead.", select: "Could not copy. The line is selected: copy it and paste it in the chat with the lead.",
+    answerStatic: "This page is a file and cannot save. Type the answer, press Copy, and paste it in the chat with the lead. To save from the page itself, open it with: dashboard.mjs serve", answerLive: "An answer is saved to the question queue at once and cannot be changed after. No agent is woken by it: the next session in the project reads it." },
   th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", bugs: "คิว bug", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
     id: "รหัส", question: "คำถาม", holds: "ขวางอะไร", took: "ที่ทำไปก่อน", age: "อายุ", task: "งาน", level: "ระดับ", steps: "ขั้น", stop: "เงื่อนไขหยุด", moved: "ขยับล่าสุด", branch: "Branch", seat: "agent และโมเดล", jobs: "งาน", by: "ตามระดับ", notStarted: "เริ่มไม่สำเร็จ", tier: "ชุด", runs: "รัน", failed: "ไม่ผ่าน", median: "เวลากลางที่ผ่าน", lastPass: "ผ่านล่าสุด", when: "เมื่อ", what: "อะไร",
     blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ", noFolder: "หาโฟลเดอร์ไม่เจอ",
     report: "รายงาน", result: "สถานะ", where: "ผลอยู่ที่", tries: "ครั้งที่ลอง", states: { new: "ใหม่", working: "กำลังแก้" },
-    agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด" },
+    agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด",
+    times: "เวลาเริ่มและจบของแต่ละงาน", coding: "Coding", testing: "Testing", finishedAt: "จบงาน", lane: "เส้นเวลา", notDone: "ยังไม่จบ", noRuns: "ยังไม่มีการรันเทสต์ที่บันทึกไว้", noCode: "ยังไม่มี commit โค้ด", runsWord: (n) => `รัน ${n} ครั้ง`, failedRuns: (n) => `ไม่ผ่าน ${n}`, inTests: (s) => `เวลารันรวม ${s}`, commits: (n) => `${n} commit`, statuses: { "in progress": "กำลังทำ", blocked: "ติดขัด", open: "ยังไม่เริ่ม" },
+    timesFoot: "Coding นับจาก commit ที่สร้างไฟล์งาน ถึง commit สุดท้ายที่แก้โค้ด Testing นับจากการรันผ่าน test-runs.mjs ตั้งแต่เริ่มรันครั้งแรกถึงจบครั้งสุดท้าย ทั้งสองเป็นเวลาตามนาฬิกา รวมช่วงพักด้วย เส้นเวลา: แถบบนคือ coding แถบล่างคือการรันเทสต์ (สีแดงคือไม่ผ่าน)",
+    answered: "ตอบจากหน้านี้แล้ว รอ agent นำไปใช้", waitsOn: "รอคำตอบนี้อยู่", answerCol: "คำตอบ", context: "ที่มาของคำถาม", recommend: "ถ้าให้ agent เลือก", wentOn: "ที่ทำไปก่อน", undo: "ย้อนด้วย", typeAnswer: "พิมพ์คำตอบ", save: "บันทึกคำตอบ", copy: "คัดลอกคำตอบ", empty: "พิมพ์คำตอบก่อน", failed2: "บันทึกไม่สำเร็จ:",
+    saved: "บันทึกแล้ว ยังไม่มี agent ถูกปลุก: session ถัดไปของโปรเจกต์นี้จะนำไปใช้ หรือบอก lead ให้ทำต่อ", copied: "คัดลอกแล้ว นำไปวางในแชตกับ lead", select: "คัดลอกไม่ได้ ข้อความถูกเลือกไว้แล้ว ให้คัดลอกเองแล้ววางในแชตกับ lead",
+    answerStatic: "หน้านี้เป็นไฟล์ จึงบันทึกเองไม่ได้ พิมพ์คำตอบ กดคัดลอก แล้ววางในแชตกับ lead ถ้าอยากบันทึกจากหน้านี้ได้เลย ให้เปิดด้วย dashboard.mjs serve", answerLive: "คำตอบถูกบันทึกลงคิวคำถามทันทีและแก้ทีหลังไม่ได้ การตอบไม่ได้ปลุก agent: session ถัดไปของโปรเจกต์จะอ่านคำตอบนี้" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -176,6 +226,15 @@ function age(iso, now, w) {
   return min < 60 ? w.ago(min, w.units[0]) : min < 48 * 60 ? w.ago(Math.round(min / 60), w.units[1]) : w.ago(Math.round(min / 1440), w.units[2]);
 }
 const secs = (s) => (s == null ? "-" : s < 90 ? `${Math.round(s * 10) / 10}s` : `${Math.round(s / 6) / 10}m`);
+const two = (n) => String(n).padStart(2, "0");
+// Local time, because the operator reads it against their own clock.
+const stamp = (iso) => { const d = new Date(iso); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+const fromTo = (a, b) => `${stamp(a)} → ${b ? (lib.day(new Date(a)) === lib.day(new Date(b)) ? stamp(b).slice(6) : stamp(b)) : "…"}`;
+function took(a, b, w) {
+  const min = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)), [m, h, d] = w.units;
+  const pair = (a, ua, b, ub) => `${a} ${ua}${b ? ` ${b} ${ub}` : ""}`;
+  return min < 60 ? `${min} ${m}` : min < 48 * 60 ? pair(Math.floor(min / 60), h, min % 60, m) : pair(Math.floor(min / 1440), d, Math.floor((min % 1440) / 60), h);
+}
 
 // Rows the text and the HTML both print, so the two never disagree.
 function sections(data) {
@@ -183,39 +242,80 @@ function sections(data) {
   const each = (pick) => data.projects.flatMap((p) => pick(p).map((x) => [p, x]));
   return [
     { key: "questions", head: [w.id, w.question, w.holds, w.took, w.age], rows: each((p) => p.questions).map(([p, q]) => [q.id, { main: q.text, sub: `${tag(p)}${q.task || ""}${q.ticket && q.ticket !== lib.NO_TICKET ? ` · ${q.ticket}` : ""}${q.context ? ` · ${q.context}` : ""}${q.choices?.length ? ` · ${q.choices.join(" | ")}` : ""}` }, q.blocks || w.nothing, q.default ? `${q.default} (undo: ${q.undo})` : "-", age(q.at, data.at, w)]), foot: w.answer },
+    { key: "answered", hideEmpty: true, head: [w.id, w.question, w.answerCol, w.age], rows: each((p) => p.answered || []).map(([p, q]) => [q.id, { main: q.text, sub: `${tag(p)}${q.task || ""}${q.blocks ? ` · ${w.holds}: ${q.blocks}` : ""}` }, q.answer.text, age(q.answer.at, data.at, w)]) },
     { key: "running", head: [w.agent, w.doing, w.worktree, w.state, w.moved], rows: each((p) => p.running || []).map(([p, a]) => [a.agent, { main: a.what, sub: `${tag(p)}${a.branch}${a.tool ? ` · ${a.tool}` : ""}`, flag: a.state === "working" ? null : a.state }, a.worktree, a.since ? `${a.state} ${age(a.since, data.at, w)}` : a.state, a.seen ? age(a.seen, data.at, w) : "-"]), foot: w.snapshot, empty: data.orca === "outside" ? w.noOrca : data.orca && data.orca !== "ok" ? w.orcaError(data.orca.replace(/^error: /, "")) : null },
     { key: "active", head: [w.task, w.level, w.steps, w.stop, w.branch, w.moved], rows: each((p) => p.active).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}`, flag: t.status === "blocked" ? w.blocked : t.parked.length ? `${w.parked} ${t.parked.join(", ")}` : null }, t.level || "-", { done: t.done, total: t.total }, t.stop || "-", t.branch, age(t.updated, data.at, w)]) },
     { key: "waiting", head: [w.task, w.level, w.branch, w.moved], rows: each((p) => p.waiting).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}` }, t.level || "-", `${t.branch} → ${p.trunk || "trunk"}`, age(t.updated, data.at, w)]) },
+    { key: "times", head: [w.task, w.coding, w.testing, w.finishedAt, w.lane], foot: w.timesFoot, rows: each((p) => p.times || []).map(([p, t]) => [
+      { main: t.name, sub: `${tag(p)}${t.ticket} · ${t.branch}`, flag: t.status === "done" ? null : w.statuses[t.status] || t.status },
+      t.coding.start ? { main: fromTo(t.coding.start, t.coding.end), sub: t.coding.end ? `${took(t.coding.start, t.coding.end, w)} · ${w.commits(t.coding.commits)}` : w.noCode, plain: true } : "-",
+      t.testing ? { main: fromTo(t.testing.start, t.testing.end), sub: `${w.runsWord(t.testing.runs)}${t.testing.failed ? ` · ${w.failedRuns(t.testing.failed)}` : ""} · ${w.inTests(secs(t.testing.seconds))}`, plain: true } : w.noRuns,
+      t.finished ? stamp(t.finished) : w.notDone,
+      { lane: t },
+    ]) },
     { key: "bugs", head: [w.id, w.report, w.result, w.where, w.tries, w.age], rows: each((p) => p.bugs || []).map(([p, b]) => [b.id, { main: b.text, sub: `${tag(p)}${b.ticket && b.ticket !== lib.NO_TICKET ? `${b.ticket} · ` : ""}${b.source || ""}`, flag: b.state === "working" ? w.states.working : null }, b.state === "closed" ? b.result : w.states[b.state], b.pr || (b.branch ? `branch ${b.branch}` : b.question || b.note || "-"), b.tries, age(b.closedAt || b.takenAt || b.at, data.at, w)]) },
     { key: "finished", head: [w.when, w.task, w.what], rows: each((p) => p.finished).map(([p, e]) => [lib.day(new Date(e.at)), `${tag(p)}${e.task || "-"}${e.ticket && e.ticket !== lib.NO_TICKET ? ` (${e.ticket})` : ""}`, e.text]) },
     { key: "team", head: [w.seat, w.jobs, w.by, w.notStarted], rows: each((p) => p.team).map(([p, s]) => [`${tag(p)}${s.seat}`, s.jobs, ["S", "M", "L"].filter((l) => s.levels[l]).map((l) => `${l} ${s.levels[l]}`).join(", ") || "-", s.notStarted]), foot: (() => { const n = data.projects.reduce((a, p) => a + (p.fallbacks || 0), 0); return n ? w.fallbacks(n) : null; })() },
     { key: "tests", head: [w.tier, w.runs, w.failed, w.median, w.lastPass], rows: each((p) => p.tests).map(([p, t]) => [`${tag(p)}${t.tier}`, t.runs, t.failed, secs(t.medianSeconds), t.lastPass ? age(t.lastPass, data.at, w) : "-"]) },
   ];
 }
-const flat = (cell) => (cell && typeof cell === "object" ? ("total" in cell ? `${cell.done}/${cell.total}` : `${cell.main}${cell.flag ? ` [${cell.flag}]` : ""}${cell.sub ? ` (${cell.sub})` : ""}`) : String(cell));
+const flat = (cell) => (cell && typeof cell === "object" ? ("lane" in cell ? null : "total" in cell ? `${cell.done}/${cell.total}` : `${cell.main}${cell.flag ? ` [${cell.flag}]` : ""}${cell.sub ? ` (${cell.sub})` : ""}`) : String(cell));
 
 export function text(data) {
   const w = WORDS[data.lang];
   const out = [`${w.title}: ${data.scope}, ${w.last(data.days)}`, data.projects.map((p) => `${p.name} (${w.mode} ${p.mode}, ${w.land} ${p.land}${p.root ? "" : ", folder not found"})`).join("; ") || "no recorded project"];
   for (const s of sections(data)) {
+    if (s.hideEmpty && !s.rows.length) continue;
     out.push("", `${w[s.key]}: ${s.rows.length}`);
-    for (const row of s.rows) out.push(`- ${row.map(flat).join(" | ")}`);
+    for (const row of s.rows) out.push(`- ${row.map(flat).filter((c) => c !== null).join(" | ")}`);
     if (s.foot && s.rows.length) out.push(s.foot);
     if (s.empty && !s.rows.length) out.push(s.empty);
   }
   return out.join("\n");
 }
 
-export function html(data) {
+// One task on its own scale, from its first moment to its last: coding on top, each test run below.
+function lane(t) {
+  const t0 = Date.parse(t.coding.start);
+  if (Number.isNaN(t0)) return "";
+  const t1 = Math.max(t0 + 60000, ...[t.coding.end, t.testing?.end, t.finished].filter(Boolean).map(Date.parse));
+  const at = (x) => Math.min(100, Math.max(0, Math.round(((Date.parse(x) - t0) / (t1 - t0)) * 1000) / 10));
+  const bar = (cls, a, b, title) => `<i class="${cls}" style="left:${at(a)}%;width:${Math.max(0, at(b) - at(a))}%" title="${esc(title)}"></i>`;
+  return `<div class="lane">${t.coding.end ? bar("c", t.coding.start, t.coding.end, `coding ${fromTo(t.coding.start, t.coding.end)}`) : ""}${(t.testing?.list || []).map((x) => bar(x.result === "pass" ? "p" : "f", x.start, x.end, `${x.tier || "test"} ${x.result} ${fromTo(x.start, x.end)}`)).join("")}</div>`;
+}
+
+// live is { token } when a server made the page, and then the page saves an answer itself.
+export function html(data, live = null) {
   const w = WORDS[data.lang];
   const parts = sections(data);
   const count = (key) => parts.find((s) => s.key === key).rows.length;
+  const many = data.projects.length > 1;
   const cell = (c) => {
+    if (c && typeof c === "object" && "lane" in c) return `<td>${lane(c.lane)}</td>`;
     if (c && typeof c === "object" && "total" in c) return `<td class="n">${c.done} / ${c.total}<div class="bar"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></td>`;
-    if (c && typeof c === "object") return `<td><div class="q">${esc(c.main)}${c.flag ? ` <span class="tag wait">${esc(c.flag)}</span>` : ""}</div><div class="sub">${esc(c.sub)}</div></td>`;
+    if (c && typeof c === "object") return `<td><div class="${c.plain ? "n" : "q"}">${esc(c.main)}${c.flag ? ` <span class="tag wait">${esc(c.flag)}</span>` : ""}</div><div class="sub">${esc(c.sub)}</div></td>`;
     return `<td${typeof c === "number" || /^[QB]\d+$/.test(String(c)) ? ' class="n"' : ""}>${esc(c)}</td>`;
   };
-  const table = (s) => `<h2>${esc(w[s.key])}</h2>${s.rows.length ? `<table><tr>${s.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${s.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")}</table>${s.foot ? `<div class="sub foot">${esc(s.foot)}</div>` : ""}` : `<div class="sub">${esc(s.empty || w.none)}</div>`}`;
+  // A question is a card with a place to answer, because a table row has no room for one.
+  const card = (p, q) => `<div class="qa" data-project="${esc(p.name)}" data-id="${esc(q.id)}" data-line="${esc(`${many ? `${p.name} ` : ""}${q.id}: `)}">
+<div class="q"><span class="n">${esc(q.id)}</span> ${esc(q.text)}</div>
+<div class="sub">${esc([many ? p.name : null, q.task, q.ticket && q.ticket !== lib.NO_TICKET ? q.ticket : null, age(q.at, data.at, w)].filter(Boolean).join(" · "))}</div>
+${q.context ? `<div class="sub">${esc(w.context)}: ${esc(q.context)}</div>` : ""}
+${q.blocks ? `<div><span class="tag wait">${esc(w.waitsOn)}</span> ${esc(q.blocks)}</div>` : ""}
+${q.default ? `<div>${esc(w.wentOn)}: ${esc(q.default)} <span class="sub">(${esc(w.undo)}: ${esc(q.undo)})</span></div>` : ""}
+${q.recommend ? `<div class="sub">${esc(w.recommend)}: ${esc(q.recommend)}</div>` : ""}
+${q.choices?.length ? `<div class="chips">${q.choices.map((c) => `<button type="button" class="chip${c === q.recommend ? " rec" : ""}" data-fill="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : ""}
+<textarea rows="2" maxlength="2000" placeholder="${esc(w.typeAnswer)}" aria-label="${esc(`${w.answerCol} ${q.id}`)}"></textarea>
+<div class="act"><button type="button" class="send">${esc(live ? w.save : w.copy)}</button><span class="msg sub" role="status"></span></div>
+</div>`;
+  const cards = data.projects.flatMap((p) => p.questions.map((q) => card(p, q)));
+  const table = (s) => {
+    if (s.hideEmpty && !s.rows.length) return "";
+    if (s.key === "questions") return `<h2>${esc(w.questions)}</h2>${cards.length ? `${cards.join("\n")}<div class="sub foot">${esc(live ? w.answerLive : w.answerStatic)}</div>` : `<div class="sub">${esc(w.none)}</div>`}`;
+    return `<h2>${esc(w[s.key])}</h2>${s.rows.length ? `<table><tr>${s.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${s.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")}</table>${s.foot ? `<div class="sub foot">${esc(s.foot)}</div>` : ""}` : `<div class="sub">${esc(s.empty || w.none)}</div>`}`;
+  };
+  // Inside a script element only "<" can end it early, so it is written as an escape.
+  const js = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="${data.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(w.title)}</title>
 <style>
@@ -235,6 +335,16 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 .tag{display:inline-block;border:1px solid var(--border,var(--d-line));border-radius:999px;padding:0 8px;font-size:11.5px;font-weight:400;white-space:nowrap}
 .tag.wait{border-color:var(--destructive,var(--d-warn));color:var(--destructive,var(--d-warn))}
 .bar{height:6px;border-radius:3px;background:var(--muted,var(--d-soft));overflow:hidden;min-width:90px;margin-top:6px}.bar i{display:block;height:100%;background:var(--primary,var(--d-hi))}
+.qa{border:1px solid var(--border,var(--d-line));border-radius:var(--radius,8px);padding:12px 14px;margin:0 0 10px;display:grid;gap:5px}
+.qa.sent{opacity:.65}.qa .n{font-variant-numeric:tabular-nums;margin-right:4px}
+.qa textarea{width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;border:1px solid var(--input,var(--d-line));border-radius:6px;background:var(--background,var(--d-bg));color:inherit;font:inherit;resize:vertical}
+.qa textarea:focus-visible,.qa button:focus-visible{outline:2px solid var(--ring,var(--d-hi));outline-offset:1px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.act{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qa button{font:inherit;border:1px solid var(--border,var(--d-line));border-radius:6px;padding:4px 10px;background:var(--secondary,var(--d-soft));color:var(--secondary-foreground,var(--d-fg));cursor:pointer}
+.qa button.send{background:var(--primary,var(--d-hi));color:var(--primary-foreground,#fff);border-color:transparent;padding:6px 14px}
+.qa button:disabled{opacity:.5;cursor:default}.qa .chip.rec{border-color:var(--primary,var(--d-hi))}
+.lane{position:relative;height:20px;min-width:150px;background:linear-gradient(var(--border,var(--d-line)),var(--border,var(--d-line))) 0 50%/100% 1px no-repeat}
+.lane i{position:absolute;height:6px;min-width:3px;border-radius:3px}.lane .c{top:1px;background:var(--chart-1,var(--d-hi))}.lane .p{top:13px;background:var(--chart-2,#16a34a)}.lane .f{top:13px;background:var(--destructive,var(--d-warn))}
 @media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}body{padding:14px}}
 </style></head><body><main>
 <h1>${esc(w.title)}</h1>
@@ -242,14 +352,84 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 <div class="sub">${data.projects.map((p) => `${esc(p.name)} <span class="tag">${esc(w.mode)} ${esc(p.mode)}</span> <span class="tag">${esc(w.land)} ${esc(p.land)}</span>${p.root ? "" : ` <span class="tag wait">${esc(w.noFolder)}</span>`}`).join(" &nbsp; ")}</div>
 <div class="tiles">${(data.orca === "ok" ? ["questions", "running", "active", "waiting"] : ["questions", "active", "waiting", "finished"]).map((k, i) => `<div class="tile${i === 0 && count(k) ? " first" : ""}"><b>${count(k)}</b>${esc(w[k])}</div>`).join("")}</div>
 ${parts.map(table).join("\n")}
-</main></body></html>
+</main>${cards.length ? `<script>
+(() => {
+  const live = ${js(live ? { token: live.token } : null)}, W = ${js({ saved: w.saved, copied: w.copied, select: w.select, empty: w.empty, failed: w.failed2 })};
+  for (const card of document.querySelectorAll(".qa")) {
+    const box = card.querySelector("textarea"), msg = card.querySelector(".msg"), send = card.querySelector(".send");
+    for (const chip of card.querySelectorAll(".chip")) chip.addEventListener("click", () => { box.value = chip.dataset.fill; box.focus(); });
+    send.addEventListener("click", async () => {
+      const text = box.value.trim();
+      if (!text) { msg.textContent = W.empty; return; }
+      if (!live) {
+        const line = card.dataset.line + text;
+        try { await navigator.clipboard.writeText(line); msg.textContent = W.copied; } catch { box.value = line; box.select(); msg.textContent = W.select; }
+        return;
+      }
+      send.disabled = true;
+      try {
+        const r = await fetch("answer", { method: "POST", headers: { "content-type": "application/json", "x-instinct-token": live.token }, body: JSON.stringify({ project: card.dataset.project, id: card.dataset.id, text }) });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error);
+        card.classList.add("sent"); box.readOnly = true; msg.textContent = W.saved;
+        for (const b of card.querySelectorAll("button")) b.disabled = true;
+      } catch (err) { send.disabled = false; msg.textContent = W.failed + " " + err.message; }
+    });
+  }
+  // A served page shows the present state. It never reloads over an answer somebody is typing.
+  if (live) setInterval(() => { if (![...document.querySelectorAll(".qa:not(.sent) textarea")].some((t) => t.value.trim() || t === document.activeElement)) location.reload(); }, 30000);
+})();
+</script>` : live ? "<script>setInterval(() => location.reload(), 30000);</script>" : ""}</body></html>
 `;
+}
+
+// The page on this machine only. Another site can make a browser call a local port, so three things must hold
+// before an answer is written: the Host is this machine's own name, the request carries the token only this
+// page was given, and the body is JSON, which a form on another site cannot send.
+export function serve(o = {}, env = process.env) {
+  const token = crypto.randomBytes(18).toString("hex");
+  const reply = (res, code, body, type = "application/json") => { res.writeHead(code, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" }); res.end(typeof body === "string" ? body : JSON.stringify(body)); };
+  return http.createServer((req, res) => {
+    const where = new URL(req.url, "http://local").pathname;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.host || "")) return reply(res, 403, { ok: false, error: "this page answers on this machine only" });
+    if (req.method === "GET" && where === "/") {
+      try { return reply(res, 200, html(gather(o, env), { token }), "text/html"); } catch (err) { return reply(res, 500, String(err.message), "text/plain"); }
+    }
+    if (req.method === "GET" && where === "/favicon.ico") { res.writeHead(204); return res.end(); }
+    if (req.method !== "POST" || where !== "/answer") return reply(res, 404, { ok: false, error: "not found" });
+    if (req.headers["x-instinct-token"] !== token || !/^application\/json\b/i.test(req.headers["content-type"] || "")) return reply(res, 403, { ok: false, error: "open the dashboard again: this page is from an older start of it" });
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; if (body.length > 65536) req.destroy(); });
+    req.on("end", () => {
+      try {
+        const { project: name, id, text } = JSON.parse(body);
+        const rec = lib.readRegistry(env).projects[name];
+        if (!rec) return reply(res, 404, { ok: false, error: `no recorded project ${name}` });
+        const r = giveAnswer({ name, group: "ungrouped", ...rec }, id, String(text ?? "").slice(0, 2000), { by: "operator", via: "dashboard" }, env);
+        reply(res, r.error ? 409 : 200, r.error ? { ok: false, error: r.error } : { ok: true, id: r.q.id });
+      } catch (err) { reply(res, 400, { ok: false, error: err.message }); }
+    });
+  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(2));
   const data = gather(o);
-  if (o.json) console.log(JSON.stringify(data, null, 2));
+  if (o._[0] === "serve") {
+    const port = o.port === undefined ? 4747 : Number(o.port), hours = Number(o.hours ?? 12);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) lib.fail("--port is a number from 0 to 65535. 0 picks a free one.");
+    if (!(hours > 0)) lib.fail("--hours needs a positive number");
+    const server = serve(o);
+    server.on("error", (err) => lib.fail(err.code === "EADDRINUSE" ? `Port ${port} is in use: a dashboard may already be open at http://127.0.0.1:${port}/. Pass --port <n> for another one, or --port 0 for a free one.` : err.message));
+    server.listen(port, "127.0.0.1", () => {
+      const url = `http://127.0.0.1:${server.address().port}/`;
+      console.log(`dashboard: ${url}`);
+      console.log(`It shows the present state on every load and saves the answers typed on it. It stops by itself after ${hours} hours, or with Ctrl+C.`);
+      if (o.open) spawn(process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open", process.platform === "win32" ? ["/c", "start", "", url] : [url], { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
+    });
+    setTimeout(() => process.exit(0), hours * 36e5).unref();
+  } else if (o.json) console.log(JSON.stringify(data, null, 2));
   else if (o.text) console.log(text(data));
   else {
     const file = path.resolve(typeof o.out === "string" ? o.out : path.join(lib.homeDir(), "dashboard.html"));

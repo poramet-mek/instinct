@@ -66,8 +66,10 @@ The run ends when the task's `**Stop:**` measure is met, when its budget is spen
 
 1. Set the task's status. `done`: every step is finished and verified. A merge into trunk that still waits does not hold the task open: the queue holds the merge, and the dashboard lists the task under waiting for a merge. `in progress`: the work is complete and a default still waits for its confirmation. `blocked`: a parked step remains, a gate other than that merge remains, or the budget was spent before the work was finished. Write the next step into the task file.
 2. Run `node ../scripts/project/questions.mjs list` and put its open questions first in the reply, before what was built.
-3. Run `node ../scripts/project/dashboard.mjs` and give the path it prints.
+3. Run `node ../scripts/project/dashboard.mjs` and give the path it prints. Tell the operator once that `dashboard.mjs serve` opens the same page with a place to save each answer.
 
 ## When the operator answers
 
 Record the answer with `questions.mjs answer <id> --text "<answer>"`, adding `--by "tech lead: <name>"` when someone other than the operator gave it. Then change the `Decisions` line to `Decided by: operator` or that person, take back the default when the answer differs from it, and continue the step the question blocked. Never record an answer nobody gave.
+
+The operator can also answer on the dashboard, with no agent in the room. The queue then holds the answer and nothing has acted on it. The session start names such answers, and `questions.mjs list --unapplied` prints them. Treat each as the operator's answer, already recorded: change the `Decisions` line, take back the default when the answer differs, and continue the step it blocked. Then run `questions.mjs applied <id> --note "<what you did>"`. Do this before any other work on that task, because the task file still shows the old decision until you do.

@@ -539,7 +539,8 @@ test("the dashboard shows each task once from the right branch, with the questio
   assert.equal(data.scope, "group panel");
   assert.equal(data.lang, "th");
   const p = data.projects[0];
-  assert.deepEqual(p.active.map((t) => [t.name, t.branch, t.level, t.done, t.total, t.parked, t.stop]), [["refund", "work", "L", 1, 3, ["Q1"], "tests green, 3 rounds per step."], ["คืนเงิน", "work", null, 0, 0, [], null]], "a task file with a Thai name is listed too");
+  // By name: the two were committed a moment apart, and which second each fell in decides the page's order.
+  assert.deepEqual(p.active.map((t) => [t.name, t.branch, t.level, t.done, t.total, t.parked, t.stop]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), [["refund", "work", "L", 1, 3, ["Q1"], "tests green, 3 rounds per step."], ["คืนเงิน", "work", null, 0, 0, [], null]], "a task file with a Thai name is listed too");
   assert.deepEqual(p.waiting.map((t) => [t.name, t.branch, t.status]), [["pay", "work", "done"]], "the finished version wins over the copy a side branch touched, and a landed task is not waiting");
   assert.deepEqual(p.questions.map((q) => q.id), ["Q1"]);
   assert.deepEqual(p.finished.map((e) => e.task), ["pay"]);
@@ -553,7 +554,7 @@ test("the dashboard shows each task once from the right branch, with the questio
   assert.match(made.stdout, /1 waiting for an answer, 2 in progress, 1 waiting for a merge, 1 finished in 7 days/);
   const page = fs.readFileSync(out, "utf8");
   assert.match(page, /<h2>รอคุณตอบ<\/h2>/);
-  assert.ok(page.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !page.includes("<script>"), "text from a question never becomes markup");
+  assert.ok(page.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !page.includes("<script>alert"), "text from a question never becomes markup");
   assert.ok(page.includes("refund &lt;b&gt;once&lt;/b&gt;"));
   assert.match(run("dashboard.mjs", ["--text", "--lang", "en"], root).stdout, /Waiting for your answer: 1\n- Q1 \| May the run migrate/);
   assert.match(run("dashboard.mjs", ["--text", "--project", "nobody"], root).stdout, /no recorded project/);
@@ -763,4 +764,133 @@ test("the bug inbox hands out one report at a time, under its limits, and keeps 
   assert.equal(run("project.mjs", ["set", "--group", "moved"], root).status, 0);
   assert.ok(fs.existsSync(path.join(HOME, "bugs", "moved", "bugshop.jsonl")), "the inbox moves with the project's group");
   assert.match(run("bugs.mjs", ["list"], tmp).stdout, /skipped: this project is not recorded/);
+});
+
+test("the dashboard says when each task was coded and when it was tested, also after a squash merge", () => {
+  const at = (iso) => ({ ...env, GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso });
+  const commitAt = (root, message, iso) => { execFileSync("git", ["add", "-A"], { cwd: root, env: at(iso) }); execFileSync("git", ["commit", "-q", "-m", message], { cwd: root, env: at(iso), stdio: ["ignore", "pipe", "pipe"] }); };
+  const task = (status) => `---\ntype: task\nstatus: ${status}\nticket: PAY-9\n---\n\n# VAT\n\n**Goal:** round VAT half up.\n\n- [${status === "done" ? "x" : " "}] one\n`;
+  const zero = Math.floor(Date.now() / 1000) * 1000 - 3 * 864e5;
+  const T = (h, m) => new Date(zero + (h * 60 + m) * 60000).toISOString();
+  const root = repo("clock", { "src/vat.js": "export const vat = 1;\n" });
+  assert.equal(run("project.mjs", ["set", "--name", "clock", "--group", "time", "--lang", "en"], root).status, 0);
+  git(root, "switch", "-q", "-c", "feat/PAY-9-vat");
+  write(root, "docs/task/vat.md", task("in progress"));
+  commitAt(root, "PAY-9 plan", T(0, 0));
+  write(root, "src/vat.js", "export const vat = 2;\n");
+  commitAt(root, "PAY-9 first cut", T(0, 30));
+  write(root, "src/vat.js", "export const vat = 3;\n");
+  commitAt(root, "PAY-9 fix rounding", T(1, 45));
+  const ok = 'node -e "process.exit(0)"', bad = 'node -e "process.exit(2)"';
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "focused", "--", bad], root).status, 2);
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "full", "--", ok], root).status, 0);
+  const rows = fs.readFileSync(path.join(root, ".git", "instinct", "test-runs.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual([rows[1].branch, rows[1].task, rows[1].work], ["feat/PAY-9-vat", "vat", { opened: T(0, 0), first: T(0, 30), last: T(1, 45), commits: 2 }], "a run notes its branch, the one task the branch touches, and when the branch's code was written");
+  assert.ok(new Date(rows[1].started) <= new Date(rows[1].at));
+
+  const board = () => JSON.parse(run("dashboard.mjs", ["--json"], root).stdout).projects[0];
+  let t = board().times[0];
+  assert.deepEqual([t.name, t.status, t.coding, t.finished], ["vat", "in progress", { start: T(0, 0), end: T(1, 45), commits: 2 }, null]);
+  assert.deepEqual([t.testing.runs, t.testing.failed, t.testing.last, t.testing.list.map((x) => x.result)], [2, 1, "pass", ["fail", "pass"]]);
+  assert.ok(t.testing.start <= t.testing.end);
+  const text = run("dashboard.mjs", ["--text"], root).stdout;
+  assert.match(text, /When each task was coded and tested: 1\n- vat \[in progress\] \(PAY-9 · feat\/PAY-9-vat\) \| \d\d-\d\d \d\d:\d\d → (\d\d-\d\d )?\d\d:\d\d \(1 h 45 min · 2 commits\) \| \d\d-\d\d \d\d:\d\d → [\d: -]+ \(2 runs · 1 failed · [\d.]+s spent in tests\) \| not finished\n/);
+  const out = path.join(tmp, "clock.html");
+  assert.equal(run("dashboard.mjs", ["--out", out], root).status, 0);
+  const page = fs.readFileSync(out, "utf8");
+  assert.match(page, /<div class="lane"><i class="c" style="left:0%;width:[\d.]+%"[^>]*><\/i><i class="f"[^>]*><\/i><i class="p"[^>]*><\/i><\/div>/, "coding on top, then the failed run and the pass");
+
+  // The task is finished and lands as one squash commit. The branch is deleted, and its commits with it.
+  write(root, "docs/task/vat.md", task("done"));
+  commitAt(root, "PAY-9 done", T(2, 0));
+  git(root, "switch", "-q", "main");
+  git(root, "merge", "-q", "--squash", "feat/PAY-9-vat");
+  commitAt(root, "PAY-9 round VAT half up (#4)", T(5, 0));
+  git(root, "branch", "-q", "-D", "feat/PAY-9-vat");
+  t = board().times[0];
+  assert.deepEqual([t.name, t.status, t.landed, t.branch], ["vat", "done", true, "main"]);
+  assert.deepEqual(t.coding, { start: T(0, 0), end: T(1, 45), commits: 2 }, "the window the test runs noted stands in for the commits the squash dropped");
+  assert.equal(t.testing.runs, 2, "and its test runs are still found, by the task they named");
+  assert.equal(t.finished, T(5, 0));
+
+  // A task whose work never ran a recorded test says so, and one with no code commit has no coding end.
+  git(root, "switch", "-q", "-c", "plan-only");
+  write(root, "docs/task/later.md", "---\ntype: task\nstatus: open\n---\n\n# Later\n\n**Goal:** later.\n");
+  commitAt(root, "plan later", T(6, 0));
+  const later = board().times.find((x) => x.name === "later");
+  assert.deepEqual([later.coding, later.testing, later.finished], [{ start: T(6, 0), end: null, commits: 0 }, null, null]);
+  assert.match(run("dashboard.mjs", ["--text"], root).stdout, /- later \[not started\] \([^)]*\) \| \d\d-\d\d \d\d:\d\d → … \(no code commit yet\) \| no recorded test run \| not finished/);
+});
+
+test("the dashboard has a place to answer each question, and a served page saves the answer for the next run", async () => {
+  const { default: http } = await import("node:http");
+  const { serve } = await import("./dashboard.mjs");
+  const root = repo("desk");
+  assert.equal(run("project.mjs", ["set", "--name", "desk", "--group", "front", "--lang", "en", "--mode", "auto"], root).status, 0);
+  assert.equal(run("questions.mjs", ["add", "--task", "vat", "--text", "Round VAT half up or half even?", "--blocks", "step 3", "--choice", "half up", "--choice", "half <b>even</b>", "--recommend", "half up", "--context", "the spec has one example"], root).status, 0);
+  assert.equal(run("questions.mjs", ["add", "--text", "Ship on Friday?", "--default", "not shipped", "--undo", "nothing to undo"], root).status, 0);
+
+  const out = path.join(tmp, "desk.html");
+  assert.equal(run("dashboard.mjs", ["--out", out], root).status, 0);
+  const page = fs.readFileSync(out, "utf8");
+  assert.match(page, /<div class="qa" data-project="desk" data-id="Q1" data-line="Q1: ">/);
+  assert.equal(page.match(/<textarea /g).length, 2, "one box per open question");
+  assert.ok(page.includes('<button type="button" class="chip" data-fill="half &lt;b&gt;even&lt;/b&gt;">half &lt;b&gt;even&lt;/b&gt;</button>'), "a choice fills the box, and stays text");
+  assert.ok(page.includes('<button type="button" class="chip rec" data-fill="half up">'), "the choice the run would pick is marked");
+  assert.ok(page.includes(">Copy answer</button>") && page.includes("const live = null"), "a file cannot save, so it copies the line for the chat");
+  assert.ok(page.includes("The run went on with: not shipped") && page.includes("The run would pick: half up") && page.includes("Why it came up: the spec has one example"));
+
+  const server = serve({ dir: root }, env);
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const port = server.address().port;
+  const call = (method, where, headers = {}, body = null) => new Promise((done, fail) => {
+    const req = http.request({ host: "127.0.0.1", port, path: where, method, headers }, (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, text })); });
+    req.on("error", fail);
+    req.end(body);
+  });
+  try {
+    const first = await call("GET", "/");
+    assert.equal(first.status, 200);
+    assert.ok(first.text.includes(">Save answer</button>"));
+    const token = first.text.match(/"token":"([0-9a-f]{36})"/)?.[1];
+    assert.ok(token, "the served page carries the token");
+    const json = { "content-type": "application/json", "x-instinct-token": token };
+    const body = JSON.stringify({ project: "desk", id: "Q1", text: "half even, as the  auditor asked" });
+    const open = () => run("questions.mjs", ["list", "--json"], root).stdout;
+    assert.equal((await call("POST", "/answer", { "content-type": "application/json" }, body)).status, 403, "no token, no answer");
+    assert.equal((await call("POST", "/answer", { ...json, "content-type": "text/plain" }, body)).status, 403, "a form from another site cannot send JSON");
+    assert.equal((await call("POST", "/answer", { ...json, host: "evil.example" }, body)).status, 403, "a name pointed at this machine is refused");
+    assert.equal((await call("GET", "/", { host: "evil.example" })).status, 403);
+    assert.equal(JSON.parse(open()).questions.length, 2, "and nothing was written");
+    assert.equal((await call("POST", "/answer", json, JSON.stringify({ project: "nobody", id: "Q1", text: "x" }))).status, 404);
+    assert.equal((await call("POST", "/answer", json, JSON.stringify({ project: "desk", id: "Q1", text: "  " }))).status, 409);
+
+    const saved = await call("POST", "/answer", json, body);
+    assert.deepEqual([saved.status, JSON.parse(saved.text)], [200, { ok: true, id: "Q1" }]);
+    const again = await call("POST", "/answer", json, body);
+    assert.equal(again.status, 409);
+    assert.match(JSON.parse(again.text).error, /Q1 already has an answer from operator/);
+
+    const p = JSON.parse(run("dashboard.mjs", ["--json"], root).stdout).projects[0];
+    assert.deepEqual([p.questions.map((q) => q.id), p.answered.map((q) => [q.id, q.answer.text, q.answer.by, q.answer.via])], [["Q2"], [["Q1", "half even, as the auditor asked", "operator", "dashboard"]]]);
+    assert.match(run("dashboard.mjs", ["--text"], root).stdout, /Answered here, waiting for an agent to act: 1\n- Q1 \| Round VAT half up or half even\? \(vat · What waits: step 3\) \| half even, as the auditor asked \|/);
+    assert.match((await call("GET", "/")).text, /<h2>Answered here, waiting for an agent to act<\/h2>/);
+    assert.match(run("questions.mjs", ["list", "--unapplied"], root).stdout, /Q1 \[answered\][\s\S]*NOT APPLIED YET[\s\S]*questions\.mjs applied <id>/);
+
+    // The next session hears of the answer, and stops hearing of it once a run says it acted.
+    const hook = () => JSON.parse(spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) }).stdout).hookSpecificOutput.additionalContext;
+    assert.match(hook(), /\n1 answer the operator gave on the dashboard waits for a run to act on it: Q1 \(task vat\) "half even, as the auditor asked"\. Read each with `node "[^"]+questions\.mjs" list --unapplied`[^\n]*applied <id>`\.\n1 parked question waits for the operator \(Q2\)/);
+    assert.equal(run("questions.mjs", ["applied", "Q2"], root).status, 1, "a question with no answer has nothing to apply");
+    assert.match(run("questions.mjs", ["applied", "q1", "--note", "switched to half even in vat.js"], root).stdout, /^Q1 marked as applied/);
+    assert.match(run("questions.mjs", ["applied", "Q1"], root).stdout, /^Q1 was already applied/);
+    assert.ok(!/gave on the dashboard/.test(hook()));
+    // An answer the lead records from the chat is acted on in the same turn, so it never waits.
+    assert.equal(run("questions.mjs", ["answer", "Q2", "--text", "Yes"], root).status, 0);
+    const after = JSON.parse(run("dashboard.mjs", ["--json"], root).stdout).projects[0];
+    assert.deepEqual([after.questions, after.answered], [[], []]);
+    assert.ok(!(await call("GET", "/")).text.includes("<textarea"), "no open question, no box");
+  } finally {
+    server.close();
+    server.closeAllConnections?.();
+  }
 });

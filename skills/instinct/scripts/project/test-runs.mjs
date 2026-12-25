@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Record test runs against the tree they ran on, so another agent or worktree can reuse a pass.
+// Each run also notes its branch, its task and when the branch's code was written, which is what the dashboard
+// reads to say when a task was coded and when it was tested.
 // Usage: test-runs.mjs run|record|check|stats [flags]. See references/test-scope.md.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,9 +21,33 @@ const state = () => ({
   head: lib.git(["rev-parse", "--short=10", "HEAD"], cwd),
   dirty: Boolean(lib.git(["status", "--porcelain"], cwd)),
 });
+// The branch, the task, and the first and last commit that changed code on this branch. A squash merge later
+// replaces those commits with one, so this row is then the only record of when the coding happened.
+// The task is --task, else the one task file this branch adds or changes.
+function context() {
+  const head = lib.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
+  const out = { branch: head && head !== "HEAD" ? head : null, task: typeof o.task === "string" ? o.task : null, work: null };
+  const project = lib.findProject(cwd);
+  const trunk = project ? lib.trunkOf(cwd, project) : null;
+  const base = trunk && out.branch !== trunk ? lib.git(["merge-base", "HEAD", trunk], cwd) : null;
+  if (!base) return out;
+  const taskDir = lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!out.task) {
+    const z = (args) => (lib.git(args, cwd) || "").split("\0").filter(Boolean);
+    const touched = [...z(["diff", "--name-only", "-z", base, "--", `:(top)${taskDir}`]), ...z(["ls-files", "-z", "--full-name", "--others", "--exclude-standard", "--", `:(top)${taskDir}`])];
+    const tasks = [...new Set(touched.filter((f) => /\.md$/i.test(f) && !/readme\.md$/i.test(f) && path.posix.dirname(f) === taskDir).map((f) => path.posix.basename(f).replace(/\.md$/i, "")))];
+    if (tasks.length === 1) out.task = tasks[0];
+  }
+  const dates = (paths) => (lib.git(["log", "--no-merges", "--format=%aI", `${base}..HEAD`, "--", ...paths], cwd) || "").split("\n").filter(Boolean).map((d) => new Date(d).toISOString()).sort();
+  const all = dates([":(top)"]), code = dates([":(top)", `:(top,exclude)${taskDir}`]);
+  if (all.length) out.work = { opened: all[0], first: code[0] || null, last: code.at(-1) || null, commits: code.length };
+  return out;
+}
 function record(entry) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+  const at = new Date();
+  const started = typeof entry.seconds === "number" ? new Date(at.getTime() - entry.seconds * 1000).toISOString() : null;
+  fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, ...context() }) + "\n");
 }
 
 const command = process.argv[2];
@@ -62,5 +88,5 @@ if (command === "run") {
     console.log(`${t.padEnd(9)} median ${s[Math.floor(s.length / 2)]}s over ${s.length} run${s.length > 1 ? "s" : ""}: ${cmd}`);
   }
 } else {
-  lib.fail("Usage: test-runs.mjs run --tier <tier> -- <command> | record --tier <tier> --cmd <command> --result pass|fail [--seconds n] | check --tier <tier> [--cmd <command>] | stats   (all take --dir <folder>)");
+  lib.fail("Usage: test-runs.mjs run --tier <tier> [--task <name>] -- <command> | record --tier <tier> --cmd <command> --result pass|fail [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | stats   (all take --dir <folder>)");
 }

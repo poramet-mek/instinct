@@ -41,7 +41,7 @@ The result of the **check-impact** skill names the modules for `affected`.
 
 ## Reuse a result
 
-Run a wide tier through `node ../scripts/project/test-runs.mjs run --tier <tier> -- <command>`. It times the run and records the result against the tree it ran on, in a file every worktree of the repository shares. Before you run `affected` or `full`, ask `test-runs.mjs check --tier <tier>`. A `HIT` means the same tree already passed, so reuse it and cite the line. A dirty tree never hits. `test-runs.mjs stats` prints how long each tier takes.
+Run a wide tier through `node ../scripts/project/test-runs.mjs run --tier <tier> -- <command>`. It times the run and records the result against the tree it ran on, in a file every worktree of the repository shares. Before you run `affected` or `full`, ask `test-runs.mjs check --tier <tier>`. A `HIT` means the same tree already passed, so reuse it and cite the line. A dirty tree never hits. `test-runs.mjs stats` prints how long each tier takes. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
 
 ## Flaky tests
 

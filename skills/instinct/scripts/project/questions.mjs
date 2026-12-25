@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The question queue: what a run could not decide and did not stop for. One file per project under the
-// instinct home, append-only, written by the lead. Usage: questions.mjs add|list|answer [flags].
+// instinct home, append-only, written by the lead, and by the dashboard when the operator answers there.
+// Usage: questions.mjs add|list|answer|applied [flags].
 // See references/park-questions.md.
 import fs from "node:fs";
 import path from "node:path";
@@ -12,12 +13,15 @@ export const questionsFile = (project, env) => path.join(lib.homeDir(env), "ques
 const readJsonl = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
 const one = (v) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ") : null);
 
-// Every question of one project, oldest first, each with its answer or null.
+// Every question of one project, oldest first, each with its answer or null. An answer typed on the dashboard
+// reached no agent, so it stays not applied until a run says it acted on it. One the lead recorded from the
+// chat is applied in the same turn.
 export function read(project, env = process.env) {
   const byId = new Map();
   for (const row of readJsonl(questionsFile(project, env))) {
     if (row.kind === "ask") byId.set(row.id, { ...row, project: project.name, group: project.group, answer: null });
-    else if (row.kind === "answer" && byId.has(row.id)) byId.get(row.id).answer = { at: row.at, text: row.text, by: row.by };
+    else if (row.kind === "answer" && byId.has(row.id)) byId.get(row.id).answer = { at: row.at, text: row.text, by: row.by, via: row.via || "chat", applied: row.via === "dashboard" ? null : row.at };
+    else if (row.kind === "applied" && byId.get(row.id)?.answer) byId.get(row.id).answer.applied = row.at;
   }
   return [...byId.values()].map(({ kind, ...q }) => q);
 }
@@ -32,12 +36,12 @@ function projectsIn(o, env) {
   return here ? [here] : [];
 }
 
-// state is open, answered, or all.
+// state is open, answered, unapplied, or all.
 export function collect(o = {}, env = process.env) {
   const projects = projectsIn(o, env);
   const state = o.state || "open";
   const questions = projects.flatMap((p) => read(p, env))
-    .filter((q) => state === "all" || (state === "open") === !q.answer)
+    .filter((q) => state === "all" || (state === "unapplied" ? Boolean(q.answer && !q.answer.applied) : (state === "open") === !q.answer))
     .filter((q) => typeof o.task !== "string" || q.task === o.task)
     .sort((a, b) => new Date(a.at) - new Date(b.at));
   return { projects: projects.map((p) => p.name), questions };
@@ -51,7 +55,7 @@ function locked(file, fn) {
     try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (err) {
       if (err.code !== "EEXIST") throw err;
       if (Date.now() - fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs > 10_000) fs.rmSync(lock, { force: true });
-      else if (i > 100) lib.fail(`${lock} is held by another run. Remove it when no run is writing.`);
+      else if (i > 100) throw new Error(`${lock} is held by another run. Remove it when no run is writing.`);
       else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40);
     }
   }
@@ -92,42 +96,83 @@ function print(q, many) {
   if (q.recommend) console.log(`  the run would pick: ${q.recommend}`);
   if (q.blocks) console.log(`  waits for the answer: ${q.blocks}`);
   if (q.default) console.log(`  the run went on with: ${q.default}   undo: ${q.undo}`);
-  if (q.answer) console.log(`  answer (${q.answer.by}, ${stamp(q.answer.at)}): ${q.answer.text}`);
+  if (q.answer) console.log(`  answer (${q.answer.by}, ${stamp(q.answer.at)}): ${q.answer.text}${q.answer.applied ? "" : "   NOT APPLIED YET: given on the dashboard, no run has acted on it"}`);
 }
 
 function list(o) {
-  const state = o.answered ? "answered" : o.every ? "all" : "open";
+  const state = o.unapplied ? "unapplied" : o.answered ? "answered" : o.every ? "all" : "open";
   const { projects, questions } = collect({ ...o, state });
   if (o.json) return console.log(JSON.stringify({ projects, questions }, null, 2));
   if (!projects.length) return console.log("no recorded project here. Pass --project <name>, --group <group>, or --all.");
   if (!questions.length) return console.log(`no ${state === "all" ? "" : `${state} `}questions for ${projects.join(", ")}`);
   for (const q of questions) print(q, projects.length > 1);
-  if (state !== "answered") console.log(`\nTo record an answer: node questions.mjs answer <id> --text "<the answer>"${projects.length > 1 ? " --project <name>" : ""}`);
+  if (state === "unapplied") console.log(`\nAct on each answer, then say so: node questions.mjs applied <id>${projects.length > 1 ? " --project <name>" : ""}`);
+  else if (state !== "answered") console.log(`\nTo record an answer: node questions.mjs answer <id> --text "<the answer>"${projects.length > 1 ? " --project <name>" : ""}`);
+}
+
+// One answer per question. The check and the write share the lock, so two answers sent at once cannot both land.
+// Returns { q, by } or { error }, and never exits: the dashboard calls it from a server that must stay up.
+export function giveAnswer(project, id, text, { by, via } = {}, env = process.env) {
+  id = String(id || "").toUpperCase();
+  text = one(text);
+  if (!/^Q\d+$/.test(id)) return { error: "the question id looks like Q3" };
+  if (!text) return { error: "the answer is empty" };
+  by = one(by) || "operator";
+  const file = questionsFile(project, env);
+  return locked(file, () => {
+    const q = read(project, env).find((x) => x.id === id);
+    if (!q) return { error: `${project.name} has no question ${id}` };
+    if (q.answer) return { error: `${id} already has an answer from ${q.answer.by}: ${q.answer.text}\nPark a new question when that answer needs to change.` };
+    fs.appendFileSync(file, JSON.stringify({ id, kind: "answer", at: new Date().toISOString(), text, by, ...(via === "dashboard" ? { via } : {}) }) + "\n");
+    return { q, by, text };
+  });
+}
+
+const whatNext = (q, by) => [
+  q.blocks ? `It was waiting: ${q.blocks}${q.task ? ` (task ${q.task}${q.branch ? `, branch ${q.branch}` : ""})` : ""}. Continue that work with this answer.` : null,
+  q.default ? `The run went on with: ${q.default}. If the answer differs, take it back: ${q.undo}` : null,
+  `Record it in the task file under Decisions as "Decided by: ${by}".`,
+].filter(Boolean);
+
+function oneProject(o) {
+  const projects = projectsIn(o, process.env);
+  if (projects.length !== 1) lib.fail(projects.length ? "More than one project matches. Pass --project <name>." : "No recorded project here. Pass --project <name>.");
+  return projects[0];
 }
 
 function answer(o) {
+  if (!/^Q\d+$/i.test(String(o._[0] || "")) || !one(o.text)) lib.fail('Usage: questions.mjs answer <id> --text "<the answer>" [--by <who>] [--project <name>]');
+  const r = giveAnswer(oneProject(o), o._[0], o.text, { by: o.by });
+  if (r.error) lib.fail(r.error);
+  console.log(`${r.q.id} answered by ${r.by}: ${r.text}`);
+  for (const line of whatNext(r.q, r.by)) console.log(line);
+}
+
+// The run that acted on a dashboard answer says so, and the answer stops showing as waiting for an agent.
+function applied(o) {
   const id = String(o._[0] || "").toUpperCase();
-  const text = one(o.text);
-  if (!/^Q\d+$/.test(id) || !text) lib.fail('Usage: questions.mjs answer <id> --text "<the answer>" [--by <who>] [--project <name>]');
-  const projects = projectsIn(o, process.env);
-  if (projects.length !== 1) lib.fail(projects.length ? "More than one project matches. Pass --project <name>." : "No recorded project here. Pass --project <name>.");
-  const project = projects[0];
-  const q = read(project).find((x) => x.id === id);
-  if (!q) lib.fail(`${project.name} has no question ${id}`);
-  if (q.answer) lib.fail(`${id} already has an answer from ${q.answer.by}: ${q.answer.text}\nPark a new question when that answer needs to change.`);
-  const by = one(o.by) || "operator";
-  locked(questionsFile(project), () => fs.appendFileSync(questionsFile(project), JSON.stringify({ id, kind: "answer", at: new Date().toISOString(), text, by }) + "\n"));
-  console.log(`${id} answered by ${by}: ${text}`);
-  if (q.blocks) console.log(`It was waiting: ${q.blocks}${q.task ? ` (task ${q.task}${q.branch ? `, branch ${q.branch}` : ""})` : ""}. Continue that work with this answer.`);
-  if (q.default) console.log(`The run went on with: ${q.default}. If the answer differs, take it back: ${q.undo}`);
-  console.log(`Record it in the task file under Decisions as "Decided by: ${by}".`);
+  if (!/^Q\d+$/.test(id)) lib.fail("Usage: questions.mjs applied <id> [--note <what the run did with the answer>] [--project <name>]");
+  const project = oneProject(o);
+  const file = questionsFile(project);
+  const r = locked(file, () => {
+    const q = read(project).find((x) => x.id === id);
+    if (!q) return { error: `${project.name} has no question ${id}` };
+    if (!q.answer) return { error: `${id} has no answer yet, so there is nothing to apply` };
+    if (q.answer.applied) return { done: true };
+    fs.appendFileSync(file, JSON.stringify({ id, kind: "applied", at: new Date().toISOString(), note: one(o.note), session: process.env.CLAUDE_CODE_SESSION_ID || null }) + "\n");
+    return {};
+  });
+  if (r.error) lib.fail(r.error);
+  console.log(r.done ? `${id} was already applied` : `${id} marked as applied`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(3), ["choice"]);
   const command = process.argv[2];
-  if (command === "add") add(o);
+  const run = (fn) => { try { fn(o); } catch (err) { lib.fail(err.message); } };
+  if (command === "add") run(add);
   else if (command === "list") list(o);
-  else if (command === "answer") answer(o);
-  else lib.fail('Usage: questions.mjs add --text <question> (--blocks <what waits> | --default <what you did> --undo <how>) [--task <name>] [--ticket <id>] [--choice <option>]... [--recommend <option>] [--context <why>]\n       questions.mjs list [--answered | --every] [--project <name> | --group <group> | --all] [--task <name>] [--json]\n       questions.mjs answer <id> --text <answer> [--by <who>] [--project <name>]   (all take --dir <folder>)');
+  else if (command === "answer") run(answer);
+  else if (command === "applied") run(applied);
+  else lib.fail('Usage: questions.mjs add --text <question> (--blocks <what waits> | --default <what you did> --undo <how>) [--task <name>] [--ticket <id>] [--choice <option>]... [--recommend <option>] [--context <why>]\n       questions.mjs list [--answered | --unapplied | --every] [--project <name> | --group <group> | --all] [--task <name>] [--json]\n       questions.mjs answer <id> --text <answer> [--by <who>] [--project <name>]\n       questions.mjs applied <id> [--note <what the run did>] [--project <name>]   (all take --dir <folder>)');
 }
