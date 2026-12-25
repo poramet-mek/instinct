@@ -1,6 +1,6 @@
 # Adapter: Antigravity
 
-Read once per session, then map each neutral word with the table below. Sources: `.scratch/harness-research.md` [A1-A4]. Rows marked "not found in docs" use the fallback in `README.md`.
+Read once per session, then map each neutral word with the table below. Sources: research notes kept outside this repository, tags [A1-A4]. Rows marked "not found in docs" use the fallback in `README.md`.
 
 ## Mapping
 

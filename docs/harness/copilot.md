@@ -1,6 +1,6 @@
 # Adapter: GitHub Copilot (agent mode / cloud agent / CLI)
 
-Read once per session, then map each neutral word with the table below. Sources: `.scratch/harness-research.md` [P1-P5].
+Read once per session, then map each neutral word with the table below. Sources: research notes kept outside this repository, tags [P1-P5].
 
 ## Mapping
 

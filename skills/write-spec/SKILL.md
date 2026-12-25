@@ -18,10 +18,11 @@ Write one before code when any of these holds. Skip it for small changes and bug
 
 ## Interview in rounds
 
-Map the work as a tree of decisions. Each decision opens the decisions that depend on it.
+Map the work as a tree of decisions. Each decision opens the decisions that depend on it. When the spec file already exists, read it first and start the frontier from its Assumptions and Open questions.
 
 1. **Find the facts yourself.** Before asking anything, send *subagents* to find what the environment can answer: where the source code lives, which widgets, modules, and data already exist, what the project's coding standard says, and what any mockup shows. Never ask the user for a fact you could look up. A question that waits on a running search goes in a later round.
-2. **Ask the whole frontier each round.** The frontier is every decision whose prerequisites are settled. Number each question, give the choices, and give your recommended answer, worded so "yes" accepts it:
+2. **Show what you know before the first round.** Give three lists: what you found, each with the path that shows it, what you assume, and what you do not know. The user corrects a wrong belief here, before any question builds on it.
+3. **Ask the whole frontier each round.** The frontier is every decision whose prerequisites are settled. Number each question, give the choices, and give your recommended answer, worded so "yes" accepts it:
 
    ```
    ❓ **Q1** - **<title>**: <question, with the choices>
@@ -29,13 +30,13 @@ Map the work as a tree of decisions. Each decision opens the decisions that depe
    ➡️ <recommended answer>
    ```
 
-3. **Always ask about the source of truth** in the first round, per **principle-copy-existing-code-first**: which existing code is copied, and which material (mockup, HTML, screenshot, doc) is reference only. Never assume a mockup is the source.
-4. Wait for the answers, recompute the frontier, and ask the next round. Stop when the frontier is empty: every branch visited, nothing silently assumed.
-5. If one design question stays contested after the user answers, run **stress-test** on that question once. Do not run review rounds on the whole spec.
+4. **Always ask about the source of truth** in the first round, per **principle-copy-existing-code-first**: which existing code is copied, and which material (mockup, HTML, screenshot, doc) is reference only. Never assume a mockup is the source.
+5. Wait for the answers. Write them into the spec file as a `draft` after every round, so a lost session loses no answer. Then recompute the frontier and ask the next round. Stop when the frontier is empty: every branch visited, nothing silently assumed.
+6. If one design question stays contested after the user answers, run **stress-test** on that question once. Do not run review rounds on the whole spec.
 
 ## Write the spec
 
-Write `docs/specs/<name>.md`, unless a project rules file names another folder. Write it in the language the project or user set for documents. With none set, use the language the user writes in.
+Write the spec to the `spec` place in `../instinct/references/docs-map.md`, by default `docs/specs/<name>.md`. Start it with that file's frontmatter block: `type: spec`, the status, and the ticket. When several specs share one goal, background, and scope, put those in the `brief` doc once and link to it from each spec. Write it in the language the project or user set for documents. With none set, use the language the user writes in.
 
 1. **Goal.** What changes for whom, in two or three sentences.
 2. **Users and main flows.**
@@ -43,12 +44,14 @@ Write `docs/specs/<name>.md`, unless a project rules file names another folder. 
 4. **Scope.** In and out.
 5. **Data shapes.** The core types and states, named before any logic.
 6. **How we verify.** Checks on the real surface: which app, device, account, or data, and what must be seen.
-7. **Open decisions.** What the user has not settled yet, each with its owner.
+7. **Decisions.** Each answer the user gave, with the question it settled, who answered, and the date.
+8. **Assumptions.** What you inferred and nobody confirmed, each with why you believe it and the check that would confirm it.
+9. **Open questions.** What nobody has settled yet, each with its owner.
 
 Write the prose per the **write-docs** skill: it sets how the spec reads, this skill sets what goes in it.
 
-Record each answer the user gave as a decision, with the question it settled. Do not add a decision the user did not make. Mark your own inferences as such.
+Do not add a decision the user did not make. An inference goes under Assumptions. It moves to Decisions only when the user answers it or a run shows it, and the line records which.
 
 ## Finish
 
-Show the user the spec path and its open decisions, and ask them to confirm the shared understanding. Once they confirm, hand off to the **plan-task** playbook of the **instinct** skill with the spec path.
+Set the status to `proposed`. Show the user the spec path, its assumptions, and its open questions, and ask them to confirm the shared understanding. Once they confirm, set the status to `accepted` with their name and the date, and hand off to the **plan-task** playbook of the **instinct** skill with the spec path.

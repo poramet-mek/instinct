@@ -15,7 +15,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 1. State the artifact each candidate is producing.
 2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. It is the picker's tool in Phase D. Candidates only see the task.
 3. Pick the runners from the `arena runners` line in the *model config file*, by default `top high`, `strong high`, and `other-vendor xhigh`, one *panel seat* each. An `auto` or `inherit-parent` entry is the parent model (*inherit*), so spawn a *general subagent* with no model. If the harness rejects a model, use the nearest valid model from the same vendor or drop the seat, keep at least two runners, and say so. If the harness offers models from one vendor only, fill the seats from that vendor and tell the user in one line. Spawn more for multiple design directions, and repeat one model when the work is generation-bound, not judgment-sensitive. Pick each subagent's *effort* per the Subagents section of the **instinct** skill.
-4. Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **avoid-shared-writes** principle skill.
+4. Give each candidate its own output location (a git worktree where possible, otherwise `.scratch/<task>/arena/candidate-<n>/`), per the **avoid-shared-writes** principle skill.
 
 ## Phase B: Fan out
 
@@ -45,4 +45,4 @@ Verify the synthesized artifact like any other output, per the **verify-for-real
 
 ## Outputs
 
-One synthesized artifact, with a short synthesis note alongside naming the base and why, the cross-judge's verdict or that Phase C skipped the judge, each graft with its source candidate, what was rejected and why, any convergence or dropouts, and the verification result.
+One synthesized artifact, with a short synthesis note alongside naming the base and why, the cross-judge's verdict or that Phase C skipped the judge, each graft with its source candidate, what was rejected and why, any convergence or dropouts, and the verification result. When the pick is hard to undo, record it as an ADR per `../instinct/references/adr-template.md`.

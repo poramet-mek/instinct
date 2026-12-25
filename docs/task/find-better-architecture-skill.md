@@ -1,3 +1,9 @@
+---
+type: task
+status: done
+ticket: NO-TICKET
+---
+
 # find-better-architecture skill
 
 **Goal:** a skill that surveys an existing codebase for structural pain, ranks candidates by history, and hands the chosen one to write-spec and the Refactoring playbook.

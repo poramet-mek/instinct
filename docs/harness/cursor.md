@@ -1,6 +1,6 @@
 # Adapter: Cursor (agent + CLI)
 
-Read once per session, then map each neutral word with the table below. Never pass a field the tool schema rejects. Sources: `.scratch/harness-research.md` [C1-C6] and the original pstack skills (written in Cursor terms). Cursor docs currently redirect to `docs.grok.com/build/agents-window/...`.
+Read once per session, then map each neutral word with the table below. Never pass a field the tool schema rejects. Sources: research notes kept outside this repository, tags [C1-C6] and the original pstack skills (written in Cursor terms). Cursor docs currently redirect to `docs.grok.com/build/agents-window/...`.
 
 ## Mapping
 

@@ -1,6 +1,6 @@
 # Adapter: Gemini CLI
 
-Read once per session, then map each neutral word with the table below. Sources: `.scratch/harness-research.md` [G1-G5].
+Read once per session, then map each neutral word with the table below. Sources: research notes kept outside this repository, tags [G1-G5].
 
 ## Mapping
 

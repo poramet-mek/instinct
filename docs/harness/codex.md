@@ -1,6 +1,6 @@
 # Adapter: Codex CLI
 
-Read once per session, then map each neutral word with the table below. Sources: `.scratch/harness-research.md` [X1-X5]. **[X5] is an unofficial source**; rows citing it are unconfirmed.
+Read once per session, then map each neutral word with the table below. Sources: research notes kept outside this repository, tags [X1-X5]. **[X5] is an unofficial source**; rows citing it are unconfirmed.
 
 ## Mapping
 

@@ -1,6 +1,6 @@
 # Adapter: Claude Code
 
-Read once per session, then map each neutral word in a skill (see `README.md`) with the table below. Never pass a field the tool schema rejects. Sources: earlier Claude Code adapter and `.scratch/harness-research.md`.
+Read once per session, then map each neutral word in a skill (see `README.md`) with the table below. Never pass a field the tool schema rejects. Sources: the earlier Claude Code adapter and research notes kept outside this repository.
 
 ## Mapping
 

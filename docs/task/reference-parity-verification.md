@@ -1,3 +1,9 @@
+---
+type: task
+status: in progress
+ticket: NO-TICKET
+---
+
 # Reference parity in create-verification-skill
 
 **Goal:** when the user wants the project to match a mockup or reference, the generated verification skill compares deeply: each control's look, assets (images, icons, logos), states, where a press leads, the transition animation, and what comes next. Structure plus "every button clicks" is no longer a pass.

@@ -15,6 +15,8 @@ This skill uses neutral capability words (subagent, read-only, background, isola
 3. Unknown harness, or a word with no row → use the fallback rules in `../../docs/harness/README.md`, and say which harness you assumed.
 4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `../../docs/harness/orca.md`. Its rows and rules win over the adapter, the playbooks, and the fallback rules.
 
+5. Run `node scripts/project/project.mjs show`, with the path taken from this file's folder. It prints this project's name, group, and ticket system, where each kind of doc lives, what else to read, and its test commands. Read the places it names before you plan. On `not registered`, use the defaults in `references/docs-map.md`, say so once, and suggest the **setup-project** skill.
+
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
 ## Non-negotiables
@@ -26,6 +28,10 @@ The remaining triggers live only here:
 - First message → restate the user's goal and the smallest change that meets it, then proceed.
 - Work that will change project files → open or create its task file first per `playbooks/plan-task.md` (goal and checklist in `docs/task/<name>.md`). An unclear requirement, ported code, or several PRs → **write-spec** before the task file. Tick the checklist as evidence lands. When the user adds, changes, or drops work, edit the checklist before acting. Only you edit it, never a subagent. Its verification upkeep boxes (verification skill feature file, scoped formal check) are part of done, not a follow-up. Open each subagent brief, PR `## Why`, and final report with the goal.
 - Starting any agent, whether a *subagent* or a *coordinator project* worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`. An Orca worker gets the full brief template in `../../docs/harness/orca.md` instead.
+- A doc, a note, or a working file → its type and place per `references/docs-map.md`. Working files go in `.scratch/<task>/`. A choice that is hard to undo → an ADR per `references/adr-template.md`.
+- Running tests → the tier per `references/test-scope.md`. A subagent runs `focused` for its own slice. The wider tiers run once, on the head that holds every slice.
+- Work blocked, a problem that cost time, a task done, or work with no task file finished → one worklog entry per the **log-work** skill. Only you write it, never a subagent.
+- A task that changed files is ending → the closing check in `references/closing-check.md`. Put at most three suggestions in the reply, each with its evidence.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Code → name the data shape first. Across a function boundary → **design-code**. Fan-out → **fan-out-work**. Bakeoff → **compare-solutions**. Contested design → **stress-test**.
 - Prose, your reply included → **clean-prose**. Docs, PR descriptions, commit messages → **write-docs**.
