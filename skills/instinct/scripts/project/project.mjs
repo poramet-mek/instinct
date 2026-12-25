@@ -3,7 +3,6 @@
 // Usage: project.mjs show|detect|set|list [flags]. See references/docs-map.md and the setup-project skill.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
 
@@ -253,7 +252,7 @@ function list() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(3), ["docs", "test", "read"]);
   const command = process.argv[2];
   if (command === "show") show(o);

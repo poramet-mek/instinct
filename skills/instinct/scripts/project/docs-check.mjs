@@ -3,7 +3,6 @@
 // Usage: docs-check.mjs [check] [--strict] | index   (both take --dir <folder>). See references/docs-map.md.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 
 const DOC_STATUS = ["draft", "proposed", "accepted", "superseded", "archived"];
@@ -115,7 +114,7 @@ export function check(root, project, strict = false) {
   return { errors, warnings };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const command = argv[0] && !argv[0].startsWith("--") ? argv.shift() : "check";
   const o = lib.parseArgs(argv);

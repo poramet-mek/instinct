@@ -56,7 +56,7 @@ export function brief(cwd, env = process.env) {
   return lines.join("\n");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   try {
     const input = JSON.parse(fs.readFileSync(0, "utf8"));
     const text = input.agent_id ? null : brief(input.cwd || process.cwd());
