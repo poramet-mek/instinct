@@ -267,3 +267,12 @@ test("docs-check asks an open task rated M or L for its Stop line", () => {
   assert.ok(!/small\.md|has\.md|finished\.md/.test(out));
   assert.match(out, /^0 errors, 2 warnings/m);
 });
+
+test("docs-check reads a new doc before it is staged, and skips an ignored one", () => {
+  const root = repo("fresh docs");
+  write(root, "docs/guide/new.md", "# New\n\n[broken](nowhere.md)\n");
+  write(root, ".scratch/notes.md", "# Notes\n\n[also broken](nowhere.md)\n");
+  const out = run("docs-check.mjs", [], root).stdout;
+  assert.match(out, /error: docs\/guide\/new\.md: link to "nowhere\.md" does not resolve/);
+  assert.ok(!/\.scratch\/notes\.md/.test(out));
+});

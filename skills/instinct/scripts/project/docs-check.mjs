@@ -51,7 +51,7 @@ export function check(root, project, strict = false) {
   const map = lib.docsMap(project);
   const errors = [], warnings = [];
   const soft = strict ? errors : warnings;
-  const tracked = new Set((lib.git(["ls-files"], root) || "").split("\n").filter(Boolean));
+  const tracked = new Set((lib.git(["ls-files", "--cached", "--others", "--exclude-standard"], root) || "").split("\n").filter(Boolean));
   const inGit = (f) => !tracked.size || tracked.has(f);
 
   for (const type of TYPED) {

@@ -39,9 +39,9 @@ When the *model config file* is missing and it matters, ask whether the user wan
 2. Run [`/setup-models`](../setup-models/SKILL.md). It asks for a reasoning budget, maps a model to each role, and writes the *model config file*. It applies to new chats. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
 3. Start a real task with `/instinct`, a goal, and a check that can pass or fail.
 
-Installing changes nothing until the user invokes a skill. Only `/setup-models` loads from the user's words. [Guide page 1](../../docs/guide/01-setup.md) has the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+Installing changes nothing until the user invokes a skill. Only `/setup-models` and `/setup-project` load from the user's words. [Guide page 1](../../docs/guide/01-setup.md) has the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
-If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-models` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/instinct` for work that needs rigor.
+If cost is the worry, say where the tokens go and how to spend fewer. instinct spends extra tokens on subagents and review panels. Rerun `/setup-models` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/instinct` for work that needs rigor.
 
 The skills use the Agent Skills format and name capabilities, not one harness's tools. Each harness has an adapter in `docs/harness/` that maps those names, gives the command prefix, and says where to install. A step that needs a feature the harness lacks, such as a *PR review bot* or *hosted automation*, is skipped with a one-line note.
 
@@ -142,7 +142,7 @@ Principles are one-rule skills that `/instinct` reads and cites in its replies. 
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
 | A new model choice had no effect | The *model config file* from `/setup-models` applies to new chats. Start one. |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | Only `/setup-models` loads from the user's words. The others load when the user types them or when `/instinct` runs them, and it doesn't run every skill. |
+| A skill didn't load on its own | Only `/setup-models` and `/setup-project` load from the user's words. The others load when the user types them or when `/instinct` runs them, and it doesn't run every skill. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or give each an *isolated workspace*. |
 | An overnight run moved but finished nothing | A *loop* needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the verify-for-real principle. |
