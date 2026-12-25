@@ -19,3 +19,4 @@ Rules.
 - Never start a suggestion that spawns subagents without the operator's go. Do a small doc fix yourself.
 - A task whose every step is `S` checks only the doc row.
 - A worker never runs this check. The lead does.
+- Parked questions are not suggestions and do not count toward the three. When `node ../scripts/project/questions.mjs list` prints any for this project, put them first in the reply.

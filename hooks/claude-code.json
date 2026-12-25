@@ -1,5 +1,5 @@
 {
-  "description": "Orca team roster and guard, silent unless the model config names an Orca agent. Project record at session start, silent for a project nobody recorded.",
+  "description": "Orca team roster and guard, silent unless the model config names an Orca agent. Project record at session start, silent for a project nobody recorded. Trunk guard on shell commands, silent unless the project is recorded as mode auto with land never.",
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/orca/hook.mjs"], "timeout": 10 }] }
@@ -9,6 +9,7 @@
       { "matcher": "startup|resume|clear|compact", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/project/hook.mjs"], "timeout": 10 }] }
     ],
     "PreToolUse": [
+      { "matcher": "Bash|PowerShell", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/project/guard.mjs"], "timeout": 10 }] },
       { "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/orca/hook.mjs"], "timeout": 10 }] }
     ]
   }

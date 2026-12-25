@@ -92,7 +92,9 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.
 
-**Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going.
+**Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going, under the park rule below.
+
+**Park, don't ask.** When the project record says `mode: auto`, or a session override is on, never end a turn to ask. Follow `references/park-questions.md`: answer what a run can answer, take a default that is easy to take back and record it, park a question that blocks one step and go on with the rest, and work up to a gate and park there. A merge into trunk is a gate while the record says `land: never`.
 
 **"Decide for me" is not approval.** When the operator says to decide for them, choose where the choice is easy to undo, and record each choice under Decisions as `Decided by: agent (<model>)` with `Confirmed by: none yet`, per `references/docs-map.md`. The choice is not right because you made it. It never stands in for a go on an `L` step, for accepting a doc, or for a merge.
 
@@ -122,6 +124,6 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 ## Playbooks
 
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the *todo list* first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **plan-large-task** skill.
+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the *todo list* first. Large or cross-cutting work, or a task no playbook fits, routes to the **plan-large-task** skill. Unattended work on a task a playbook fits runs that playbook inside Autonomous run, as Plan task step 8 says.
 
 Investigation, Bug fix, Perf issue, Optimize Metric, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Watch PR, Shipping, Autonomous run, Autopilot, Autopilot-stack, Session pickup, Pause safely, Plan task, Worktree cleanup, Opening a PR.

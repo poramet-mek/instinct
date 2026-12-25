@@ -365,3 +365,71 @@ test("the session hook names the mode and the questions that wait", () => {
   assert.match(text, /\nmode: auto\. Do not stop to ask: park each question[^\n]*land: never, so nothing merges into main without the operator\.\n/);
   assert.match(text, /\n1 parked question waits for the operator \(Q1\)\./);
 });
+
+test("the guard stops what lands on trunk in an unattended project, and nothing anywhere else", async () => {
+  const { verdict } = await import("./guard.mjs");
+  const root = repo("guarded");
+  const e = { ...env };
+  assert.equal(verdict("git merge side", root, e), null, "nobody recorded this project");
+  assert.equal(run("project.mjs", ["set", "--name", "guarded", "--group", "shop"], root).status, 0);
+  assert.equal(verdict("git merge side", root, e), null, "mode ask leaves the operator to say no");
+  assert.equal(run("project.mjs", ["set", "--mode", "auto"], root).status, 0);
+  const wt = path.join(tmp, "guarded wt");
+  git(root, "worktree", "add", "-q", "-b", "work", wt);
+
+  const stopped = [
+    [root, "git merge work"],
+    [root, "git commit -m x"],
+    [root, "git cherry-pick abc123"],
+    [root, "git pull origin work"],
+    [wt, "git checkout main && git merge work"],
+    [wt, `git -C "${root}" merge --no-ff work`],
+    [wt, `cd "${root}"; git merge work`],
+    [wt, "git push origin main"],
+    [wt, "git push origin HEAD:main"],
+    [wt, "git push origin work:refs/heads/main"],
+    [root, "git push"],
+    [wt, "git push --all"],
+    [wt, "git push --force origin work"],
+    [wt, "git push -f"],
+    [wt, "git push origin +work"],
+    [wt, "gh pr merge 12 --squash"],
+    [wt, "GH_TOKEN=x gh pr merge 12"],
+    [wt, "glab mr merge 3"],
+    [wt, "gh api --method PUT repos/o/r/pulls/12/merge"],
+    [wt, "git branch -f main work"],
+    [wt, "git update-ref refs/heads/main HEAD"],
+  ];
+  for (const [cwd, command] of stopped) assert.ok(verdict(command, cwd, e), `should stop: ${command}`);
+  assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*questions\.mjs add --blocks/);
+  assert.match(verdict("git push -f", wt, e), /--force-with-lease/);
+
+  const allowed = [
+    [wt, "git commit -m x"],
+    [wt, "git merge main"],
+    [wt, "git push -u origin work"],
+    [wt, "git push --force-with-lease origin work"],
+    [wt, "git push"],
+    [root, "git pull"],
+    [root, "git pull origin main"],
+    [root, "git merge --abort"],
+    [root, "git switch -c fix && git commit -m x"],
+    [root, "git status && git log --oneline -3"],
+    [wt, "gh pr create --draft --title x"],
+    [wt, "gh pr view 12 --json state"],
+    [wt, 'echo "git merge work"'],
+    [wt, "npm test"],
+  ];
+  for (const [cwd, command] of allowed) assert.equal(verdict(command, cwd, e), null, `should allow: ${command}`);
+
+  assert.equal(run("project.mjs", ["set", "--land", "verified"], root).status, 0);
+  assert.equal(verdict("gh pr merge 12 --squash", wt, e), null, "land verified hands the merge to the Shipping playbook");
+  assert.equal(run("project.mjs", ["set", "--land", "never"], root).status, 0);
+
+  const hook = (payload) => spawnSync(process.execPath, [path.join(here, "guard.mjs")], { cwd: root, env, encoding: "utf8", input: payload });
+  const out = JSON.parse(hook(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: root, tool_input: { command: "git merge work" } })).stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, "deny");
+  assert.match(out.permissionDecisionReason, /^instinct guard: "git merge" here changes main/);
+  assert.equal(hook(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: root, tool_input: { command: "npm test" } })).stdout, "");
+  assert.equal(hook("not json").status, 0, "a bad payload never blocks a command");
+});
