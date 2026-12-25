@@ -6,7 +6,7 @@ An ADR records one choice that is hard to undo, so a later reader does not rever
 
 Write an ADR when any of these holds. Skip it for every other choice.
 
-- Undoing the choice costs money, data, or access, or takes a migration. This is the `L` test in the Plan task playbook.
+- The choice is hard to undo or acts on real data. This is the `L` test in the Plan task playbook.
 - The choice fixes the shape of an interface that crosses a module boundary.
 - The choice came out of **compare-solutions** or **stress-test**.
 
@@ -35,6 +35,8 @@ What forced the choice, in three or four sentences.
 ## Decision
 
 What was chosen.
+
+Decided by: <operator, a named person with their role, or agent (<model>)>, <date>. Confirmed by: <a person's name, or none yet>.
 
 ## Alternatives
 

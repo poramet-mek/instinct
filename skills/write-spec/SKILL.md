@@ -44,13 +44,13 @@ Write the spec to the `spec` place in `../instinct/references/docs-map.md`, by d
 4. **Scope.** In and out.
 5. **Data shapes.** The core types and states, named before any logic.
 6. **How we verify.** Checks on the real surface: which app, device, account, or data, and what must be seen.
-7. **Decisions.** Each answer the user gave, with the question it settled, who answered, and the date.
+7. **Decisions.** Each answer, with the question it settled, `Decided by:` who and the date, per the Claim labels in the docs map. A choice you made for the user is `agent (<model>)` with `Confirmed by: none yet`.
 8. **Assumptions.** What you inferred and nobody confirmed, each with why you believe it and the check that would confirm it.
 9. **Open questions.** What nobody has settled yet, each with its owner.
 
 Write the prose per the **write-docs** skill: it sets how the spec reads, this skill sets what goes in it.
 
-Do not add a decision the user did not make. An inference goes under Assumptions. It moves to Decisions only when the user answers it or a run shows it, and the line records which.
+Never put the user's name on a decision the user did not make. An inference goes under Assumptions. It moves to Decisions only when the user answers it or a run shows it, and the line records which.
 
 ## Finish
 

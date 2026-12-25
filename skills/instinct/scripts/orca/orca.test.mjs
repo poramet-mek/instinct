@@ -203,6 +203,20 @@ test("guard: a fallback passes and is recorded", () => {
   assert.equal(hook(agent("Role: bug-fix\nFallback: grok quota ended\nx"), inside, cwd), null);
   assert.match(team(["report"], { cwd }).text, /fallback: grok quota ended/);
 });
+test("report shows this session's work, with the native seats, and --all shows the rest", () => {
+  const cwd = repo();
+  const mine = { ...inside, CLAUDE_CODE_SESSION_ID: "s-mine" };
+  assert.equal(team(["start", "--role", "bug-fix", "--brief", BRIEF], { cwd, env: { ...inside, CLAUDE_CODE_SESSION_ID: "s-old" } }).code, 0);
+  assert.equal(team(["start", "--role", "bug-fix", "--brief", BRIEF], { cwd, env: mine }).code, 0);
+  assert.equal(hook({ ...agent("Role: feature\nLevel: M\nx"), session_id: "s-mine", tool_input: { subagent_type: "general-purpose", model: "opus", effort: "xhigh", prompt: "Role: feature\nLevel: M\nx" } }, inside, cwd), null);
+  const rep = team(["report"], { cwd, env: mine }).text;
+  assert.match(rep, /This session's work\. 1 other row from the last 24 hours: add --all\./);
+  assert.match(rep, /\| feature \| M \| this harness \| opus xhigh \| native subagent \| - \|/);
+  assert.equal(rep.match(/\| bug-fix \|/g).length, 1);
+  assert.equal(team(["report", "--all"], { cwd, env: mine }).text.match(/\| bug-fix \|/g).length, 2);
+  assert.equal(team(["report"], { cwd }).text.match(/\| bug-fix \|/g).length, 2, "with no session to go by, the window decides");
+});
+
 test("roster: told once, again after compaction, never to a worker", () => {
   const id = session();
   const ask = (prompt, s = id) => hook({ hook_event_name: "UserPromptSubmit", session_id: s, prompt });

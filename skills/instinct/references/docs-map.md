@@ -38,15 +38,24 @@ Three rules follow.
 
 ## Claim labels
 
-In a `brief`, a `spec`, and a `research` doc, each statement of fact sits under one of three headings.
+In a `brief`, a `spec`, a `research` doc, a task file, and an ADR, each statement of fact sits under one of three headings. Keep the heading words in English in every language, so the docs check finds them.
 
 | Heading | Holds | Each line carries |
 |---|---|---|
-| Decisions | What the operator answered, or what a run showed | who confirmed it, the date, and the evidence |
+| Decisions | What a person decided, what a run showed, or what an agent chose for the operator | `Decided by:` who and the date, then the evidence |
 | Assumptions | What an agent inferred | why it is believed, and the check that would confirm it |
 | Open questions | What nobody has answered | its owner |
 
-A line moves from Assumptions to Decisions only when the operator answers it or a run shows it. Record which one. Never move a line silently. Plan and report from Decisions. When you rely on an assumption, name it as an assumption.
+Every line under Decisions names who decided it.
+
+- `operator`: the person the lead agent talks to. They control the work.
+- A named person with their role, such as `tech lead: <name>`.
+- `run`: a run showed it. Give the command or the commit.
+- `agent (<model>)`: an agent chose for the operator. The line also carries `Confirmed by: none yet` and how to undo the choice. A person's name replaces `none yet` when they confirm it.
+
+"Decide for me" lets an agent choose where the choice is easy to undo. It does not make the choice right, and it is never an approval. An `L` step still waits for a go, a doc still needs a person to accept it, and a merge still needs its grant. Never write `operator` or a person's name on a line that person did not state.
+
+A line moves from Assumptions to Decisions only when a person answers it or a run shows it. Record which one. Never move a line silently. Plan and report from Decisions. When you rely on an assumption or on an agent's unconfirmed choice, name it as one.
 
 ## Status
 

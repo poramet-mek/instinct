@@ -276,3 +276,21 @@ test("docs-check reads a new doc before it is staged, and skips an ignored one",
   assert.match(out, /error: docs\/guide\/new\.md: link to "nowhere\.md" does not resolve/);
   assert.ok(!/\.scratch\/notes\.md/.test(out));
 });
+
+test("docs-check asks every line under Decisions who decided it", () => {
+  const head = "---\ntype: task\nstatus: open\n---\n\n# T\n\n**Goal:** g.\n\n";
+  const root = repo("deciders", {
+    "docs/task/list.md": head + "## Decisions\n\n- Take one coupon or an array. Decided by: agent (opus), 2026-12-25. Confirmed by: none yet. Undo: revert abc.\n- Percent comes first.\n\n## Assumptions\n\n- Nobody else calls checkout.\n",
+    "docs/task/table.md": head + "## Decisions\n\n| Decision | Decided by | Date |\n|---|---|---|\n| Two coupons at most | operator | 2026-12-25 |\n",
+    "docs/task/bare-table.md": head + "## Decisions\n\n| Decision | Date |\n|---|---|\n| Two coupons at most | 2026-12-25 |\n",
+    "docs/specs/s.md": "---\ntype: spec\nstatus: draft\n---\n# S\n\n## 7. Decisions\n\n1. Ship free at 500. Decided by: tech lead: Nok, 2026-12-25.\n2. VAT after the discount.\n",
+  });
+  assert.equal(run("docs-check.mjs", ["index"], root).status, 0);
+  const out = run("docs-check.mjs", [], root).stdout;
+  assert.match(out, /warning: docs\/task\/list\.md: a line under Decisions does not say "Decided by:" \(- Percent comes first\.\)/);
+  assert.match(out, /warning: docs\/task\/bare-table\.md: a line under Decisions/);
+  assert.match(out, /warning: docs\/specs\/s\.md: a line under Decisions does not say "Decided by:" \(2\. VAT after the discount\.\)/);
+  assert.ok(!/table\.md: a line.*Two coupons at most \| operator/.test(out));
+  assert.ok(!/Nobody else calls checkout/.test(out), "an assumption needs no decider");
+  assert.match(out, /^0 errors, 3 warnings/m);
+});

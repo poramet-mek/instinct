@@ -35,8 +35,9 @@ function guard(input, roles) {
   const level = lib.parseLevel(field(prompt, "Level")?.split(/[\s,]/)[0]);
   const seats = lib.findRole(roles, role, level)?.seats || [];
   const theirs = seats.filter((s) => s.agent).map((s) => s.raw).join(", ");
-  if (!theirs) return null;
-  if (seats.some((s) => !s.agent)) return { context: `Role "${role}" also has Orca seats (${theirs}). Start them too: ${startCommand(role, level)}` };
+  const native = { role, level, model: input.tool_input?.model || "inherit", effort: input.tool_input?.effort || null };
+  if (!theirs) return { native };
+  if (seats.some((s) => !s.agent)) return { native, context: `Role "${role}" also has Orca seats (${theirs}). Start them too: ${startCommand(role, level)}` };
   const reason = field(prompt, "Fallback");
   if (reason) return { fallback: { role, level, reason } };
   return { deny: `Role "${role}"${level ? ` at level ${level}` : ""} belongs to ${theirs}, not to a native subagent. Write the brief to a file and run: ${startCommand(role, level)}\nOnly if that start failed, or the user asked for your own model, repeat this call with the line "Fallback: <reason>"; it goes in the report.` };
@@ -70,7 +71,8 @@ async function main() {
     const verdict = guard(input, roles);
     if (verdict?.deny) return out({ permissionDecision: "deny", permissionDecisionReason: verdict.deny });
     if (verdict?.context) return out({ additionalContext: verdict.context });
-    if (verdict?.fallback) await lib.appendLedger({ kind: "fallback", ...verdict.fallback }, input.cwd);
+    if (verdict?.fallback) await lib.appendLedger({ kind: "fallback", session: input.session_id || null, ...verdict.fallback }, input.cwd);
+    if (verdict?.native) await lib.appendLedger({ kind: "native", session: input.session_id || null, ...verdict.native }, input.cwd);
   }
 }
 

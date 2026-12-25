@@ -14,7 +14,7 @@ const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
         [--base <ref>]                      branch new worktrees start from (default: current branch)
         [--here]                            share this workspace; only for a read-only brief
         [--title <text>] [--dry-run]
-  report [--hours <n>]                      who did what (default: last 24 hours)`;
+  report [--hours <n>] [--all]              who did what: this session's work, or with --all everything in the last 24 hours`;
 const FIELDS = ["Goal", "Task", "May edit", "May merge", "Done when", "Report"];
 const MAX_PARALLEL = 4;
 const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
@@ -137,7 +137,7 @@ async function start(roles, o) {
       const dispatch = got.dispatchId || got.dispatch?.id || got.worker?.dispatchId || null;
       const ok = r.exit === 0 && r.json?.ok === true;
       if (!ok) failed++;
-      await lib.appendLedger({ kind: "worker", role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: at ? j.argv[at] : null, title: j.title, dispatch, started: ok });
+      await lib.appendLedger({ kind: "worker", session: process.env.CLAUDE_CODE_SESSION_ID || null, role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: at ? j.argv[at] : null, title: j.title, dispatch, started: ok });
       console.log(`\n== ${j.title}: ${ok ? `started, dispatch ${dispatch}` : "NOT CONFIRMED"}`);
       if (!ok) console.log(r.json ? JSON.stringify(r.json, null, 1) : lib.orcaError(r));
       else if (got.next) console.log(`next: ${typeof got.next === "string" ? got.next : JSON.stringify(got.next)}`);
@@ -154,12 +154,17 @@ async function start(roles, o) {
 async function report(o) {
   const hours = Number(o.hours ?? 24);
   if (!(hours > 0)) fail("--hours needs a positive number");
-  const entries = (await lib.readLedger()).filter((e) => Date.parse(e.at) >= Date.now() - hours * 3600000);
-  if (!entries.length) { console.log(`No Orca worker was started here in the last ${hours} hours.`); return 0; }
+  const recent = (await lib.readLedger()).filter((e) => Date.parse(e.at) >= Date.now() - hours * 3600000);
+  const session = o.all ? null : o.session || process.env.CLAUDE_CODE_SESSION_ID || null;
+  const mine = session ? recent.filter((e) => e.session === session) : [];
+  const entries = mine.length ? mine : recent;
+  if (!entries.length) { console.log(`No team work was recorded here in the last ${hours} hours.`); return 0; }
+  if (mine.length && mine.length < recent.length) console.log(`This session's work. ${recent.length - mine.length} other row${recent.length - mine.length === 1 ? "" : "s"} from the last ${hours} hours: add --all.\n`);
   const live = lib.inOrca() ? await lib.orca(["orchestration", "worker-list", "--environment", "local"]) : null;
   const workers = new Map((live?.json?.result?.workers || []).map((w) => [w.dispatchId, w]));
   console.log("| role | level | agent | model | state | commit |\n|---|---|---|---|---|---|");
   for (const e of entries) {
+    if (e.kind === "native") { console.log(`| ${e.role} | ${e.level || "-"} | this harness | ${e.model}${e.effort ? ` ${e.effort}` : ""} | native subagent | - |`); continue; }
     if (e.kind === "fallback") { console.log(`| ${e.role} | ${e.level || "-"} | this harness | fallback: ${e.reason} | - | - |`); continue; }
     const w = workers.get(e.dispatch);
     const where = w?.workspace?.split("::")[1];
@@ -174,7 +179,7 @@ try {
     allowPositionals: true,
     options: {
       config: { type: "string" }, role: { type: "string" }, level: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
-      title: { type: "string" }, hours: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
+      title: { type: "string" }, hours: { type: "string" }, all: { type: "boolean" }, session: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   const command = positionals[0];

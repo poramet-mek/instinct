@@ -59,7 +59,8 @@ that's it. the other skills are situational, and the mode skill uses them for yo
 every task that changes files follows the same frame. the details are in [วิธีใช้งาน](./docs/guide/usage.md).
 
 - **a task file first.** `docs/task/<name>.md` holds the goal, the checklist, and who does and checks each step. only the lead agent edits it.
-- **steps rated S, M or L.** risk sets the level, and the level sets the model's effort, the checker, and how much of the test suite runs. an L step waits for your go. an M or L task carries a `**Stop:**` line: the measure that says done, and the budget after which the agent stops and reports.
+- **steps rated S, M or L.** what the step changes sets the level: hard to undo or acting on real data is L, a change to how a value is worked out (an amount, a tax, a payment, a game resource) is M with a test that fails on a wrong result, and the rest is S. the level sets the model's effort, the checker, and how much of the test suite runs. an L step waits for your go. an M or L task carries a `**Stop:**` line: the measure that says done, and the budget after which the agent stops and reports.
+- **every decision names who made it.** a line under `Decisions` says `Decided by:` the operator, a named person, a run, or the agent. "decide for me" lets the agent choose what is easy to undo, marks the choice as unconfirmed, and never counts as an approval.
 - **tests in three scopes.** `focused` after each unit, `affected` once at the head that is ready, `full` only at a checkpoint. a pass on the same tree is reused.
 - **docs have a map.** nine kinds of doc each have a place under `docs/`, and working files go in `.scratch/<task>/`. `docs-check.mjs` checks links, status and sign-off.
 - **a team across vendors.** inside [Orca](./docs/harness/orca.md), a role set to `<agent>:<model>` goes to that agent as a worker in its own worktree. `team.mjs doctor` checks the team and `team.mjs report` says who did what.

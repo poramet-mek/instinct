@@ -14,6 +14,28 @@ const NEEDS_SIGNOFF = ["spec", "adr"];
 // A Team table row, or the one-line Team form, that rates a step M or L.
 const RATED_HIGH = /^\|[^|\n]*\|\s*[ML]\s*\||^\*\*Team:?\*\*:?\s*[ML]\b/m;
 
+// Lines under a "Decisions" heading that do not name who decided. A list item or a table row is one line.
+function undecided(text) {
+  const out = [];
+  let inside = false, inTable = false;
+  for (const raw of stripFences(text).split("\n")) {
+    const line = raw.trim();
+    const heading = line.match(/^#{1,6}\s+(?:\d+\.\s*)?(.+?)\s*$/);
+    if (heading) { inside = /^Decisions\b/i.test(heading[1]); inTable = false; continue; }
+    if (!inside) continue;
+    if (/^\|/.test(line)) {
+      // A table answers once, in its header row.
+      if (!inTable && !/Decided by/i.test(line)) out.push(line);
+      inTable = true;
+      continue;
+    }
+    inTable = false;
+    if (/^([-*]|\d+\.)\s/.test(line) && !/Decided by:/i.test(line)) out.push(line);
+  }
+  return out;
+}
+const stripFences = (text) => text.replace(/^(```|~~~)[\s\S]*?^\1[^\n]*$/gm, "");
+
 const posix = (p) => p.replace(/\\/g, "/");
 function markdownUnder(root, place) {
   const full = path.join(root, place);
@@ -64,6 +86,7 @@ export function check(root, project, strict = false) {
       if (!allowed.includes(fm.status)) errors.push(`${file}: status "${fm.status ?? ""}" is not one of ${allowed.join(", ")}.`);
       if (NEEDS_SIGNOFF.includes(type) && fm.status === "accepted" && !(fm.accepted_by && fm.accepted_on)) errors.push(`${file}: status is accepted but accepted_by or accepted_on is missing. Only a person accepts a doc: record the name and the date.`);
       if (type === "task" && fm.status !== "done" && RATED_HIGH.test(text) && !/^\*\*Stop:?\*\*/m.test(text)) warnings.push(`${file}: a step is rated M or L but no line starts "**Stop:**". Name the measure and the budget, per plan-task.md.`);
+      for (const line of undecided(text)) warnings.push(`${file}: a line under Decisions does not say "Decided by:" (${line.slice(0, 60)}). Name the operator, a person with their role, a run, or agent (<model>), per docs-map.md.`);
       if (fm.supersedes && !fs.existsSync(path.resolve(root, path.dirname(file), fm.supersedes)) && !fs.existsSync(path.join(root, fm.supersedes))) errors.push(`${file}: supersedes "${fm.supersedes}", which does not exist.`);
     }
   }
