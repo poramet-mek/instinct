@@ -894,3 +894,33 @@ test("the dashboard has a place to answer each question, and a served page saves
     server.closeAllConnections?.();
   }
 });
+
+test("every script runs when a linked skills folder names it, as an Orca profile does", () => {
+  const link = path.join(tmp, "linked scripts");
+  fs.symlinkSync(here, link, "junction");
+  const root = repo("linked");
+  assert.equal(run("project.mjs", ["set", "--name", "linked", "--group", "links", "--mode", "auto"], root).status, 0);
+  const merge = JSON.stringify({ cwd: root, tool_input: { command: "git push origin main" } });
+  const calls = {
+    "bugs.mjs": [["list"]],
+    "dashboard.mjs": [["--text"]],
+    "docs-check.mjs": [["check"]],
+    "guard.mjs": [["status"], [[], merge]],
+    "hook.mjs": [[[], JSON.stringify({ hook_event_name: "SessionStart", cwd: root })]],
+    "project.mjs": [["show"]],
+    "questions.mjs": [["list"]],
+    "test-runs.mjs": [["stats"]],
+    "worklog.mjs": [["query"]],
+  };
+  const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !["lib.mjs", "project.test.mjs"].includes(f));
+  assert.deepEqual(Object.keys(calls), scripts.sort(), "a new script needs a call here");
+  for (const [script, list] of Object.entries(calls)) {
+    for (const call of list) {
+      const [args, input] = Array.isArray(call[0]) ? call : [call, ""];
+      const r = spawnSync(process.execPath, [path.join(link, script), ...args], { cwd: root, env, encoding: "utf8", input });
+      assert.equal(r.status, 0, `${script}: ${r.stderr}`);
+      assert.ok(r.stdout.trim(), `${script} ${args.join(" ")} printed nothing through the link`);
+      if (input === merge) assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
+    }
+  }
+});

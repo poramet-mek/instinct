@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Default place of each doc type, as references/docs-map.md lists them.
 export const DOC_TYPES = {
@@ -169,6 +170,12 @@ export function frontmatter(text) {
 }
 
 export const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// Whether node was started with this module. Node resolves links in import.meta.url but not in argv[1], so a
+// script named through a linked skills folder matches only when both sides are resolved.
+export function isMain(url) {
+  try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(url)); } catch { return false; }
+}
 
 export function fail(message, code = 1) {
   console.error(message);

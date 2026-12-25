@@ -194,7 +194,7 @@ function limits(o) {
   console.log(`${project.name}: ${l.concurrent} at once, ${l.daily} attempts a day, ${l.minutes} minutes each, ${l.tries} tries for one report, GitHub label "${l.label}"`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === SELF) {
+if (lib.isMain(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(3));
   const run = { add, pull, next, done, release, list, limits }[process.argv[2]];
   if (run) run(o);

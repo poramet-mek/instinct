@@ -3,7 +3,6 @@
 // Usage: worklog.mjs add|query|last-report|report-path [flags]. See the log-work skill.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 import { worklogDir } from "./project.mjs";
 
@@ -184,7 +183,7 @@ function reportPath(o) {
   console.log(path.join(dir, `${lib.slug(o.name)}.md`));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(3), ["evidence"]);
   const command = process.argv[2];
   if (command === "add") add(o);

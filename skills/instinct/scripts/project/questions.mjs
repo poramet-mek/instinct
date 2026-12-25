@@ -5,7 +5,6 @@
 // See references/park-questions.md.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 
 export const questionsFile = (project, env) => path.join(lib.homeDir(env), "questions", lib.slug(project.group), `${lib.slug(project.name)}.jsonl`);
@@ -166,7 +165,7 @@ function applied(o) {
   console.log(r.done ? `${id} was already applied` : `${id} marked as applied`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(3), ["choice"]);
   const command = process.argv[2];
   const run = (fn) => { try { fn(o); } catch (err) { lib.fail(err.message); } };

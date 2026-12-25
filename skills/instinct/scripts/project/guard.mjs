@@ -259,7 +259,7 @@ function gitHook(kind) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2]) {
+if (lib.isMain(import.meta.url) && process.argv[2]) {
   const command = process.argv[2];
   const o = lib.parseArgs(process.argv.slice(3));
   const cwd = path.resolve(o.dir || process.cwd());
@@ -272,7 +272,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const project = lib.findProject(cwd);
     console.log(`git hooks: ${on ? "installed" : "not installed"}. ${project ? `mode ${project.mode}, land ${project.land}${lib.liveOrder(project) ? ", an operator's order is live" : ""}` : "project not recorded"}.`);
   } else lib.fail("Usage: guard.mjs install | remove | status   (all take --dir <folder>). With no command it reads a Claude Code PreToolUse payload from stdin.");
-} else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+} else if (lib.isMain(import.meta.url)) {
   try {
     const input = JSON.parse(fs.readFileSync(0, "utf8"));
     const command = input.tool_input?.command;

@@ -11,7 +11,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 import { read as readBugs } from "./bugs.mjs";
 import { giveAnswer, read as readQuestions } from "./questions.mjs";
@@ -413,7 +412,7 @@ export function serve(o = {}, env = process.env) {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (lib.isMain(import.meta.url)) {
   const o = lib.parseArgs(process.argv.slice(2));
   const data = gather(o);
   if (o._[0] === "serve") {
