@@ -20,7 +20,7 @@ instinct คือชุด skill และ playbook ที่ทำให้ co
 - [ติดตั้งและตั้งค่า](guide/setup.md)
 - [วิธีใช้งาน](guide/usage.md)
 - [บันทึกโปรเจกต์ เอกสาร worklog และรายงาน](guide/11-project-records.md)
-- [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](guide/unattended.md)
+- [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม dashboard และโรงงานแก้ bug](guide/unattended.md)
 - [GitHub, issue และ pull request](guide/github-and-pull-requests.md)
 
 **รายการ skill และ playbook (ภาษาไทย)**

@@ -84,6 +84,7 @@ interrogate reviewers: opus high, grok:grok-4.7 high, antigravity:gemini-4-neon 
 - host ของ repo และนโยบาย PR: เปิดแบบ `ready`, `draft` หรือไม่ใช้ PR วิธี merge และคนที่ต้องขอ review ดู [GitHub, issue และ pull request](github-and-pull-requests.md)
 - ภาษาของรายงาน: `th` หรือ `en`
 - โหมด: `ask` ให้ agent หยุดถามในแชต หรือ `auto` ให้จดคำถามไว้แล้วทำต่อ และค่า `land` ว่า agent merge เข้า trunk เองได้หรือไม่ ดู [ทำงานโดยไม่ต้องเฝ้า](unattended.md)
+- เมื่อบันทึกเป็น `mode: auto` และ `land: never` skill จะรัน `guard.mjs install` ให้ เพื่อให้ git ของ repo นั้นปฏิเสธการขยับ trunk จากทุก agent ไม่มีไฟล์ใดถูก commit
 - branch ที่เป็น trunk ซึ่งตรวจจาก repo ให้เอง
 - ที่เก็บเอกสารแต่ละชนิด และโฟลเดอร์อื่นที่ agent ควรอ่าน
 - คำสั่งเทสต์ของแต่ละขอบเขต: `focused`, `affected`, `full`
