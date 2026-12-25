@@ -51,8 +51,10 @@ else out({});
 `);
 
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCA|CLAUDE|INSTINCT)/.test(k)));
-const inside = { ...clean, ORCA_CLI_COMMAND: "stub", INSTINCT_ORCA_STUB: STUB, INSTINCT_MODELS: TEAM };
-const outside = { ...clean, INSTINCT_MODELS: TEAM };
+// INSTINCT_HOME keeps the ledger of a folder outside Git inside the test folder, not in the real home.
+const HOME = path.join(tmp, "home");
+const inside = { ...clean, ORCA_CLI_COMMAND: "stub", INSTINCT_ORCA_STUB: STUB, INSTINCT_MODELS: TEAM, INSTINCT_HOME: HOME };
+const outside = { ...clean, INSTINCT_MODELS: TEAM, INSTINCT_HOME: HOME };
 
 let n = 0;
 function repo() {

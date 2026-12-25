@@ -137,7 +137,7 @@ export async function ledgerPath(cwd = process.cwd()) {
   const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
   if (common) return path.join(common, "instinct", "orca-ledger.jsonl");
   const id = crypto.createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 16);
-  return path.join(os.homedir(), ".instinct", `orca-ledger-${id}.jsonl`);
+  return path.join(process.env.INSTINCT_HOME || path.join(os.homedir(), ".instinct"), `orca-ledger-${id}.jsonl`);
 }
 export async function appendLedger(entry, cwd) {
   const file = await ledgerPath(cwd);
