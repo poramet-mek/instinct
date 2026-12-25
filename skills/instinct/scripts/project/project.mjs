@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
 
 const SKIP = new Set(["node_modules", ".git", "build", "dist", "out", "target", "vendor", ".dart_tool", ".gradle", ".idea", ".vscode", "Pods", ".next", "coverage", ".venv", "venv", "__pycache__", ".scratch", "images", "assets"]);
@@ -155,9 +156,9 @@ function set(o) {
   const rec = reg.projects[name] || { group: "ungrouped", tracker: "none", roots: [] };
   if (!rec.roots.some((root) => lib.norm(root) === lib.norm(r.idRoot))) rec.roots.push(r.idRoot.replace(/\\/g, "/"));
   if (typeof o.group === "string" && o.group.trim() !== rec.group) {
-    // The queue, the orders and the worklog live under the group's name, so they move with the project.
+    // The queue, the orders, the bug inbox and the worklog live under the group's name, so they move with the project.
     const from = { name, group: rec.group }, to = { name, group: o.group.trim() };
-    const moves = reg.projects[name] ? [[questionsOf(from), questionsOf(to)], [lib.ordersFile(from), lib.ordersFile(to)], [worklogDir(from), worklogDir(to)]] : [];
+    const moves = reg.projects[name] ? [[questionsOf(from), questionsOf(to)], [lib.ordersFile(from), lib.ordersFile(to)], [bugsFile(from), bugsFile(to)], [worklogDir(from), worklogDir(to)]] : [];
     for (const [a, b] of moves) {
       if (!fs.existsSync(a)) continue;
       if (fs.existsSync(b)) lib.fail(`${b} already exists, so ${a} cannot move there. Merge the two by hand, then set the group again.`);

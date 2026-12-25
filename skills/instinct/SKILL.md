@@ -42,6 +42,7 @@ The remaining triggers live only here:
 - Bot review comments → judge each on its merits.
 - A pull request, an issue or a ticket → `references/forge.md` says which tool this forge has and what this project's policy is.
 - Asked to review a pull request this run did not write → the Review PR playbook.
+- Asked to work a queue of bug reports, or started by an automation to do so → the Bug factory playbook. One bug the operator hands you in the chat is still Bug fix.
 - Long or unattended work → **log-decisions**.
 
 ## Principles
@@ -130,4 +131,4 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the *todo list* first. Large or cross-cutting work, or a task no playbook fits, routes to the **plan-large-task** skill. Unattended work on a task a playbook fits runs that playbook inside Autonomous run, as Plan task step 8 says.
 
-Investigation, Bug fix, Perf issue, Optimize Metric, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Watch PR, Shipping, Autonomous run, Autopilot, Autopilot-stack, Session pickup, Pause safely, Plan task, Worktree cleanup, Opening a PR, Review PR.
+Investigation, Bug fix, Perf issue, Optimize Metric, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Watch PR, Shipping, Autonomous run, Autopilot, Autopilot-stack, Session pickup, Pause safely, Plan task, Worktree cleanup, Opening a PR, Review PR, Bug factory.

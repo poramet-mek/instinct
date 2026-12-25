@@ -1,6 +1,6 @@
 # playbook ทั้งหมด
 
-หน้านี้เป็นสารบัญของ playbook ทั้ง 23 ตัว ใช้ดูว่าเมื่อพิมพ์ `/instinct <งาน>` แล้ว agent จะเดินตามขั้นตอนใด และหยุดรอผู้ใช้ตรงไหน ไฟล์ที่ agent อ่านจริงอยู่ใน [`skills/instinct/playbooks/`](../../../skills/instinct/playbooks/) ถ้าหน้านี้ไม่ตรงกับไฟล์เหล่านั้น ให้ยึดไฟล์เหล่านั้น
+หน้านี้เป็นสารบัญของ playbook ทั้ง 24 ตัว ใช้ดูว่าเมื่อพิมพ์ `/instinct <งาน>` แล้ว agent จะเดินตามขั้นตอนใด และหยุดรอผู้ใช้ตรงไหน ไฟล์ที่ agent อ่านจริงอยู่ใน [`skills/instinct/playbooks/`](../../../skills/instinct/playbooks/) ถ้าหน้านี้ไม่ตรงกับไฟล์เหล่านั้น ให้ยึดไฟล์เหล่านั้น
 
 ## playbook คืออะไร
 
@@ -142,6 +142,7 @@ role ที่ไม่มีบรรทัดในไฟล์ใช้ค่
 | [autonomous-run](./06-unattended.md#autonomous-run-ทำต่อจนถึงเงื่อนไขจบ) | งานยาวที่ต้องทำจนเสร็จโดยไม่หยุด | งานที่ผ่านเงื่อนไขจบ และบันทึกทุกรอบ |
 | [autopilot](./06-unattended.md#autopilot-ทำคิว-pr-จน-merge) | คิวของ PR ที่ไม่ขึ้นต่อกัน และให้ merge ได้ | PR ในคิวที่ตรวจและ merge แล้ว |
 | [autopilot-stack](./06-unattended.md#autopilot-stack-ทำคิว-pr-โดยไม่-merge) | คิวของ PR ที่ผู้ใช้จะ merge เอง | PR ที่ตรวจแล้วและรอผู้ใช้ merge |
+| [bug-factory](./06-unattended.md#bug-factory-โรงงานแก้-bug) | คิวของรายงาน bug ที่ให้ทำเองโดยไม่มีคนเฝ้า | PR แบบ draft ต่อ bug ที่แก้ได้ และคำถามในคิวต่อ bug ที่แก้ไม่ได้ |
 
 เอกสารบางหน้าใน repo เรียก `perf-issue` ว่า perf เรียก `optimize-metric` ว่า hillclimb และเรียก `watch-pr` ว่า babysit ทั้งหมดหมายถึง playbook ตัวเดียวกัน
 

@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
+import { read as readBugs } from "./bugs.mjs";
 import { read as readQuestions } from "./questions.mjs";
 import { collect as worklog } from "./worklog.mjs";
 
@@ -113,7 +114,7 @@ export function gather(o = {}, env = process.env) {
   const open = openAgents(env);
   const projects = picked.map((p) => {
     const root = (p.roots || []).find((r) => fs.existsSync(r) && lib.git(["rev-parse", "--git-dir"], r) !== null) || null;
-    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: readQuestions(p, env).filter((q) => !q.answer), running: [], active: [], waiting: [], team: [], tests: [], worktrees: 0 };
+    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: readQuestions(p, env).filter((q) => !q.answer), running: [], bugs: readBugs(p, env).bugs.filter((b) => b.state !== "closed" || new Date(b.closedAt) >= since), active: [], waiting: [], team: [], tests: [], worktrees: 0 };
     out.finished = worklog({ project: p.name, from: lib.day(since), to: lib.day(now), "no-derive": true }, env).events
       .filter((e) => e.kind === "done" && new Date(e.ts) >= since).map((e) => ({ at: e.ts, task: e.task, ticket: e.ticket, text: e.text })).reverse();
     if (!root) return out;
@@ -153,13 +154,15 @@ export function gather(o = {}, env = process.env) {
 }
 
 const WORDS = {
-  en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
+  en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", bugs: "Bug inbox", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
     id: "Id", question: "Question", holds: "What waits", took: "What the run did instead", age: "Age", task: "Task", level: "Level", steps: "Steps", stop: "Stop line", moved: "Last change", branch: "Branch", seat: "Agent and model", jobs: "Jobs", by: "By level", notStarted: "Did not start", tier: "Tier", runs: "Runs", failed: "Failed", median: "Median pass", lastPass: "Last pass", when: "When", what: "What",
     blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made",
+    report: "Report", result: "State", where: "Where it went", tries: "Tries", states: { new: "new", working: "in hand" },
     agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it." },
-  th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
+  th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", bugs: "คิว bug", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
     id: "รหัส", question: "คำถาม", holds: "ขวางอะไร", took: "ที่ทำไปก่อน", age: "อายุ", task: "งาน", level: "ระดับ", steps: "ขั้น", stop: "เงื่อนไขหยุด", moved: "ขยับล่าสุด", branch: "Branch", seat: "agent และโมเดล", jobs: "งาน", by: "ตามระดับ", notStarted: "เริ่มไม่สำเร็จ", tier: "ชุด", runs: "รัน", failed: "ไม่ผ่าน", median: "เวลากลางที่ผ่าน", lastPass: "ผ่านล่าสุด", when: "เมื่อ", what: "อะไร",
     blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ",
+    report: "รายงาน", result: "สถานะ", where: "ผลอยู่ที่", tries: "ครั้งที่ลอง", states: { new: "ใหม่", working: "กำลังแก้" },
     agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด" },
 };
 
@@ -179,6 +182,7 @@ function sections(data) {
     { key: "running", head: [w.agent, w.doing, w.worktree, w.state, w.moved], rows: each((p) => p.running || []).map(([p, a]) => [a.agent, { main: a.what, sub: `${tag(p)}${a.branch}${a.tool ? ` · ${a.tool}` : ""}`, flag: a.state === "working" ? null : a.state }, a.worktree, a.since ? `${a.state} ${age(a.since, data.at, w)}` : a.state, a.seen ? age(a.seen, data.at, w) : "-"]), foot: w.snapshot, empty: data.orca === "outside" ? w.noOrca : data.orca && data.orca !== "ok" ? w.orcaError(data.orca.replace(/^error: /, "")) : null },
     { key: "active", head: [w.task, w.level, w.steps, w.stop, w.branch, w.moved], rows: each((p) => p.active).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}`, flag: t.status === "blocked" ? w.blocked : t.parked.length ? `${w.parked} ${t.parked.join(", ")}` : null }, t.level || "-", { done: t.done, total: t.total }, t.stop || "-", t.branch, age(t.updated, data.at, w)]) },
     { key: "waiting", head: [w.task, w.level, w.branch, w.moved], rows: each((p) => p.waiting).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}` }, t.level || "-", `${t.branch} → ${p.trunk || "trunk"}`, age(t.updated, data.at, w)]) },
+    { key: "bugs", head: [w.id, w.report, w.result, w.where, w.tries, w.age], rows: each((p) => p.bugs || []).map(([p, b]) => [b.id, { main: b.text, sub: `${tag(p)}${b.ticket && b.ticket !== lib.NO_TICKET ? `${b.ticket} · ` : ""}${b.source || ""}`, flag: b.state === "working" ? w.states.working : null }, b.state === "closed" ? b.result : w.states[b.state], b.pr || (b.branch ? `branch ${b.branch}` : b.question || b.note || "-"), b.tries, age(b.closedAt || b.takenAt || b.at, data.at, w)]) },
     { key: "finished", head: [w.when, w.task, w.what], rows: each((p) => p.finished).map(([p, e]) => [lib.day(new Date(e.at)), `${tag(p)}${e.task || "-"}${e.ticket && e.ticket !== lib.NO_TICKET ? ` (${e.ticket})` : ""}`, e.text]) },
     { key: "team", head: [w.seat, w.jobs, w.by, w.notStarted], rows: each((p) => p.team).map(([p, s]) => [`${tag(p)}${s.seat}`, s.jobs, ["S", "M", "L"].filter((l) => s.levels[l]).map((l) => `${l} ${s.levels[l]}`).join(", ") || "-", s.notStarted]), foot: (() => { const n = data.projects.reduce((a, p) => a + (p.fallbacks || 0), 0); return n ? w.fallbacks(n) : null; })() },
     { key: "tests", head: [w.tier, w.runs, w.failed, w.median, w.lastPass], rows: each((p) => p.tests).map(([p, t]) => [`${tag(p)}${t.tier}`, t.runs, t.failed, secs(t.medianSeconds), t.lastPass ? age(t.lastPass, data.at, w) : "-"]) },
@@ -205,7 +209,7 @@ export function html(data) {
   const cell = (c) => {
     if (c && typeof c === "object" && "total" in c) return `<td class="n">${c.done} / ${c.total}<div class="bar"><i style="width:${c.total ? Math.round((c.done / c.total) * 100) : 0}%"></i></div></td>`;
     if (c && typeof c === "object") return `<td><div class="q">${esc(c.main)}${c.flag ? ` <span class="tag wait">${esc(c.flag)}</span>` : ""}</div><div class="sub">${esc(c.sub)}</div></td>`;
-    return `<td${typeof c === "number" || /^Q\d+$/.test(String(c)) ? ' class="n"' : ""}>${esc(c)}</td>`;
+    return `<td${typeof c === "number" || /^[QB]\d+$/.test(String(c)) ? ' class="n"' : ""}>${esc(c)}</td>`;
   };
   const table = (s) => `<h2>${esc(w[s.key])}</h2>${s.rows.length ? `<table><tr>${s.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${s.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")}</table>${s.foot ? `<div class="sub foot">${esc(s.foot)}</div>` : ""}` : `<div class="sub">${esc(s.empty || w.none)}</div>`}`;
   return `<!doctype html>

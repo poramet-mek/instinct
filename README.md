@@ -58,7 +58,7 @@ that's it. the other skills are situational, and the mode skill uses them for yo
 
 every task that changes files follows the same frame. the details are in [วิธีใช้งาน](./docs/guide/usage.md).
 
-a project recorded as `mode: auto` never stops to ask. it takes the choices that are easy to take back, parks the rest in a question queue, and stops short of merging into trunk. one command writes a dashboard page with the questions that wait, the tasks in hand, and what waits for a merge. see [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](./docs/guide/unattended.md).
+a project recorded as `mode: auto` never stops to ask. it takes the choices that are easy to take back, parks the rest in a question queue, and stops short of merging into trunk unless you order the merge in the chat. one command writes a dashboard page with the questions that wait, the tasks in hand, and what waits for a merge. see [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](./docs/guide/unattended.md).
 
 the project record also says where the repository is hosted, whether tickets are jira, lark or github issues, and how the project opens and merges pull requests, so one project can use issues and draft prs while another uses neither. see [GitHub, issue และ pull request](./docs/guide/github-and-pull-requests.md).
 
@@ -79,7 +79,7 @@ pick `/instinct` from the `/` menu before you type your task, so the harness att
 
 ### just use [`/instinct`](./skills/instinct/SKILL.md)
 
-this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-three playbooks:
+this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-four playbooks:
 
 ```
 /instinct this pr has a subtle bug where the scroll drifts every 750ms even when idle. repro
@@ -92,7 +92,7 @@ morning.
 ```
 
 <details>
-<summary>the twenty-three playbooks</summary>
+<summary>the twenty-four playbooks</summary>
 
 | playbook | for |
 |---|---|
@@ -118,6 +118,7 @@ morning.
 | [plan task](./skills/instinct/playbooks/plan-task.md) | any task that changes files: writes `docs/task/<name>.md` with the goal and the one checklist. |
 | [worktree cleanup](./skills/instinct/playbooks/worktree-cleanup.md) | reclaim disk by pruning merged or abandoned worktrees and stale ios simulators, safety-gated. |
 | [opening a pr](./skills/instinct/playbooks/opening-a-pr.md) | open a ready pr from small ordered commits with a conventional commits title and a briefing-style body. invoked at the end of every other playbook. |
+| [bug factory](./skills/instinct/playbooks/bug-factory.md) | work a queue of bug reports with nobody watching. each report gets a failing test first, then a draft pr or a parked question, under limits on how many run at once and per day. |
 | [review pr](./skills/instinct/playbooks/review-pr.md) | review a pull request someone else opened. every finding is proven at the head commit, and nothing is posted before you say so. |
 
 </details>
