@@ -19,13 +19,13 @@ Each of these waits for the operator, whatever the mode:
 
 - A merge into trunk, or a push to it, while the record says `land: never`. This holds even when the operator's own message tells you to merge. An order to merge is not a verdict, and `never` means the operator runs the merge. Finish the work, leave the branch ready, and park the merge with the exact command in `--context`. Say in the reply that `project.mjs set --land verified` lets a run merge what it verified. With `land: verified`, a merge still needs the verdicts the Shipping playbook asks for.
 - A force-push to a branch other people use, a deploy, a release, deleted or migrated real data, and a change of access rights.
-- A message to a customer or to anyone outside the run, and anything that spends money.
+- A message to a customer or to anyone outside the run, and anything that spends money. Posting a review on a pull request, and opening, editing or commenting on an issue, are such messages.
 - Sending this project's code to an AI vendor the project has not used before.
 - Accepting a spec, an ADR or a brief. Write it as `proposed` and build on it only where the build is easy to take back.
 
 In Claude Code a hook stops the commands that land on trunk while the record says `mode: auto` and `land: never`: a merge, a commit made on trunk, a push to trunk, a plain force-push. It reads the command text, so it catches a mistake and proves nothing. Other harnesses have no such hook, and the rule above is all there is. When the operator, in the chat, tells you to pass a gate the hook stops, record their answer and ask them to run the command themselves or to set `land: verified`.
 
-These need no question and no pause: a commit, a push of a work branch, and opening a draft PR. Open the PR as a draft in `auto` mode, so nobody merges it before the operator has read the parked questions. With no remote, or a forge the harness has no tool for, skip the PR and say so in the reply.
+These need no question and no pause: a commit, a push of a work branch, and opening a draft PR. Open the PR the way the project record says, and as a draft when its task has an open parked question, so nobody merges it before the operator has read them. With no remote, a forge the harness has no tool for, or a record that says `pull requests: none`, skip the PR and say so in the reply.
 
 ## An `L` step
 

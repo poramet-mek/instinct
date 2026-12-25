@@ -121,5 +121,6 @@ node skills/instinct/scripts/project/dashboard.mjs
 - dashboard ไม่แสดงค่าใช้จ่ายเป็นเงิน และไม่แสดง agent ที่กำลังรันอยู่ในขณะนั้น
 - โรงงานแก้ bug ที่รับ ticket เข้ามาแล้วเริ่มงานเอง ยังไม่ได้ทำ ตามข้อตกลงว่าจะใช้ส่วนอื่นให้ครบหนึ่งสัปดาห์ก่อน
 - คิวคำถามเก็บในเครื่องเดียว ยังไม่ส่งไป Jira, Lark หรือ GitHub issue
+- การโพสต์ review บน PR และการเปิดหรือ comment ใน issue นับเป็นข้อความถึงคนนอก จึงเข้าคิวในโหมด `auto`
 
 ไฟล์ต้นทางของกฎ: [park-questions.md](../../skills/instinct/references/park-questions.md)

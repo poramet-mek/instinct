@@ -13,7 +13,8 @@
 [`/setup-project`](../../skills/setup-project/SKILL.md) ดูโฟลเดอร์ในโปรเจกต์ก่อน แล้วถามให้ยืนยันในรอบเดียว สิ่งที่บันทึกมีดังนี้
 
 - ชื่อโปรเจกต์และกลุ่มโปรเจกต์ กลุ่มคือชุดของโปรเจกต์ที่รายงานฉบับเดียวครอบคลุม
-- ระบบ ticket: `jira`, `lark` หรือ `none` งานที่ไม่มี ticket ใช้ `NO-TICKET`
+- ระบบ ticket: `jira`, `lark`, `github` หรือ `none` งานที่ไม่มี ticket ใช้ `NO-TICKET`
+- host ของ repo และนโยบาย PR ดู [GitHub, issue และ pull request](github-and-pull-requests.md)
 - ภาษาของรายงาน: `th` หรือ `en`
 - ที่อยู่ของเอกสารแต่ละชนิด และโฟลเดอร์อื่นที่ agent ควรอ่าน พร้อมคำอธิบายว่าเก็บอะไร
 - คำสั่ง test ของแต่ละชั้น

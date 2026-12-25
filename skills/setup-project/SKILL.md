@@ -1,6 +1,6 @@
 ---
 name: setup-project
-description: "Record a project for instinct: its name, group, ticket system, report language, whether a run stops to ask, where each kind of doc lives, what else to read, and its test commands. Use for setup-project, 'set up this project for instinct', 'record where the docs are', or when `project.mjs show` prints `not registered`."
+description: "Record a project for instinct: its name, group, ticket system, forge and pull request policy, report language, whether a run stops to ask, where each kind of doc lives, what else to read, and its test commands. Use for setup-project, 'set up this project for instinct', 'record where the docs are', or when `project.mjs show` prints `not registered`."
 ---
 
 # Set up a project
@@ -24,7 +24,9 @@ Ask in one round. Number each question, give the choices, and give your recommen
 
 - **Name.** Default: the folder name.
 - **Group.** An existing group, or a new one. A group holds the projects that one report covers.
-- **Ticket system.** `jira`, `lark`, or `none`. One task can still use `NO-TICKET` under any of them.
+- **Ticket system.** `jira`, `lark`, `github`, or `none`. One task can still use `NO-TICKET` under any of them. Recommend `github` when `detect` shows `forge: github` and recent commit subjects name issues as `#123`. Recommend `jira` or `lark` when they carry keys such as `PAY-12`.
+- **Forge.** Show what `detect` read from the remote. Ask only when the host is the company's own and `detect` printed `other`: then ask whether GitHub, GitLab or Bitbucket runs there.
+- **Pull requests.** `ready`, `draft`, or `none` when the project does not use them. Then the merge method (`squash`, `merge`, `rebase`) and who to request review from. Show the template and the CODEOWNERS file `detect` found. Leave the reviewers unrecorded when CODEOWNERS covers it.
 - **Report language.** `th` or `en`. A report can still ask for the other one.
 - **Mode.** `ask`: a run stops and asks in the chat. `auto`: a run never stops to ask. It takes the choices that are easy to take back, parks the rest in the question queue, and goes on, per `../instinct/references/park-questions.md`. Recommend `ask` for a project the operator sits with, and `auto` for one they leave running.
 - **Land.** Only when the mode is `auto`. `never`: no run merges into trunk, and the merge waits for the operator. `verified`: a run may merge what the Shipping playbook verified. Recommend `never`.
@@ -40,8 +42,9 @@ When the session cannot ask, record what step 1 found, leave the rest unrecorded
 Run one command with every answer.
 
 ```
-node project.mjs set --name <name> --group <group> --tracker <jira|lark|none> --lang <th|en> \
+node project.mjs set --name <name> --group <group> --tracker <jira|lark|github|none> --lang <th|en> \
   --mode <ask|auto> --land <never|verified> [--trunk <branch>] \
+  [--forge <github|gitlab|bitbucket|other|none>] --pr <ready|draft|none> --merge-method <squash|merge|rebase> [--reviewers <a,b>] \
   --docs <type>=<place> --read "<place>=<what it holds and when to read it>" --test <tier>=<command>
 ```
 

@@ -60,6 +60,8 @@ every task that changes files follows the same frame. the details are in [วิ
 
 a project recorded as `mode: auto` never stops to ask. it takes the choices that are easy to take back, parks the rest in a question queue, and stops short of merging into trunk. one command writes a dashboard page with the questions that wait, the tasks in hand, and what waits for a merge. see [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](./docs/guide/unattended.md).
 
+the project record also says where the repository is hosted, whether tickets are jira, lark or github issues, and how the project opens and merges pull requests, so one project can use issues and draft prs while another uses neither. see [GitHub, issue และ pull request](./docs/guide/github-and-pull-requests.md).
+
 - **a task file first.** `docs/task/<name>.md` holds the goal, the checklist, and who does and checks each step. only the lead agent edits it.
 - **steps rated S, M or L.** what the step changes sets the level: hard to undo or acting on real data is L, a change to how a value is worked out (an amount, a tax, a payment, a game resource) is M with a test that fails on a wrong result, and the rest is S. the level sets the model's effort, the checker, and how much of the test suite runs. an L step waits for your go. an M or L task carries a `**Stop:**` line: the measure that says done, and the budget after which the agent stops and reports.
 - **every decision names who made it.** a line under `Decisions` says `Decided by:` the operator, a named person, a run, or the agent. "decide for me" lets the agent choose what is easy to undo, marks the choice as unconfirmed, and never counts as an approval.
@@ -77,7 +79,7 @@ pick `/instinct` from the `/` menu before you type your task, so the harness att
 
 ### just use [`/instinct`](./skills/instinct/SKILL.md)
 
-this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-two playbooks:
+this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-three playbooks:
 
 ```
 /instinct this pr has a subtle bug where the scroll drifts every 750ms even when idle. repro
@@ -90,7 +92,7 @@ morning.
 ```
 
 <details>
-<summary>the twenty-two playbooks</summary>
+<summary>the twenty-three playbooks</summary>
 
 | playbook | for |
 |---|---|
@@ -116,6 +118,7 @@ morning.
 | [plan task](./skills/instinct/playbooks/plan-task.md) | any task that changes files: writes `docs/task/<name>.md` with the goal and the one checklist. |
 | [worktree cleanup](./skills/instinct/playbooks/worktree-cleanup.md) | reclaim disk by pruning merged or abandoned worktrees and stale ios simulators, safety-gated. |
 | [opening a pr](./skills/instinct/playbooks/opening-a-pr.md) | open a ready pr from small ordered commits with a conventional commits title and a briefing-style body. invoked at the end of every other playbook. |
+| [review pr](./skills/instinct/playbooks/review-pr.md) | review a pull request someone else opened. every finding is proven at the head commit, and nothing is posted before you say so. |
 
 </details>
 

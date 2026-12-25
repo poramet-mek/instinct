@@ -80,7 +80,8 @@ interrogate reviewers: opus high, grok:grok-4.7 high, antigravity:gemini-4-neon 
 สิ่งที่บันทึก:
 
 - ชื่อโปรเจกต์และกลุ่ม กลุ่มคือชุดโปรเจกต์ที่รายงานฉบับเดียวครอบคลุม
-- ระบบ ticket: `jira`, `lark` หรือ `none` งานที่ไม่มี ticket ใช้ `NO-TICKET`
+- ระบบ ticket: `jira`, `lark`, `github` หรือ `none` งานที่ไม่มี ticket ใช้ `NO-TICKET`
+- host ของ repo และนโยบาย PR: เปิดแบบ `ready`, `draft` หรือไม่ใช้ PR วิธี merge และคนที่ต้องขอ review ดู [GitHub, issue และ pull request](github-and-pull-requests.md)
 - ภาษาของรายงาน: `th` หรือ `en`
 - โหมด: `ask` ให้ agent หยุดถามในแชต หรือ `auto` ให้จดคำถามไว้แล้วทำต่อ และค่า `land` ว่า agent merge เข้า trunk เองได้หรือไม่ ดู [ทำงานโดยไม่ต้องเฝ้า](unattended.md)
 - branch ที่เป็น trunk ซึ่งตรวจจาก repo ให้เอง

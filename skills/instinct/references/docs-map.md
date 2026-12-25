@@ -88,7 +88,7 @@ Store nothing that git or the file already knows. The path is the id. `git log` 
 
 ## Tickets
 
-`ticket` is the id in the project's ticket system, such as a Jira key or a Lark task id, or the literal `NO-TICKET`. The project record names the ticket system. When that system is not `none` and the operator gave no id, ask once per task. `NO-TICKET` is a valid answer.
+`ticket` is the id in the project's ticket system, such as a Jira key, a Lark task id or a GitHub issue written `#123`, or the literal `NO-TICKET`. How to read a ticket and link it to a pull request is in `forge.md`. The project record names the ticket system. When that system is not `none` and the operator gave no id, ask once per task. `NO-TICKET` is a valid answer.
 
 ## Check
 
