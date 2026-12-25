@@ -10,14 +10,15 @@ const GUARDED = new Set(["", "general-purpose", "claude", "poteto-agent", "insti
 const WORKER_PROMPT = /^\s*You are working inside Orca\b[\s\S]{0,400}?\btask_[0-9a-z]+/i;
 
 const field = (text, name) => text.match(new RegExp(`^${name}:[ \\t]*(\\S.*)$`, "im"))?.[1].trim();
-const startCommand = (role) => `node "${lib.TEAM_CLI}" start --role "${role}" --brief <file>`;
+const startCommand = (role, level) => `node "${lib.TEAM_CLI}" start --role "${role}"${level ? ` --level ${level}` : ""} --brief <file>`;
 
 function roster(roles) {
   return [
     "instinct team roster (this session runs inside Orca). A value written <agent>:<model> belongs to that Orca agent, not to your own subagents:",
     ...[...roles].map(([role, seats]) => `- ${role}: ${seats.map((s) => s.raw).join(", ")}`),
-    `Give such work to its owner with: ${startCommand("<role>")} (add --base <branch> to check someone's branch). The brief file needs the lines Goal, Task, May edit, May merge, Done when, Report. Then end your turn; Orca wakes you.`,
-    'Start every native subagent prompt that does team work with the line "Role: <role>", or "Role: none" for research and other work outside the roles.',
+    `A line such as "bug-fix S" is that role at level S of the task file's Team table; a role with no line for a level keeps its model at one effort step lower for S and higher for L.`,
+    `Give such work to its owner with: ${startCommand("<role>")} (add --level <S|M|L> for a rated step, and --base <branch> to check someone's branch). The brief file needs the lines Goal, Task, May edit, May merge, Done when, Report. Then end your turn; Orca wakes you.`,
+    'Start every native subagent prompt that does team work with the line "Role: <role>", then "Level: <S|M|L>" for a rated step. Use "Role: none" for research and other work outside the roles.',
     `In the final report, include the output of: node "${lib.TEAM_CLI}" report`,
   ].join("\n");
 }
@@ -31,19 +32,20 @@ function guard(input, roles) {
   }
   if (/^none\b/i.test(role)) return null;
   if (!lib.isKnownRole(roles, role)) return { deny: `Unknown role "${role}". Use one of: ${[...roles.keys()].join(", ")}, or none.` };
-  const seats = lib.findRole(roles, role) || [];
+  const level = lib.parseLevel(field(prompt, "Level")?.split(/[\s,]/)[0]);
+  const seats = lib.findRole(roles, role, level)?.seats || [];
   const theirs = seats.filter((s) => s.agent).map((s) => s.raw).join(", ");
   if (!theirs) return null;
-  if (seats.some((s) => !s.agent)) return { context: `Role "${role}" also has Orca seats (${theirs}). Start them too: ${startCommand(role)}` };
+  if (seats.some((s) => !s.agent)) return { context: `Role "${role}" also has Orca seats (${theirs}). Start them too: ${startCommand(role, level)}` };
   const reason = field(prompt, "Fallback");
-  if (reason) return { fallback: { role, reason } };
-  return { deny: `Role "${role}" belongs to ${theirs}, not to a native subagent. Write the brief to a file and run: ${startCommand(role)}\nOnly if that start failed, or the user asked for your own model, repeat this call with the line "Fallback: <reason>"; it goes in the report.` };
+  if (reason) return { fallback: { role, level, reason } };
+  return { deny: `Role "${role}"${level ? ` at level ${level}` : ""} belongs to ${theirs}, not to a native subagent. Write the brief to a file and run: ${startCommand(role, level)}\nOnly if that start failed, or the user asked for your own model, repeat this call with the line "Fallback: <reason>"; it goes in the report.` };
 }
 
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
   const event = input.hook_event_name;
-  const { roles } = lib.loadConfig();
+  const { roles } = lib.loadConfig(undefined, process.env, undefined, input.cwd);
   if (!lib.hasOrcaSeats(roles) || input.agent_id) return;
   const out = (fields, extra = {}) => console.log(JSON.stringify({ ...extra, hookSpecificOutput: { hookEventName: event, ...fields } }));
 

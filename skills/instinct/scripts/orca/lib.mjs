@@ -15,6 +15,7 @@ export const ROLES = [
   "arena runners", "arena cross-judge pool", "swarm workers", "interrogate reviewers",
 ];
 const LADDER = ["low", "medium", "high", "xhigh"];
+export const LEVELS = ["S", "M", "L"];
 const EFFORT = /\s+(none|low|medium|high|xhigh|max)$/i;
 
 export const inOrca = (env = process.env) => Boolean(env.ORCA_CLI_COMMAND || env.ORCA_TERMINAL_HANDLE);
@@ -39,7 +40,8 @@ export function parseSeat(text) {
   return seat;
 }
 
-// Returns Map of lower-case role -> seats. "feature, refactoring: x" sets both roles.
+// Returns Map of role -> seats. Keys are lower-case, plus " S", " M" or " L" for a level line.
+// "feature, refactoring: x" sets both roles; "bug-fix S: x" sets bug-fix at level S only.
 export function parseConfig(text) {
   const roles = new Map();
   for (const line of text.split(/\r?\n/)) {
@@ -48,7 +50,10 @@ export function parseConfig(text) {
     if (at < 1) continue;
     const seats = line.slice(at + 1).split(",").map((s) => s.trim()).filter(Boolean).map(parseSeat);
     if (!seats.length) continue;
-    for (const name of line.slice(0, at).split(",")) roles.set(name.trim().toLowerCase(), seats);
+    let label = line.slice(0, at).trim();
+    const level = label.match(/\s+([SML])$/);
+    if (level) label = label.slice(0, level.index);
+    for (const name of label.split(",")) roles.set(name.trim().toLowerCase() + (level ? ` ${level[1]}` : ""), seats);
   }
   return roles;
 }
@@ -63,16 +68,36 @@ export function configPath(explicit, env = process.env, home = os.homedir()) {
   return found.find((p) => fs.existsSync(p)) || found.at(-1);
 }
 
-export function loadConfig(explicit, env, home) {
-  const file = configPath(explicit, env, home);
-  return { file, roles: fs.existsSync(file) ? parseConfig(fs.readFileSync(file, "utf8")) : new Map() };
+// The project's own file adds to the user's file and wins role by role, as Claude Code loads both.
+export function loadConfig(explicit, env = process.env, home = os.homedir(), cwd = process.cwd()) {
+  const files = [configPath(explicit, env, home)];
+  if (!explicit && !env.INSTINCT_MODELS) {
+    const local = [env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean).map((d) => path.join(d, ".claude", "rules", "instinct-models.md"));
+    const found = local.find((p) => fs.existsSync(p));
+    if (found && path.resolve(found) !== path.resolve(files[0])) files.push(found);
+  }
+  const roles = new Map();
+  for (const f of files) if (fs.existsSync(f)) for (const [k, v] of parseConfig(fs.readFileSync(f, "utf8"))) roles.set(k, v);
+  return { file: files.join(" + "), roles };
 }
 
-// Accepts one role or the whole "feature, refactoring" label.
-export function findRole(roles, name) {
+// Accepts one role or the whole "feature, refactoring" label. With a level, the role's own
+// level line wins; "leveled" says whether one was found.
+export function findRole(roles, name, level) {
   const key = name.trim().toLowerCase();
-  for (const k of [key, ...key.split(",").map((s) => s.trim())]) if (roles.has(k)) return roles.get(k);
+  const names = [key, ...key.split(",").map((s) => s.trim())];
+  if (level) for (const k of names) if (roles.has(`${k} ${level}`)) return { seats: roles.get(`${k} ${level}`), leveled: true };
+  for (const k of names) if (roles.has(k)) return { seats: roles.get(k), leveled: false };
   return null;
+}
+export function parseLevel(text) {
+  const level = String(text ?? "").trim().toUpperCase();
+  return LEVELS.includes(level) ? level : null;
+}
+// A role with no line for the level keeps its model: S runs one effort step lower, L one higher.
+export function shiftEffort(effort, level) {
+  const i = LADDER.indexOf(effort) + (level === "L" ? 1 : level === "S" ? -1 : 0);
+  return LADDER[Math.max(0, Math.min(LADDER.length - 1, i))];
 }
 export const isKnownRole = (roles, name) =>
   Boolean(findRole(roles, name)) || name.toLowerCase().split(",").some((s) => ROLES.includes(s.trim()));

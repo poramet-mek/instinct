@@ -19,6 +19,8 @@ bug-fix: grok:grok-4.7 high
 swarm workers: antigravity:default
 interrogate reviewers: opus high, grok:grok-4.7 xhigh, antigravity:gem high
 perf-issue: grok:nope high
+bug-fix L: opus xhigh
+feature, refactoring S: grok:grok-4.7 low
 hillclimb: ghost:default
 judgment and prose: inherit-parent
 arena runners: grok: low
@@ -90,7 +92,33 @@ test("start launches the configured agent and model from the current branch", ()
   assert.deepEqual(["--agent", "--model", "--effort", "--worktree", "--base-branch", "--environment"].map((o) => opt(c, o)), ["grok", "grok-4.7", "high", "new-child", "work", "local"]);
   assert.match(fs.readFileSync(opt(c, "--spec-file"), "utf8"), /^Read .*worker\.md before anything else\.\n\nGoal: g/);
   const rep = team(["report"], { cwd: r.cwd });
-  assert.match(rep.text, /bug-fix \| grok \| grok-4\.7 high \| succeeded/);
+  assert.match(rep.text, /bug-fix \| - \| grok \| grok-4\.7 high \| succeeded/);
+});
+test("a level moves the effort, or uses the role's own line for that level", () => {
+  const start = (...a) => team(["start", "--brief", BRIEF, ...a]);
+  const s = start("--role", "bug-fix", "--level", "s");
+  assert.equal(opt(s.calls[0], "--effort"), "medium");
+  assert.equal(opt(s.calls[0], "--task-title"), "bug-fix S (grok)");
+  assert.match(team(["report"], { cwd: s.cwd }).text, /bug-fix \| S \| grok \| grok-4\.7 medium/);
+  assert.equal(opt(start("--role", "bug-fix", "--level", "M").calls[0], "--effort"), "high");
+  const l = start("--role", "bug-fix", "--level", "L");
+  assert.match(l.text, /"bug-fix L" has no Orca seat \(opus xhigh\)/);
+  assert.equal(l.calls.length, 0);
+  const f = start("--role", "feature", "--level", "S");
+  assert.deepEqual([opt(f.calls[0], "--agent"), opt(f.calls[0], "--effort")], ["grok", "low"]);
+  assert.match(start("--role", "feature", "--level", "M").text, /no Orca seat/);
+  assert.match(start("--role", "bug-fix", "--level", "XL").text, /--level must be one of S, M, L/);
+  const panel = start("--role", "interrogate reviewers", "--level", "S", "--base", "work");
+  assert.deepEqual(panel.calls.map((c) => opt(c, "--effort")).sort(), ["high", undefined].sort());
+});
+test("a project config adds to the user's and wins per role", () => {
+  const home = path.join(tmp, "home"), proj = repo();
+  fs.mkdirSync(path.join(home, ".claude/rules"), { recursive: true });
+  fs.mkdirSync(path.join(proj, ".claude/rules"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".claude/rules/instinct-models.md"), "bug-fix: opus xhigh\nswarm workers: opus high\n");
+  fs.writeFileSync(path.join(proj, ".claude/rules/instinct-models.md"), "bug-fix: grok:grok-4.7 high\n");
+  const { roles } = lib.loadConfig(undefined, {}, home, proj);
+  assert.deepEqual([roles.get("bug-fix")[0].agent, roles.get("swarm workers")[0].raw], ["grok", "opus high"]);
 });
 test("a panel starts every Orca seat, lowers effort, and names the native seat", () => {
   const r = team(["start", "--role", "interrogate reviewers", "--brief", BRIEF, "--base", "work"]);
@@ -148,6 +176,14 @@ test("guard: lets the right calls through", () => {
   const panel = hook(agent("Role: interrogate reviewers\nx"));
   assert.equal(decision(panel), undefined);
   assert.match(panel.hookSpecificOutput.additionalContext, /grok:grok-4\.7/);
+});
+test("guard: the level decides whose step it is", () => {
+  assert.equal(hook(agent("Role: bug-fix\nLevel: L\nx")), null);
+  const s = hook(agent("Role: bug-fix\nLevel: S\nx"));
+  assert.equal(decision(s), "deny");
+  assert.match(s.hookSpecificOutput.permissionDecisionReason, /--role "bug-fix" --level S/);
+  assert.equal(decision(hook(agent("Role: feature\nLevel: S (one file)\nx"))), "deny");
+  assert.equal(hook(agent("Role: feature\nLevel: M\nx")), null);
 });
 test("guard: asks for a missing or unknown role", () => {
   assert.equal(decision(hook(agent("fix it"))), "deny");

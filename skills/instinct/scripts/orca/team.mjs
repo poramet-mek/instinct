@@ -10,6 +10,7 @@ import * as lib from "./lib.mjs";
 const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
   doctor                                    check Orca, the project, and every Orca seat
   start --role <role> --brief <file>        start one worker per Orca seat of the role
+        [--level S|M|L]                     the step's level from the task file's Team table
         [--base <ref>]                      branch new worktrees start from (default: current branch)
         [--here]                            share this workspace; only for a read-only brief
         [--title <text>] [--dry-run]
@@ -70,10 +71,22 @@ async function doctor(roles, file) {
 async function start(roles, o) {
   if (!o.role || !o.brief) fail(USAGE);
   if (!lib.inOrca()) fail("not inside Orca, so no worker can start. Use this harness's own subagents and the role's default model, and tell the user in one line.");
-  const all = lib.findRole(roles, o.role);
-  if (!all) fail(`role "${o.role}" is not in the model config (has: ${[...roles.keys()].join(", ")})`);
-  const seats = all.filter((s) => s.agent);
-  if (!seats.length) fail(`role "${o.role}" has no Orca seat (${all.map((s) => s.raw).join(", ")}); start it as a native subagent`);
+  const level = o.level === undefined ? null : lib.parseLevel(o.level);
+  if (o.level !== undefined && !level) fail(`--level must be one of ${lib.LEVELS.join(", ")}`);
+  const found = lib.findRole(roles, o.role, level);
+  if (!found) fail(`role "${o.role}" is not in the model config (has: ${[...roles.keys()].join(", ")})`);
+  const all = found.seats;
+  const named = level ? `${o.role} ${level}` : o.role;
+  let seats = all.filter((s) => s.agent);
+  if (!seats.length) fail(`role "${named}" has no Orca seat (${all.map((s) => s.raw).join(", ")}); start it as a native subagent`);
+  // No line for this level: keep the model and move the effort. A panel keeps its listed efforts.
+  if (level && !found.leveled && all.length === 1) {
+    seats = seats.map((s) => {
+      if (!s.effort || s.error) return s;
+      const effort = lib.shiftEffort(s.effort, level);
+      return { ...s, effort, raw: `${s.agent}:${s.model} ${effort}` };
+    });
+  }
 
   const brief = fs.readFileSync(o.brief, "utf8").replace(/^\uFEFF/, "");
   const missing = briefProblems(brief);
@@ -98,7 +111,7 @@ async function start(roles, o) {
   fs.writeFileSync(spec, brief.includes(kickoff) ? brief : `${kickoff}\n\n${brief}`);
   const slug = o.role.toLowerCase().split(",")[0].trim().replace(/[^a-z0-9]+/g, "-");
   const jobs = checks.map(({ seat, args, note }) => {
-    const title = `${o.title || o.role} (${seat.agent})`;
+    const title = `${o.title || named} (${seat.agent})`;
     const name = o.here ? [] : ["--name", `${slug}-${seat.agent}-${crypto.randomBytes(2).toString("hex")}`];
     return { seat, note, title, argv: ["orchestration", "worker-start", "--environment", "local", "--spec-file", spec, "--task-title", title, ...place, ...name, ...args] };
   });
@@ -116,14 +129,14 @@ async function start(roles, o) {
       const dispatch = got.dispatchId || got.dispatch?.id || got.worker?.dispatchId || null;
       const ok = r.exit === 0 && r.json?.ok === true;
       if (!ok) failed++;
-      await lib.appendLedger({ kind: "worker", role: o.role, agent: j.seat.agent, model: j.seat.model, effort: j.seat.effort, title: j.title, dispatch, started: ok });
+      await lib.appendLedger({ kind: "worker", role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: j.seat.effort, title: j.title, dispatch, started: ok });
       console.log(`\n== ${j.title}: ${ok ? `started, dispatch ${dispatch}` : "NOT CONFIRMED"}`);
       if (!ok) console.log(r.json ? JSON.stringify(r.json, null, 1) : lib.orcaError(r));
       else if (got.next) console.log(`next: ${typeof got.next === "string" ? got.next : JSON.stringify(got.next)}`);
     }));
   }
   const native = all.filter((s) => !s.agent);
-  if (native.length) console.log(`\nThis role also has seats on your own harness: ${native.map((s) => s.raw).join(", ")}. Start them as native subagents with the line "Role: ${o.role}".`);
+  if (native.length) console.log(`\nThis role also has seats on your own harness: ${native.map((s) => s.raw).join(", ")}. Start them as native subagents with the line "Role: ${o.role}"${level ? ` and "Level: ${level}"` : ""}.`);
   console.log(failed
     ? "\nDo not rerun a start that is not confirmed: the worker may be running. Check `orca orchestration worker-list --environment local`, then follow the recovery-and-cleanup reference."
     : "\nEnd your turn now. Orca wakes you when a worker reports. Do not poll.");
@@ -137,13 +150,13 @@ async function report(o) {
   if (!entries.length) { console.log(`No Orca worker was started here in the last ${hours} hours.`); return 0; }
   const live = lib.inOrca() ? await lib.orca(["orchestration", "worker-list", "--environment", "local"]) : null;
   const workers = new Map((live?.json?.result?.workers || []).map((w) => [w.dispatchId, w]));
-  console.log("| role | agent | model | state | commit |\n|---|---|---|---|---|");
+  console.log("| role | level | agent | model | state | commit |\n|---|---|---|---|---|---|");
   for (const e of entries) {
-    if (e.kind === "fallback") { console.log(`| ${e.role} | this harness | fallback: ${e.reason} | - | - |`); continue; }
+    if (e.kind === "fallback") { console.log(`| ${e.role} | ${e.level || "-"} | this harness | fallback: ${e.reason} | - | - |`); continue; }
     const w = workers.get(e.dispatch);
     const where = w?.workspace?.split("::")[1];
     const head = where && fs.existsSync(where) ? await lib.git(["rev-parse", "--short", "HEAD"], where) : null;
-    console.log(`| ${e.role} | ${e.agent} | ${e.model}${e.effort ? ` ${e.effort}` : ""} | ${w?.state || (e.started ? "started" : "not confirmed")} | ${head || "-"} |`);
+    console.log(`| ${e.role} | ${e.level || "-"} | ${e.agent} | ${e.model}${e.effort ? ` ${e.effort}` : ""} | ${w?.state || (e.started ? "started" : "not confirmed")} | ${head || "-"} |`);
   }
   return 0;
 }
@@ -152,7 +165,7 @@ try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      config: { type: "string" }, role: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
+      config: { type: "string" }, role: { type: "string" }, level: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
       title: { type: "string" }, hours: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });

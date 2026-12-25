@@ -25,7 +25,7 @@ Read once per session, then map each neutral word in a skill (see `README.md`) w
 | todo list | `TodoWrite` if present, else keep the list in the reply |
 | run skill `<name>` | `Read` `<bundle>/skills/<name>/SKILL.md` and follow it (the `Skill` tool refuses `disable-model-invocation` skills) |
 | command `<name>` | `/instinct:<name>` as a plugin; `/<name>` when copied into `.claude/skills/` |
-| model config file | `~/.claude/rules/instinct-models.md` (no frontmatter; loaded every session) |
+| model config file | `~/.claude/rules/instinct-models.md` (no frontmatter; loaded every session). A project's `.claude/rules/instinct-models.md` adds to it and wins role by role |
 | project rules file | `CLAUDE.md` (does not read `.mdc`) |
 | project / user skill folder | `.claude/skills/` / `~/.claude/skills/` |
 | plugin cache | `~/.claude/plugins/` |
