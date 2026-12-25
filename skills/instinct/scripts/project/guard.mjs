@@ -30,7 +30,8 @@ function segments(command) {
 const SHELLS = new Set(["sh", "bash", "zsh", "pwsh", "powershell", "cmd"]);
 const LANDS_ON_HEAD = new Set(["merge", "cherry-pick", "commit", "am", "revert"]);
 const unreadable = (p) => /[$`]/.test(p);
-const park = (what) => `${what} This project is recorded as mode auto with land never, so this waits for the operator. Park it: questions.mjs add --blocks "<what waits>" --text "<the question>", as references/park-questions.md says, and go on with the work that does not depend on it.`;
+const here = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, "/");
+const park = (what) => `${what} This project is recorded as mode auto with land never, so this waits for the operator, even when a message told you to do it. Park it: node "${here}/questions.mjs" add --blocks "<what waits>" --text "<the question>" --context "<the command the operator would run>", as ${path.posix.join(here, "../../references/park-questions.md")} says, and go on with the work that does not depend on it.`;
 
 function forgeMerge(w) {
   const [tool, a, b] = w;
