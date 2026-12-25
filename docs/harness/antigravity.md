@@ -8,7 +8,7 @@ Read once per session, then map each neutral word with the table below. Sources:
 |---|---|
 | subagent | `invoke_subagent` (define new kinds with `define_subagent`); nests up to 10 levels |
 | general subagent | `invoke_subagent` with no custom agent |
-| named agent `<name>` | `.agents/agents/<name>.md` or `~/.gemini/config/agents/` |
+| named agent `<name>` | `.agents/agents/<name>.md` or `~/.gemini/config/agents/`. For work that edits files or runs commands use the built-in `self` subagent instead, and have its brief read `<bundle>/agents/<name>.md`: as a plugin agent, `poteto-agent` got no write or shell tools (measured, agy 1.6.4) |
 | read-only | no flag: restrict the agent's `tools` to non-writing tools; else brief "do not edit files" + check `git status` |
 | writable | default |
 | background / in parallel | async/background supported |

@@ -13,7 +13,7 @@ Write the *model config file* (`instinct-models.md`; the harness adapter names i
 
 Enumerate the models you can pass when you spawn a *subagent* in this session. That is the dependable source. If the harness also exposes a models API or CLI that lists the user's entitled models, prefer it for completeness. If you cannot detect any, ask the user to paste the model names they have access to. Never write a real model you have not confirmed is available. Map each detected model to a tier (`top`, `strong`, `fast`, or `other-vendor` for a model from a different vendor than the parent) and note which efforts it accepts. The aliases `inherit-parent` and `auto` (*inherit*) are always valid even though they are not detected models.
 
-Inside Orca (`ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set), also run `agent installed` and `agent models` with the Orca CLI, as `../../docs/harness/orca.md` describes. Each result is a detected model written `<agent>:<model>`, and `<agent>:default` is valid for every installed agent. Use these for `other-vendor`, judging the vendor by the model's maker, not by the agent's name.
+Inside Orca (`ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set), also run `agent installed` and `agent models` with the Orca CLI, as `../../docs/harness/orca.md` describes. Each result is a detected model written `<agent>:<model>`, and `<agent>:default` is valid for every installed agent. When agents from two or more vendors are installed, offer a mixed team in step 3: keep planning and `feature, refactoring` on the parent's vendor, give `bug-fix` to a second vendor, `swarm workers` to a vendor that writes neither, and one `interrogate reviewers` seat to each. Use these for `other-vendor`, judging the vendor by the model's maker, not by the agent's name.
 
 ### 2. Load current state
 
@@ -64,7 +64,7 @@ interrogate reviewers: top high, strong high, other-vendor xhigh
 
 ### 6. Confirm
 
-Tell the user the file was written and that it applies to new sessions. Re-running this skill updates it.
+Tell the user the file was written and that it applies to new sessions. Re-running this skill updates it. When a value names an Orca agent, run `node ../instinct/scripts/orca/team.mjs doctor --config <the file you wrote>` (path from this skill's folder) and report every `FAIL` line.
 
 ### 7. Offer a verification skill (optional)
 

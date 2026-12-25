@@ -1,0 +1,14 @@
+{
+  "description": "Orca team roster and guard. Silent unless the model config names an Orca agent.",
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/orca/hook.mjs"], "timeout": 10 }] }
+    ],
+    "SessionStart": [
+      { "matcher": "compact", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/orca/hook.mjs"], "timeout": 10 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Agent|Task", "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/instinct/scripts/orca/hook.mjs"], "timeout": 10 }] }
+    ]
+  }
+}

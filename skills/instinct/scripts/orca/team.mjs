@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// Starts the Orca workers a role's model config line names. Reference: docs/harness/orca.md
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import * as lib from "./lib.mjs";
+
+const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
+  doctor                                    check Orca, the project, and every Orca seat
+  start --role <role> --brief <file>        start one worker per Orca seat of the role
+        [--base <ref>]                      branch new worktrees start from (default: current branch)
+        [--here]                            share this workspace; only for a read-only brief
+        [--title <text>] [--dry-run]
+  report [--hours <n>]                      who did what (default: last 24 hours)`;
+const FIELDS = ["Goal", "Task", "May edit", "May merge", "Done when", "Report"];
+const MAX_PARALLEL = 4;
+const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
+
+export function briefProblems(text) {
+  return FIELDS.filter((f) => !new RegExp(`^${f}:[ \\t]*(\\S|\\r?\\n[ \\t]*\\S)`, "mi").test(text));
+}
+const isReadOnly = (text) => /^May edit:\s*(nothing|none|read-only)\b/im.test(text);
+
+// Turns config seats into launch options, or explains what is wrong. Never swaps in another agent.
+async function checkSeats(seats) {
+  const listed = await lib.orca(["agent", "installed"]);
+  if (!listed.json?.ok) fail(`cannot list Orca agents: ${lib.orcaError(listed)}`);
+  const installed = listed.json.result.agents.map((a) => a.id);
+  const catalogs = new Map();
+  const needed = seats.filter((s) => !s.error && installed.includes(s.agent) && s.model !== "default");
+  await Promise.all([...new Set(needed.map((s) => s.agent))].map(async (agent) => {
+    catalogs.set(agent, await lib.orca(["agent", "models", "--agent", agent]));
+  }));
+  return seats.map((seat) => {
+    if (seat.error) return { seat, problem: seat.error };
+    if (!installed.includes(seat.agent)) return { seat, problem: `agent "${seat.agent}" is not installed in Orca (installed: ${installed.join(", ")})` };
+    if (seat.model === "default") return { seat, args: ["--agent", seat.agent] };
+    const catalog = catalogs.get(seat.agent);
+    if (!catalog.json?.ok) return { seat, problem: `cannot list ${seat.agent} models (${lib.orcaError(catalog)}); use ${seat.agent}:default` };
+    const model = catalog.json.result.models.find((m) => m.id === seat.model);
+    if (!model) return { seat, problem: `${seat.agent} has no model "${seat.model}" (has: ${catalog.json.result.models.map((m) => m.id).join(", ")})` };
+    const args = ["--agent", seat.agent, "--model", seat.model];
+    if (!seat.effort) return { seat, args };
+    const effort = lib.fitEffort(seat.effort, (model.efforts || []).map((e) => e.value));
+    const note = effort === seat.effort ? undefined : `${seat.model} does not take ${seat.effort}; ${effort ? `using ${effort}` : "sending no effort"}`;
+    return { seat, args: effort ? [...args, "--effort", effort] : args, note };
+  });
+}
+
+async function doctor(roles, file) {
+  let bad = 0;
+  const line = (ok, text) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${text}`); };
+  line(roles.size > 0, `model config: ${file}${roles.size ? "" : " (missing or empty; run setup-models)"}`);
+  line(lib.inOrca(), lib.inOrca() ? "inside Orca" : "not inside Orca: open this project's chat from the Orca app");
+  const seats = [...new Map([...roles.values()].flat().filter((s) => s.agent).map((s) => [s.raw, s])).values()];
+  line(seats.length > 0, seats.length ? `${seats.length} Orca seats in the config` : "no role names an Orca agent, so every role runs on this harness");
+  if (lib.inOrca()) {
+    const here = await lib.orca(["worktree", "current"]);
+    line(here.json?.ok, here.json?.ok ? "this folder is an Orca workspace" : `workspace: ${lib.orcaError(here)}`);
+    if ((await lib.git(["rev-parse", "HEAD"])) === null) line(false, "not a Git repository with a commit: workers cannot get their own worktree");
+    if (seats.length) for (const c of await checkSeats(seats)) line(!c.problem, c.problem || `${c.seat.raw}${c.note ? ` (${c.note})` : ""}`);
+  }
+  console.log("\nTeam:");
+  for (const [role, list] of roles) console.log(`  ${role}: ${list.map((s) => s.raw).join(", ")}`);
+  return bad ? 1 : 0;
+}
+
+async function start(roles, o) {
+  if (!o.role || !o.brief) fail(USAGE);
+  if (!lib.inOrca()) fail("not inside Orca, so no worker can start. Use this harness's own subagents and the role's default model, and tell the user in one line.");
+  const all = lib.findRole(roles, o.role);
+  if (!all) fail(`role "${o.role}" is not in the model config (has: ${[...roles.keys()].join(", ")})`);
+  const seats = all.filter((s) => s.agent);
+  if (!seats.length) fail(`role "${o.role}" has no Orca seat (${all.map((s) => s.raw).join(", ")}); start it as a native subagent`);
+
+  const brief = fs.readFileSync(o.brief, "utf8").replace(/^\uFEFF/, "");
+  const missing = briefProblems(brief);
+  if (missing.length) fail(`the brief lacks: ${missing.map((f) => `"${f}:"`).join(", ")}. A worker sees only this file.`);
+  if (o.here && !isReadOnly(brief)) fail(`--here shares your workspace, so the brief must say "May edit: nothing"`);
+
+  const checks = await checkSeats(seats);
+  const problems = checks.filter((c) => c.problem);
+  if (problems.length) fail(`nothing started:\n${problems.map((c) => `- ${c.problem}`).join("\n")}\nFix the model config or ask the user. Do not hand the work to another agent on your own.`);
+
+  let place = ["--worktree", "current"];
+  if (!o.here) {
+    const base = o.base || (await lib.git(["symbolic-ref", "--short", "-q", "HEAD"])) || (await lib.git(["rev-parse", "HEAD"]));
+    if (!base || (await lib.git(["rev-parse", "--verify", "-q", `${base}^{commit}`])) === null) fail(`base "${base || "HEAD"}" is not a commit in a Git repository; workers that edit need one`);
+    place = ["--worktree", "new-child", "--base-branch", base];
+    if (!o.base && (await lib.git(["status", "--porcelain"]))) console.log("note: this workspace has uncommitted changes; the workers start from the last commit and will not see them");
+  }
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instinct-orca-"));
+  const spec = path.join(dir, "brief.md");
+  const kickoff = `Read ${lib.WORKER_MD} before anything else.`;
+  fs.writeFileSync(spec, brief.includes(kickoff) ? brief : `${kickoff}\n\n${brief}`);
+  const slug = o.role.toLowerCase().split(",")[0].trim().replace(/[^a-z0-9]+/g, "-");
+  const jobs = checks.map(({ seat, args, note }) => {
+    const title = `${o.title || o.role} (${seat.agent})`;
+    const name = o.here ? [] : ["--name", `${slug}-${seat.agent}-${crypto.randomBytes(2).toString("hex")}`];
+    return { seat, note, title, argv: ["orchestration", "worker-start", "--environment", "local", "--spec-file", spec, "--task-title", title, ...place, ...name, ...args] };
+  });
+  for (const j of jobs) if (j.note) console.log(`note: ${j.note}`);
+  if (o["dry-run"]) {
+    for (const j of jobs) console.log(`would run: orca ${j.argv.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}`);
+    return 0;
+  }
+
+  let failed = 0;
+  for (let i = 0; i < jobs.length; i += MAX_PARALLEL) {
+    await Promise.all(jobs.slice(i, i + MAX_PARALLEL).map(async (j) => {
+      const r = await lib.orca(j.argv, { timeout: 180000 });
+      const got = r.json?.result || {};
+      const dispatch = got.dispatchId || got.dispatch?.id || got.worker?.dispatchId || null;
+      const ok = r.exit === 0 && r.json?.ok === true;
+      if (!ok) failed++;
+      await lib.appendLedger({ kind: "worker", role: o.role, agent: j.seat.agent, model: j.seat.model, effort: j.seat.effort, title: j.title, dispatch, started: ok });
+      console.log(`\n== ${j.title}: ${ok ? `started, dispatch ${dispatch}` : "NOT CONFIRMED"}`);
+      if (!ok) console.log(r.json ? JSON.stringify(r.json, null, 1) : lib.orcaError(r));
+      else if (got.next) console.log(`next: ${typeof got.next === "string" ? got.next : JSON.stringify(got.next)}`);
+    }));
+  }
+  const native = all.filter((s) => !s.agent);
+  if (native.length) console.log(`\nThis role also has seats on your own harness: ${native.map((s) => s.raw).join(", ")}. Start them as native subagents with the line "Role: ${o.role}".`);
+  console.log(failed
+    ? "\nDo not rerun a start that is not confirmed: the worker may be running. Check `orca orchestration worker-list --environment local`, then follow the recovery-and-cleanup reference."
+    : "\nEnd your turn now. Orca wakes you when a worker reports. Do not poll.");
+  return failed ? 1 : 0;
+}
+
+async function report(o) {
+  const hours = Number(o.hours ?? 24);
+  if (!(hours > 0)) fail("--hours needs a positive number");
+  const entries = (await lib.readLedger()).filter((e) => Date.parse(e.at) >= Date.now() - hours * 3600000);
+  if (!entries.length) { console.log(`No Orca worker was started here in the last ${hours} hours.`); return 0; }
+  const live = lib.inOrca() ? await lib.orca(["orchestration", "worker-list", "--environment", "local"]) : null;
+  const workers = new Map((live?.json?.result?.workers || []).map((w) => [w.dispatchId, w]));
+  console.log("| role | agent | model | state | commit |\n|---|---|---|---|---|");
+  for (const e of entries) {
+    if (e.kind === "fallback") { console.log(`| ${e.role} | this harness | fallback: ${e.reason} | - | - |`); continue; }
+    const w = workers.get(e.dispatch);
+    const where = w?.workspace?.split("::")[1];
+    const head = where && fs.existsSync(where) ? await lib.git(["rev-parse", "--short", "HEAD"], where) : null;
+    console.log(`| ${e.role} | ${e.agent} | ${e.model}${e.effort ? ` ${e.effort}` : ""} | ${w?.state || (e.started ? "started" : "not confirmed")} | ${head || "-"} |`);
+  }
+  return 0;
+}
+
+try {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      config: { type: "string" }, role: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
+      title: { type: "string" }, hours: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
+    },
+  });
+  const command = positionals[0];
+  if (values.help || !["doctor", "start", "report"].includes(command)) {
+    console.log(USAGE);
+    process.exitCode = values.help ? 0 : 2;
+  } else {
+    const { file, roles } = lib.loadConfig(values.config);
+    process.exitCode = command === "doctor" ? await doctor(roles, file) : command === "start" ? await start(roles, values) : await report(values);
+  }
+} catch (err) {
+  console.error(err.expected || err.code?.startsWith?.("ERR_PARSE_ARGS") || err.code === "ENOENT" ? `team: ${err.message}` : err.stack);
+  process.exitCode = 1;
+}

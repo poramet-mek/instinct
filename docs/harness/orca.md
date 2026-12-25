@@ -22,6 +22,25 @@ Orca ไม่ใช่ harness แต่เป็นที่รัน harness 
 | งานเขียนโค้ดขนานกันที่ต้องแยก checkout รวมถึงของ `fan-out-work` และ `compare-solutions` | worker ของ Orca |
 | ผู้ใช้ขอ worker หรือเอ่ยชื่อ agent | worker ของ Orca |
 
+## ส่งงานด้วยตัวส่งงาน
+
+role ที่ค่าใน model config file ขึ้นต้นด้วย `<agent>:` ให้เปิดด้วยคำสั่งนี้ ไม่ต้องประกอบ `worker-start` เอง:
+
+```
+node <bundle>/skills/instinct/scripts/orca/team.mjs start --role "<role>" --brief <file> [--base <branch>]
+```
+
+- ตัวส่งงานเลือก agent, model และ effort จาก config เติมบรรทัด `Read .../worker.md` แล้วเปิดทุกที่นั่งของ role นั้นพร้อมกัน แต่ละตัวได้ worktree ใหม่จาก branch ปัจจุบัน หรือจาก `--base` เมื่อตรวจงานของคนอื่น
+- worker เห็นเฉพาะงานที่ commit แล้ว ถ้างานต้องใช้ไฟล์ที่ยังไม่ commit ให้ commit ก่อน
+- `--here` ใช้ workspace ร่วมกัน ได้เฉพาะใบงานที่เขียนว่า `May edit: nothing`
+- ถ้าตัวส่งงานหยุดเพราะ agent หรือ model ใช้ไม่ได้ ให้ถามผู้ใช้ ห้ามส่งงานให้ค่ายอื่นแทนเอง
+- `doctor` ตรวจว่าพร้อมส่งงานหรือไม่ `report` บอกว่าใครทำอะไร ให้ใส่ผลของ `report` ในสรุปท้ายงาน
+- กัปตันที่ไม่ใช่ Claude Code ต้องเติม `--config <model config file ของค่ายนั้น>`
+
+ใบงานของ subagent ในค่ายตัวเองให้มีบรรทัด `Role: <role>` หรือ `Role: none` เมื่อเป็นงานค้นหาหรืองานนอก role ใน Claude Code จะมี hook ปฏิเสธ subagent ที่รับงานใน role ของค่ายอื่น ถ้าตัวส่งงานเปิดไม่สำเร็จ หรือผู้ใช้สั่งให้ใช้ model ของค่ายตัวเอง ให้เพิ่มบรรทัด `Fallback: <เหตุผล>` เหตุผลนี้จะแสดงใน `report`
+
+ตารางด้านล่างใช้กับงานที่ตัวส่งงานไม่ครอบคลุม เช่น ผู้ใช้เอ่ยชื่อ agent ที่ไม่ได้อยู่ใน config หรือส่งงานต่อให้ worker เดิม
+
 ## ตารางแปลคำ
 
 | คำกลาง | Orca |

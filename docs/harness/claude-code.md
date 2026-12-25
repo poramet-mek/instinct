@@ -41,7 +41,7 @@ Read once per session, then map each neutral word in a skill (see `README.md`) w
 
 ## Not available
 
-- Other-vendor panel seats → one vendor, one-line notice.
+- Other-vendor panel seats → one vendor, one-line notice. Inside Orca they are available, see `orca.md`.
 - True read-only flag → `Explore` + `git status` check.
 
 ## Install
