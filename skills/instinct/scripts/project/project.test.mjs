@@ -1,0 +1,219 @@
+// Run: node --test skills/instinct/scripts/project/project.test.mjs
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import * as lib from "./lib.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "instinct project test ")); // the space is deliberate
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const HOME = path.join(tmp, "home");
+const env = { ...process.env, INSTINCT_HOME: HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+
+const run = (script, args, cwd) => spawnSync(process.execPath, [path.join(here, script), ...args], { cwd, env, encoding: "utf8" });
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const write = (root, file, text) => { const p = path.join(root, file); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+function repo(name, files = {}) {
+  const root = path.join(tmp, name);
+  fs.mkdirSync(root, { recursive: true });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.email", "t@example.com");
+  git(root, "config", "user.name", "t");
+  write(root, ".gitignore", ".scratch/\n");
+  for (const [f, text] of Object.entries(files)) write(root, f, text);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "init");
+  return root;
+}
+const commit = (root, message) => { git(root, "add", "-A"); git(root, "commit", "-q", "-m", message); };
+const today = lib.day(new Date());
+
+test("frontmatter reads the block and ignores a file with none", () => {
+  assert.deepEqual(lib.frontmatter("---\ntype: spec\nstatus: \"proposed\"\n---\n# x"), { type: "spec", status: "proposed" });
+  assert.equal(lib.frontmatter("# x\n---\ntype: spec\n---"), null);
+});
+
+test("parseArgs keeps repeated keys and the command after --", () => {
+  const o = lib.parseArgs(["--tier", "full", "--docs", "a=b", "--docs", "c=d", "--json", "--", "npm", "test"], ["docs"]);
+  assert.deepEqual([o.tier, o.docs, o.json, o.rest], ["full", ["a=b", "c=d"], true, ["npm", "test"]]);
+});
+
+test("show on a folder nobody recorded reports the folders it finds and does not fail", () => {
+  const root = repo("fresh", { "docs/specs/a.md": "# a\n", "docs/decisions/x.md": "# x\n", "docs/confirmed/y.md": "# y\n", "package.json": '{"scripts":{"test":"node --test","lint":"eslint ."}}', "CLAUDE.md": "rules\n" });
+  const r = run("project.mjs", ["show"], root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^not registered/);
+  assert.match(r.stdout, /spec\s+docs\/specs/);
+  assert.match(r.stdout, /adr\s+docs\/decisions/);
+  assert.match(r.stdout, /no type yet\s+docs\/confirmed/);
+  assert.match(r.stdout, /rules files: CLAUDE\.md/);
+  assert.match(r.stdout, /full = npm run test, checks = npm run lint/);
+  assert.equal(fs.existsSync(HOME), false, "show must not write anything");
+});
+
+test("set records the project, and every worktree of the repository resolves to it", () => {
+  const root = repo("app one", { "docs/decisions/x.md": "# x\n" });
+  const bad = run("project.mjs", ["set", "--name", "app-one", "--tracker", "trello"], root);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /jira, lark, none/);
+  const r = run("project.mjs", ["set", "--name", "app-one", "--group", "shop", "--tracker", "jira", "--lang", "th", "--docs", "adr=docs/decisions", "--docs", "confirmed=docs/confirmed", "--test", "full=npm test", "--read", "docs/confirmed=answers the client signed off"], root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /project: app-one\s+group: shop\s+tickets: jira\s+report language: th/);
+  assert.match(r.stdout, /adr\s+docs\/decisions\n/);
+  assert.match(r.stdout, /confirmed\s+docs\/confirmed\s+\(MISSING\)/);
+  assert.match(r.stdout, /spec\s+docs\/specs\s+\(default, not created yet\)/);
+  assert.match(r.stdout, /docs\/confirmed: answers the client signed off/);
+  assert.match(r.stdout, /full\s+npm test/);
+  assert.match(r.stdout, /focused\s+not recorded/);
+
+  const wt = path.join(tmp, "app one wt");
+  git(root, "worktree", "add", "-q", "-b", "side", wt);
+  const again = run("project.mjs", ["show"], wt);
+  assert.match(again.stdout, /project: app-one/);
+  const other = run("project.mjs", ["set", "--name", "another"], wt);
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /already belongs to "app-one"/);
+  assert.match(run("project.mjs", ["list"], root).stdout, /shop\n\s+app-one\s+tickets: jira/);
+});
+
+test("worklog add is skipped, not failed, for a project nobody recorded", () => {
+  const root = repo("unknown");
+  const r = run("worklog.mjs", ["add", "--kind", "note", "--text", "x"], root);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /^skipped/);
+});
+
+test("query merges hand-written entries with commits and task file history, and names the gaps", () => {
+  const root = repo("pay", { "src/a.js": "1\n" });
+  assert.equal(run("project.mjs", ["set", "--name", "pay", "--group", "shop", "--tracker", "jira"], root).status, 0);
+  write(root, "docs/task/refund-rounding.md", "---\ntype: task\nstatus: in progress\nticket: PAY-12\n---\n\n# Refund rounding\n\n**Goal:** refunds round half up like charges do.\n\n- [ ] Reproduce the wrong total\n- [ ] Fix the rounding\n");
+  commit(root, "docs: open refund-rounding task");
+  write(root, "src/a.js", "2\n");
+  commit(root, "fix(refund): round half up PAY-12");
+  write(root, "docs/task/refund-rounding.md", fs.readFileSync(path.join(root, "docs/task/refund-rounding.md"), "utf8").replace("- [ ] Reproduce", "- [x] Reproduce"));
+  commit(root, "docs: tick repro");
+  const add = run("worklog.mjs", ["add", "--kind", "problem", "--task", "refund-rounding", "--ticket", "PAY-12", "--text", "The sandbox returned stale totals,   so the repro used a recorded response.", "--evidence", "src/a.js:1"], root);
+  assert.equal(add.status, 0, add.stderr);
+  assert.equal(run("worklog.mjs", ["add", "--kind", "blocked", "--task", "refund-rounding", "--text", "Waiting for the finance rule on negative totals."], root).status, 0);
+  assert.equal(run("worklog.mjs", ["add", "--kind", "loud", "--text", "x"], root).status, 1);
+
+  const other = repo("quiet", { "x.txt": "1\n" });
+  assert.equal(run("project.mjs", ["set", "--name", "quiet", "--group", "tools"], other).status, 0);
+  write(other, "x.txt", "2\n");
+  commit(other, "tweak");
+
+  const all = JSON.parse(run("worklog.mjs", ["query", "--all", "--json"], root).stdout);
+  const pick = (source, kind) => all.events.filter((e) => e.project === "pay" && e.source === source && e.kind === kind);
+  assert.deepEqual(all.projects.sort(), ["app-one", "pay", "quiet"]);
+  assert.equal(pick("task", "start")[0].text, "refunds round half up like charges do.");
+  assert.equal(pick("task", "start")[0].task, "refund-rounding");
+  assert.deepEqual(pick("task", "milestone").map((e) => e.text), ["Reproduce the wrong total"]);
+  assert.equal(pick("task", "milestone")[0].ticket, "PAY-12", "a task step carries the ticket its task file names");
+  assert.equal(pick("commit", "commit").find((e) => e.text.startsWith("fix(refund)")).ticket, "PAY-12");
+  assert.equal(pick("journal", "problem")[0].text, "The sandbox returned stale totals, so the repro used a recorded response.");
+  assert.equal(pick("journal", "blocked")[0].ticket, "NO-TICKET");
+  assert.ok(all.gaps.some((g) => g.includes("quiet") && g.includes("commit")), all.gaps.join("\n"));
+  assert.ok(all.gaps.some((g) => g.includes("still blocked") && g.includes("refund-rounding")));
+  assert.ok(!all.gaps.some((g) => g.startsWith(`${today} pay:`) && g.includes("commit")), "a day with task steps is not a gap");
+
+  const mine = JSON.parse(run("worklog.mjs", ["query", "--json"], root).stdout);
+  assert.deepEqual(mine.projects, ["pay"], "with no filter, the project you stand in");
+  const byTicket = JSON.parse(run("worklog.mjs", ["query", "--group", "shop", "--ticket", "PAY-12", "--json"], root).stdout);
+  assert.ok(byTicket.events.length >= 2 && byTicket.events.every((e) => e.ticket === "PAY-12"));
+  const old = JSON.parse(run("worklog.mjs", ["query", "--all", "--from", "2001-01-01", "--to", "2001-01-31", "--json"], root).stdout);
+  assert.equal(old.events.length, 0);
+  const text = run("worklog.mjs", ["query", "--group", "shop"], root).stdout;
+  assert.match(text, /## shop \/ pay, \d{4}-\d{2}-\d{2}/);
+  assert.match(text, /\[journal problem\] refund-rounding PAY-12: The sandbox/);
+  assert.match(text, /## Gaps/);
+  assert.equal(text.split("## shop / pay,").length, 2, "one heading per project and day");
+});
+
+test("commits by another author stay out unless asked for", () => {
+  const root = repo("shared", { "a.txt": "1\n" });
+  assert.equal(run("project.mjs", ["set", "--name", "shared", "--group", "shop"], root).status, 0);
+  write(root, "a.txt", "2\n");
+  git(root, "add", "-A");
+  execFileSync("git", ["commit", "-q", "-m", "teammate change"], { cwd: root, env: { ...env, GIT_AUTHOR_NAME: "o", GIT_AUTHOR_EMAIL: "other@example.com" } });
+  const mine = JSON.parse(run("worklog.mjs", ["query", "--project", "shared", "--json"], root).stdout);
+  assert.ok(!mine.events.some((e) => e.text === "teammate change"));
+  const everyone = JSON.parse(run("worklog.mjs", ["query", "--project", "shared", "--all-authors", "--json"], root).stdout);
+  assert.ok(everyone.events.some((e) => e.text === "teammate change"));
+});
+
+test("report-path and last-report use the project's group", () => {
+  const root = path.join(tmp, "pay");
+  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /^none for group shop/);
+  const p = run("worklog.mjs", ["report-path", "--name", "2026-W52"], root).stdout.trim();
+  assert.equal(p, path.join(HOME, "reports", "shop", "2026-W52.md"));
+  fs.writeFileSync(p, "# report\n");
+  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /2026-W52\.md\s+0 days old/);
+});
+
+test("docs-check names each defect and how to fix it", () => {
+  const root = repo("docs repo", {
+    "docs/specs/good.md": "---\ntype: spec\nstatus: accepted\naccepted_by: Mek\naccepted_on: 2026-12-25\n---\n# Good\n\nSee [the guide](../guide/use.md) and [the web](https://example.com) and `[x](nope.md)`.\n\n```\n[y](also-nope.md) .scratch/in-a-fence.md\n```\n",
+    "docs/specs/unsigned.md": "---\ntype: spec\nstatus: accepted\n---\n# Unsigned\n",
+    "docs/specs/old.md": "# No block\n",
+    "docs/adr/2026-12-25-x.md": "---\ntype: spec\nstatus: decided\nsupersedes: docs/adr/gone.md\n---\n# X\n",
+    "docs/guide/use.md": "# Use\n\n[broken](missing.md)\n\nSources: `.scratch/notes.md`. Working files go in `.scratch/<task>/`.\n",
+    "docs/task/one.md": "---\ntype: task\nstatus: in progress\nticket: AB-1\n---\n\n# One\n\n**Goal:** do one | thing.\n",
+    "docs/task/two.md": "---\ntype: task\nstatus: done\n---\n\n# Two\n\n**Goal:** done already.\n",
+  });
+  const r = run("docs-check.mjs", [], root);
+  assert.equal(r.status, 1);
+  const out = r.stdout;
+  assert.match(out, /error: docs\/specs\/unsigned\.md: status is accepted but accepted_by or accepted_on is missing/);
+  assert.match(out, /warning: docs\/specs\/old\.md: no frontmatter/);
+  assert.match(out, /error: docs\/adr\/2026-12-25-x\.md: type is "spec" but the file sits in the adr place/);
+  assert.match(out, /error: docs\/adr\/2026-12-25-x\.md: status "decided" is not one of draft/);
+  assert.match(out, /error: docs\/adr\/2026-12-25-x\.md: supersedes "docs\/adr\/gone\.md", which does not exist/);
+  assert.match(out, /error: docs\/guide\/use\.md: link to "missing\.md" does not resolve/);
+  assert.match(out, /error: docs\/guide\/use\.md: cites "\.scratch\/notes\.md"/);
+  assert.match(out, /warning: docs\/task\/README\.md: the task index does not match/);
+  assert.ok(!/good\.md/.test(out), "a signed spec with working links passes, and code spans are not links");
+  assert.ok(!/in-a-fence|<task>/.test(out));
+  assert.match(out, /6 errors, 2 warnings/);
+  assert.equal(run("docs-check.mjs", ["--strict"], root).stdout.includes("8 errors, 0 warnings"), true);
+
+  assert.equal(run("docs-check.mjs", ["index"], root).status, 0);
+  const index = fs.readFileSync(path.join(root, "docs/task/README.md"), "utf8");
+  assert.match(index, /\| \[one\]\(one\.md\) \| do one \\\| thing\. \| AB-1 \| in progress \|\n\| \[two\]\(two\.md\) \| done already\. \| NO-TICKET \| done \|/);
+  assert.ok(!run("docs-check.mjs", [], root).stdout.includes("task index"));
+});
+
+test("a recorded docs place moves what docs-check reads", () => {
+  const root = repo("moved", { "notes/decisions/a.md": "---\ntype: adr\nstatus: nope\n---\n# A\n" });
+  assert.match(run("docs-check.mjs", [], root).stdout, /^0 errors, 0 warnings/m);
+  assert.equal(run("project.mjs", ["set", "--name", "moved", "--docs", "adr=notes/decisions"], root).status, 0);
+  assert.match(run("docs-check.mjs", [], root).stdout, /error: notes\/decisions\/a\.md: status "nope"/);
+});
+
+test("a pass is reused only for the same clean tree, and a wider tier covers a narrower one", () => {
+  const root = repo("runs", { "a.txt": "1\n" });
+  const ok = 'node -e "process.exit(0)"', bad = 'node -e "process.exit(3)"';
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1);
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "bogus", "--", ok], root).status, 1);
+  const failed = run("test-runs.mjs", ["run", "--tier", "full", "--", bad], root);
+  assert.equal(failed.status, 3);
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1, "a failed run is never a hit");
+  const pass = run("test-runs.mjs", ["run", "--tier", "affected", "--who", "lead", "--", ok], root);
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.match(pass.stdout, /PASS affected in [\d.]+s/);
+  assert.match(run("test-runs.mjs", ["check", "--tier", "focused"], root).stdout, /^HIT: affected passed/);
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1, "affected does not cover full");
+
+  const wt = path.join(tmp, "runs wt");
+  git(root, "worktree", "add", "-q", "-b", "side", wt);
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "affected"], wt).status, 0, "another worktree on the same tree sees the pass");
+  write(wt, "a.txt", "2\n");
+  assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: the tree has uncommitted changes/);
+  commit(wt, "change");
+  assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: no recorded pass/);
+  assert.match(run("test-runs.mjs", ["stats"], root).stdout, /affected\s+median [\d.]+s over 1 run/);
+  assert.equal(git(root, "status", "--porcelain").trim(), "", "the record lives inside .git and never shows as a change");
+});

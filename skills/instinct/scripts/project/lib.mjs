@@ -1,0 +1,116 @@
+// Shared by project.mjs, worklog.mjs, docs-check.mjs and test-runs.mjs. No dependencies.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// Default place of each doc type, as references/docs-map.md lists them.
+export const DOC_TYPES = {
+  brief: "docs/brief.md",
+  spec: "docs/specs",
+  task: "docs/task",
+  adr: "docs/adr",
+  architecture: "docs/architecture.md",
+  guide: "docs/guide",
+  research: "docs/research",
+  reference: "docs/reference",
+  report: "docs/reports",
+};
+export const TIERS = ["focused", "affected", "full"];
+export const TRACKERS = ["jira", "lark", "none"];
+export const LANGS = ["th", "en"];
+export const NO_TICKET = "NO-TICKET";
+
+export const homeDir = (env = process.env) => env.INSTINCT_HOME || path.join(os.homedir(), ".instinct");
+export const registryPath = (env) => path.join(homeDir(env), "projects.json");
+
+export function git(args, cwd = process.cwd()) {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 << 20 }).replace(/\r?\n$/, "");
+  } catch {
+    return null;
+  }
+}
+
+// Paths compare with forward slashes, no trailing slash, and no case on Windows.
+export function norm(p) {
+  const s = path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? s.toLowerCase() : s;
+}
+
+// idRoot names the project: every worktree of one repository shares it. workRoot holds the files in front of you.
+export function roots(cwd = process.cwd()) {
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
+  const top = git(["rev-parse", "--show-toplevel"], cwd);
+  if (!common) return { idRoot: path.resolve(cwd), workRoot: path.resolve(cwd), common: null };
+  const idRoot = path.basename(common) === ".git" ? path.dirname(common) : common;
+  return { idRoot: path.resolve(idRoot), workRoot: path.resolve(top || cwd), common: path.resolve(common) };
+}
+
+export function readRegistry(env = process.env) {
+  const file = registryPath(env);
+  if (!fs.existsSync(file)) return { version: 1, projects: {} };
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  return { version: 1, projects: {}, ...data };
+}
+export function writeRegistry(reg, env = process.env) {
+  const file = registryPath(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n");
+  fs.renameSync(tmp, file);
+}
+
+// The project that owns cwd, or null. A folder outside git matches a root that contains it.
+export function findProject(cwd = process.cwd(), env = process.env) {
+  const r = roots(cwd);
+  const id = norm(r.idRoot);
+  const reg = readRegistry(env);
+  for (const [name, rec] of Object.entries(reg.projects)) {
+    const hit = (rec.roots || []).some((root) => {
+      const n = norm(root);
+      return n === id || (!r.common && id.startsWith(n + "/"));
+    });
+    if (hit) return { name, group: "ungrouped", tracker: "none", ...rec, ...r };
+  }
+  return null;
+}
+export const docsMap = (project) => ({ ...DOC_TYPES, ...(project?.docs || {}) });
+
+export const slug = (s) => String(s).trim().replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "unnamed";
+
+// "--key value", "--flag", repeated keys named in multi, and everything after "--" in rest.
+export function parseArgs(argv, multi = []) {
+  const out = { _: [], rest: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--") { out.rest = argv.slice(i + 1); break; }
+    if (!a.startsWith("--")) { out._.push(a); continue; }
+    const key = a.slice(2);
+    const next = argv[i + 1];
+    const value = next === undefined || next.startsWith("--") ? true : argv[++i];
+    if (multi.includes(key)) (out[key] ||= []).push(value);
+    else out[key] = value;
+  }
+  return out;
+}
+
+// The "key: value" lines between the two "---" lines at the top of a file. Returns null with no block.
+export function frontmatter(text) {
+  const m = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\s*(\r?\n|$)/);
+  if (!m) return null;
+  const out = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const at = line.indexOf(":");
+    if (at < 1 || /^\s*#/.test(line)) continue;
+    out[line.slice(0, at).trim()] = line.slice(at + 1).trim().replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+export const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+export function fail(message, code = 1) {
+  console.error(message);
+  process.exit(code);
+}

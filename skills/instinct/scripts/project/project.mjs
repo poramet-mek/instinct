@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+// Record what setup learns about a project: its name, group, ticket system, where its docs live, and its test commands.
+// Usage: project.mjs show|detect|set|list [flags]. See references/docs-map.md and the setup-project skill.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as lib from "./lib.mjs";
+
+const SKIP = new Set(["node_modules", ".git", "build", "dist", "out", "target", "vendor", ".dart_tool", ".gradle", ".idea", ".vscode", "Pods", ".next", "coverage", ".venv", "venv", "__pycache__", ".scratch", "images", "assets"]);
+const DOC_ROOTS = /^(docs?|documentation|\.docs)$/i;
+const DIR_TYPES = [
+  ["spec", /^(specs?|requirements?|prd|rfcs?)$/i],
+  ["task", /^(tasks?|plans?|todo)$/i],
+  ["adr", /^(adrs?|decisions?)$/i],
+  ["guide", /^(guides?|how-?to|manuals?|handbook)$/i],
+  ["research", /^(research|investigations?|findings|spikes?)$/i],
+  ["reference", /^(references?|refs?|sources?|external)$/i],
+  ["report", /^(reports?)$/i],
+  ["brief", /^(briefs?)$/i],
+  ["architecture", /^(architecture|design)$/i],
+];
+const FILE_TYPES = [["brief", /^brief\.md$/i], ["architecture", /^architecture\.md$/i]];
+const RULES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", ".claude/rules", ".cursor/rules", ".github/copilot-instructions.md", "README.md", "CONTRIBUTING.md"];
+
+const rel = (root, p) => path.relative(root, p).replace(/\\/g, "/");
+const hasMarkdown = (dir) => {
+  try { return fs.readdirSync(dir, { withFileTypes: true }).some((e) => (e.isFile() && /\.mdx?$/i.test(e.name)) || (e.isDirectory() && !SKIP.has(e.name) && hasMarkdown(path.join(dir, e.name)))); } catch { return false; }
+};
+
+// What a look at the folders can tell: which doc folders exist, which rules files load, and how tests run.
+export function detect(workRoot) {
+  const docs = {}, also = [], unmapped = [];
+  const visit = (dir, depth, inDocs) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, e.name);
+      if (e.isFile() && (inDocs || depth === 0)) {
+        const hit = FILE_TYPES.find(([, re]) => re.test(e.name));
+        if (hit) (docs[hit[0]] ? also.push(rel(workRoot, full)) : (docs[hit[0]] = rel(workRoot, full)));
+        continue;
+      }
+      if (!e.isDirectory() || SKIP.has(e.name)) continue;
+      const root = DOC_ROOTS.test(e.name);
+      if (inDocs) {
+        const hit = DIR_TYPES.find(([, re]) => re.test(e.name));
+        if (hit && docs[hit[0]]) also.push(rel(workRoot, full));
+        else if (hit) docs[hit[0]] = rel(workRoot, full);
+        else if (hasMarkdown(full)) unmapped.push(rel(workRoot, full));
+        if (hit) continue;
+      }
+      if (depth < 3 && (inDocs || root || depth < 1)) visit(full, depth + 1, inDocs || root);
+    }
+  };
+  visit(workRoot, 0, false);
+
+  const exists = (p) => fs.existsSync(path.join(workRoot, p));
+  const tests = {}, checks = [];
+  if (exists("package.json")) {
+    let scripts = {};
+    try { scripts = JSON.parse(fs.readFileSync(path.join(workRoot, "package.json"), "utf8")).scripts || {}; } catch { /* a broken package.json names no command */ }
+    const run = exists("pnpm-lock.yaml") ? "pnpm" : exists("yarn.lock") ? "yarn" : exists("bun.lock") || exists("bun.lockb") ? "bun run" : "npm run";
+    if (scripts.test) tests.full = `${run} test`;
+    for (const k of ["lint", "typecheck", "type-check", "tsc"]) if (scripts[k]) checks.push(`${run} ${k}`);
+  }
+  if (exists("pubspec.yaml")) {
+    const flutter = /^\s*flutter\s*:/m.test(fs.readFileSync(path.join(workRoot, "pubspec.yaml"), "utf8"));
+    tests.full ||= flutter ? "flutter test" : "dart test";
+    checks.push(flutter ? "flutter analyze" : "dart analyze");
+  }
+  if (exists("go.mod")) { tests.full ||= "go test ./..."; checks.push("go vet ./..."); }
+  if (exists("Cargo.toml")) { tests.full ||= "cargo test"; checks.push("cargo clippy"); }
+  if (exists("pyproject.toml") || exists("pytest.ini")) tests.full ||= "pytest";
+  if (exists("Makefile") && /^test\s*:/m.test(fs.readFileSync(path.join(workRoot, "Makefile"), "utf8"))) tests.full ||= "make test";
+
+  const ci = [];
+  for (const p of [".github/workflows", ".gitlab-ci.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".circleci/config.yml"]) {
+    if (!exists(p)) continue;
+    const full = path.join(workRoot, p);
+    if (fs.statSync(full).isDirectory()) for (const f of fs.readdirSync(full)) ci.push(`${p}/${f}`);
+    else ci.push(p);
+  }
+  return {
+    name: path.basename(lib.roots(workRoot).idRoot),
+    docs, also, unmapped,
+    rules: RULES.filter(exists),
+    tests, checks, ci,
+    scratchIgnored: lib.git(["check-ignore", "-q", ".scratch/x"], workRoot) !== null,
+  };
+}
+
+function show(o) {
+  const cwd = path.resolve(o.dir || process.cwd());
+  const project = lib.findProject(cwd);
+  const { workRoot } = lib.roots(cwd);
+  const found = detect(workRoot);
+  if (o.json) return console.log(JSON.stringify({ registered: Boolean(project), project, detected: found, worklog: project && worklogDir(project) }, null, 2));
+  const exists = (p) => fs.existsSync(path.join(workRoot, p));
+  if (!project) {
+    console.log(`not registered: ${workRoot}`);
+    console.log("Use the default places in references/docs-map.md. Folders found here:");
+    for (const [type, place] of Object.entries(found.docs)) console.log(`  ${type.padEnd(13)} ${place}`);
+    if (found.unmapped.length) console.log(`  no type yet   ${found.unmapped.join(", ")}`);
+    if (found.rules.length) console.log(`rules files: ${found.rules.join(", ")}`);
+    if (found.tests.full) console.log(`tests: full = ${found.tests.full}${found.checks.length ? `, checks = ${found.checks.join("; ")}` : ""}`);
+    console.log("To record this project, run the setup-project skill.");
+    return;
+  }
+  console.log(`project: ${project.name}   group: ${project.group}   tickets: ${project.tracker}   report language: ${project.lang || "not set"}`);
+  console.log(`root: ${workRoot}`);
+  console.log("docs:");
+  const map = lib.docsMap(project);
+  for (const [type, place] of Object.entries(map)) {
+    const mark = exists(place) ? "" : lib.DOC_TYPES[type] === place && !project.docs?.[type] ? "   (default, not created yet)" : "   (MISSING)";
+    console.log(`  ${type.padEnd(13)} ${place}${mark}`);
+  }
+  console.log(`  ${"working files".padEnd(13)} .scratch/<task>/${found.scratchIgnored ? "" : "   (add .scratch/ to .gitignore)"}`);
+  if (project.read?.length) {
+    console.log("also read:");
+    for (const r of project.read) console.log(`  ${r.path}: ${r.what}`);
+  }
+  if (found.rules.length) console.log(`rules files: ${found.rules.join(", ")}`);
+  console.log("tests:");
+  for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}`);
+  console.log(`worklog: ${worklogDir(project)}`);
+}
+export const worklogDir = (project, env) => path.join(lib.homeDir(env), "worklog", lib.slug(project.group), lib.slug(project.name));
+
+const pairs = (list, flag) => (list || []).map((item) => {
+  const at = String(item).indexOf("=");
+  if (at < 1) lib.fail(`--${flag} takes <key>=<value>, got "${item}"`);
+  return [String(item).slice(0, at).trim(), String(item).slice(at + 1).trim()];
+});
+
+function set(o) {
+  const cwd = path.resolve(o.dir || process.cwd());
+  const r = lib.roots(cwd);
+  const reg = lib.readRegistry();
+  const current = lib.findProject(cwd);
+  const name = typeof o.name === "string" ? o.name.trim() : current?.name;
+  if (!name) lib.fail("This folder has no project yet. Pass --name <project>.");
+  if (current && current.name !== name) lib.fail(`This folder already belongs to "${current.name}". Remove its root from ${lib.registryPath()} first.`);
+  const rec = reg.projects[name] || { group: "ungrouped", tracker: "none", roots: [] };
+  if (!rec.roots.some((root) => lib.norm(root) === lib.norm(r.idRoot))) rec.roots.push(r.idRoot.replace(/\\/g, "/"));
+  if (typeof o.group === "string") rec.group = o.group.trim();
+  if (typeof o.tracker === "string") {
+    if (!lib.TRACKERS.includes(o.tracker)) lib.fail(`--tracker is one of ${lib.TRACKERS.join(", ")}`);
+    rec.tracker = o.tracker;
+  }
+  if (typeof o.lang === "string") {
+    if (!lib.LANGS.includes(o.lang)) lib.fail(`--lang is one of ${lib.LANGS.join(", ")}`);
+    rec.lang = o.lang;
+  }
+  for (const [type, place] of pairs(o.docs, "docs")) {
+    rec.docs ||= {};
+    if (place) rec.docs[type] = place.replace(/\\/g, "/"); else delete rec.docs[type];
+  }
+  for (const [tier, command] of pairs(o.test, "test")) {
+    if (!lib.TIERS.includes(tier)) lib.fail(`--test tier is one of ${lib.TIERS.join(", ")}`);
+    rec.tests ||= {};
+    if (command) rec.tests[tier] = command; else delete rec.tests[tier];
+  }
+  for (const [place, what] of pairs(o.read, "read")) {
+    rec.read = (rec.read || []).filter((x) => x.path !== place);
+    if (what) rec.read.push({ path: place.replace(/\\/g, "/"), what });
+  }
+  reg.projects[name] = rec;
+  lib.writeRegistry(reg);
+  console.log(`recorded "${name}" in ${lib.registryPath()}`);
+  show({ dir: cwd });
+}
+
+function list() {
+  const reg = lib.readRegistry();
+  const groups = new Map();
+  for (const [name, rec] of Object.entries(reg.projects)) (groups.get(rec.group || "ungrouped") || groups.set(rec.group || "ungrouped", []).get(rec.group || "ungrouped")).push([name, rec]);
+  if (!groups.size) return console.log("no projects recorded");
+  for (const [group, items] of [...groups].sort()) {
+    console.log(group);
+    for (const [name, rec] of items.sort()) console.log(`  ${name}   tickets: ${rec.tracker || "none"}   ${(rec.roots || []).join(", ")}`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const o = lib.parseArgs(process.argv.slice(3), ["docs", "test", "read"]);
+  const command = process.argv[2];
+  if (command === "show") show(o);
+  else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
+  else if (command === "set") set(o);
+  else if (command === "list") list();
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|none] [--lang th|en] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list   (all take --dir <folder>)");
+}
