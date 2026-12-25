@@ -35,7 +35,7 @@ node <bundle>/skills/instinct/scripts/orca/team.mjs start --role "<role>" --brie
 - worker เห็นเฉพาะงานที่ commit แล้ว ถ้างานต้องใช้ไฟล์ที่ยังไม่ commit ให้ commit ก่อน
 - `--here` ใช้ workspace ร่วมกัน ได้เฉพาะใบงานที่เขียนว่า `May edit: nothing`
 - ถ้าตัวส่งงานหยุดเพราะ agent หรือ model ใช้ไม่ได้ ให้ถามผู้ใช้ ห้ามส่งงานให้ค่ายอื่นแทนเอง
-(m) => m
+- `doctor` ตรวจว่าพร้อมส่งงานหรือไม่ `report` บอกว่าใครทำอะไรใน session นี้ ทั้ง worker ของ Orca และ subagent ในค่ายเดียวกัน (`--all` แสดงทุกงานใน 24 ชั่วโมง) ให้ใส่ผลของ `report` ในสรุปท้ายงาน
 - `cleanup` ลบ worktree และ branch ของ worker ที่ session นี้เปิด เฉพาะตัวที่ลบแล้วไม่มีอะไรหาย ดูหัวข้อ "ลบ worktree" ด้านล่าง
 - กัปตันที่ไม่ใช่ Claude Code ต้องเติม `--config <model config file ของค่ายนั้น>`
 
