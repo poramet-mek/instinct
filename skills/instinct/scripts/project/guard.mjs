@@ -34,6 +34,8 @@ function segments(command) {
     } else if (c === ";" || c === "\n" || c === "(" || c === ")") {
       out.push(command.slice(from, i));
       from = i + 1;
+    } else if (c === "&" && (command[i - 1] === ">" || command[i + 1] === ">")) {
+      continue; // 2>&1 and &>file are redirections, not the end of a command
     } else if (c === "&" || c === "|") {
       out.push(command.slice(from, i));
       if (command[i + 1] === c) i++;
@@ -92,7 +94,14 @@ export function verdict(command, cwd, env = process.env) {
       else if (head === "timeout") { w = w.slice(1); while (w.length && w[0].startsWith("-")) w = w.slice(1); w = w.slice(1); }
       else break;
     }
-    w = w.map(expand);
+    // A redirection is not an argument: "git push origin 2>&1" names no refspec.
+    const kept = [];
+    for (let k = 0; k < w.length; k++) {
+      if (/^\d*(>>?|<)(&\d+)?$/.test(w[k])) { if (!/&\d+$/.test(w[k])) k++; continue; }
+      if (/^(\d*(>>?|<)|&>)\S/.test(w[k])) continue;
+      kept.push(w[k]);
+    }
+    w = kept.map(expand);
     if (!w.length) continue;
     w[0] = bare(w[0]);
     if (w[0] === "cd" || w[0] === "Set-Location" || w[0] === "pushd") { if (w[1]) dir = step(dir, w[1]); continue; }
@@ -126,7 +135,9 @@ export function verdict(command, cwd, env = process.env) {
     if (!held(project, env)) continue;
     const trunk = lib.trunkOf(project.workRoot, project);
     if (!trunk) continue;
-    const key = lib.norm(at);
+    // One worktree has one branch, whichever of its folders the command stands in.
+    const key = lib.norm(lib.git(["rev-parse", "--show-toplevel"], at) || at);
+    const fromOrigin = plain.length > 0 && plain.every((r) => r === `origin/${trunk}` || r === `refs/remotes/origin/${trunk}`);
     const branch = assumed.get(key) ?? lib.git(["symbolic-ref", "--short", "-q", "HEAD"], at);
     const short = (r) => r.replace(/^\+/, "").replace(/^refs\/heads\//, "");
     const flag = (letters, long) => args.some((x) => x === long || (new RegExp(`^-[a-zA-Z]*[${letters}]`).test(x) && !x.startsWith("--")));
@@ -135,6 +146,8 @@ export function verdict(command, cwd, env = process.env) {
       const target = made >= 0 ? args[made + 1] : plain[0];
       const known = target && (made >= 0 || lib.git(["rev-parse", "--verify", "-q", `refs/heads/${target}`], at) !== null);
       if (known && !args.includes("--")) assumed.set(key, target); // a file name is not a branch
+    } else if ((sub === "merge" || sub === "rebase") && branch === trunk && fromOrigin) {
+      continue; // taking what origin's trunk already has is a pull, not a landing
     } else if (LANDS_ON_HEAD.has(sub) && !quits && (branch === trunk || (sub === "rebase" && plain[1] === trunk))) {
       return park(`"git ${sub}" here changes ${trunk}, the trunk.${sub === "commit" ? ` Make the commit on a work branch: git switch -c <name>.` : ""}`);
     } else if (sub === "reset" && branch === trunk && plain[0] && !args.includes("--")) {

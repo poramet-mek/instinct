@@ -221,6 +221,7 @@ test("report shows this session's work, with the native seats, and --all shows t
   assert.equal(rep.match(/\| bug-fix \|/g).length, 1);
   assert.equal(team(["report", "--all"], { cwd, env: mine }).text.match(/\| bug-fix \|/g).length, 2);
   assert.equal(team(["report"], { cwd }).text.match(/\| bug-fix \|/g).length, 2, "with no session to go by, the window decides");
+  assert.match(team(["report"], { cwd, env: { ...inside, CLAUDE_CODE_SESSION_ID: "s-new" } }).text, /This session started no team work\. These 3 rows are what other sessions recorded/);
 });
 
 test("the native seat of a panel that also has Orca seats is recorded", () => {
@@ -274,7 +275,7 @@ test("cleanup removes a worker's worktree only when nothing would be lost", asyn
   const g = (dir, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: dir, encoding: "utf8" });
   const mine = { ...inside, CLAUDE_CODE_SESSION_ID: "s-clean" };
   const trees = {};
-  for (const name of ["merged", "unmerged", "dirty", "running", "other"]) {
+  for (const name of ["merged", "unmerged", "dirty", "notes", "running", "other"]) {
     trees[name] = path.join(tmp, `wt ${n++} ${name}`);
     g(cwd, "worktree", "add", "-q", "-b", `w-${name}`, trees[name]);
     await lib.appendLedger({ kind: "worker", session: name === "other" ? "s-else" : "s-clean", role: "bug-fix", agent: "grok", model: "grok-4.7", dispatch: `ctx_${name}`, started: true }, cwd);
@@ -285,27 +286,35 @@ test("cleanup removes a worker's worktree only when nothing would be lost", asyn
   g(cwd, "commit", "-q", "--allow-empty", "-m", "later");
   fs.writeFileSync(path.join(trees.unmerged, "b.txt"), "b");
   g(trees.unmerged, "add", "b.txt"); g(trees.unmerged, "commit", "-q", "-m", "b");
-  fs.writeFileSync(path.join(trees.dirty, "c.txt"), "c");
+  fs.writeFileSync(path.join(trees.merged, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n"); // what Orca's setup leaves in every new worktree
+  g(trees.dirty, "commit", "-q", "--allow-empty", "-m", "x"); g(cwd, "merge", "-q", "--no-edit", "w-dirty");
+  fs.writeFileSync(path.join(trees.dirty, "README.md"), "changed");
+  g(trees.dirty, "add", "README.md");
+  fs.writeFileSync(path.join(trees.notes, "report.md"), "notes");
   const STUB_WORKERS = JSON.stringify(Object.entries(trees).map(([name, dir]) => ({ dispatchId: `ctx_${name}`, state: name === "running" ? "running" : "succeeded", liveness: name === "running" ? "alive" : "exited", workspace: `repo-id::${dir}` })));
   const env = { ...mine, STUB_WORKERS };
 
   const dry = team(["cleanup", "--dry-run"], { cwd, env }).text;
-  assert.match(dry, /merged \| w-merged \| would remove/);
+  assert.match(dry, /merged \| w-merged \| would remove \| drops pnpm-lock\.yaml/);
   assert.ok(fs.existsSync(trees.merged), "a dry run removes nothing");
 
   const r = team(["cleanup"], { cwd, env });
   assert.equal(r.code, 0, r.text);
-  assert.match(r.text, /merged \| w-merged \| removed \| branch deleted/);
+  assert.match(r.text, /merged \| w-merged \| removed \| branch deleted; dropped pnpm-lock\.yaml/);
   assert.match(r.text, /unmerged \| w-unmerged \| kept \| 1 commit\(s\) are on no other branch and not in HEAD/);
-  assert.match(r.text, /dirty \| - \| kept \| 1 uncommitted or untracked file\(s\)/);
+  assert.match(r.text, /dirty \| - \| kept \| 1 uncommitted change\(s\) to tracked files/);
+  assert.match(r.text, /notes \| - \| kept \| untracked: report\.md\. Look at them, then add --drop-untracked/);
   assert.match(r.text, /running \| - \| kept \| its worker is still running/);
-  assert.match(r.text, /3 kept\. Nothing was forced/);
+  assert.match(r.text, /4 kept\. Nothing was forced/);
   assert.doesNotMatch(r.text, /w-other/, "another session's worktree is not looked at");
   assert.ok(!fs.existsSync(trees.merged) && fs.existsSync(trees.unmerged) && fs.existsSync(trees.dirty) && fs.existsSync(trees.other));
   const branches = g(cwd, "branch", "--format=%(refname:short)");
   assert.doesNotMatch(branches, /w-merged/);
   assert.match(branches, /w-unmerged/);
 
+  const dropped = team(["cleanup", "--drop-untracked"], { cwd, env }).text;
+  assert.match(dropped, /notes \| w-notes \| removed \| branch deleted; dropped report\.md/);
+  assert.match(dropped, /dirty \| - \| kept \| 1 uncommitted change/, "a change to a tracked file is never dropped");
   assert.match(team(["cleanup", "--all"], { cwd, env }).text, /other \| w-other \| removed \| branch deleted/);
   assert.match(team(["cleanup"], { cwd, env: outside }).text, /not inside Orca/);
 });

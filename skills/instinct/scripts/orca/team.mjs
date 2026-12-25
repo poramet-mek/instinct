@@ -15,7 +15,8 @@ const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
         [--here]                            share this workspace; only for a read-only brief
         [--title <text>] [--dry-run]
   report [--hours <n>] [--all]              who did what: this session's work, or with --all everything in the last 24 hours
-  cleanup [--all] [--into <ref>] [--dry-run]  remove the worker worktrees and branches this session opened, once nothing would be lost`;
+  cleanup [--all] [--into <ref>] [--dry-run]  remove the worker worktrees and branches this session opened, once nothing would be lost
+          [--drop-untracked]                also drop the untracked files it listed, after you looked at them`;
 const FIELDS = ["Goal", "Task", "May edit", "May merge", "Done when", "Report"];
 const MAX_PARALLEL = 4;
 const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
@@ -161,6 +162,7 @@ async function report(o) {
   const mine = session ? recent.filter((e) => e.session === session) : [];
   const entries = mine.length ? mine : recent;
   if (!entries.length) { console.log(`No team work was recorded here in the last ${hours} hours.`); return 0; }
+  if (session && !mine.length) console.log(`This session started no team work. These ${recent.length} row${recent.length === 1 ? " is" : "s are"} what other sessions recorded in the last ${hours} hours.\n`);
   if (mine.length && mine.length < recent.length) console.log(`This session's work. ${recent.length - mine.length} other row${recent.length - mine.length === 1 ? "" : "s"} from the last ${hours} hours: add --all.\n`);
   const live = lib.inOrca() ? await lib.orca(["orchestration", "worker-list", "--environment", "local"]) : null;
   const workers = new Map((live?.json?.result?.workers || []).map((w) => [w.dispatchId, w]));
@@ -177,9 +179,11 @@ async function report(o) {
 }
 
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+// A package manager writes these when Orca sets a new worktree up. Untracked, they are never a worker's work.
+const SETUP_RESIDUE = ["pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "bun.lock", "bun.lockb"];
 const FINISHED = ["succeeded", "failed", "cancelled", "canceled", "completed", "done", "stopped"];
 
-// Removes only worktrees a team.mjs start opened, and only when that loses nothing: no running worker, a clean tree, and every commit held by another ref or already in --into.
+// Removes only worktrees a team.mjs start opened, and only when that loses nothing: no running worker, no change to a tracked file, no untracked file but setup residue, and every commit held by another ref or already in --into.
 async function cleanup(o) {
   if (!lib.inOrca()) fail("not inside Orca, so there are no Orca worker worktrees here. For plain Git worktrees follow the Worktree cleanup playbook.");
   const rows = (await lib.readLedger()).filter((e) => e.kind === "worker" && e.dispatch);
@@ -207,9 +211,14 @@ async function cleanup(o) {
     out.push(row);
     if (!fs.existsSync(dir)) { row.result = "gone"; row.why = "already removed"; continue; }
     if (w && w.liveness !== "exited" && !FINISHED.includes(w.state)) { row.why = `its worker is still ${w.state || "running"}`; continue; }
-    const dirty = await lib.git(["status", "--porcelain"], dir);
-    if (dirty === null) { row.why = "not a Git worktree any more"; continue; }
-    if (dirty) { row.why = `${dirty.split("\n").length} uncommitted or untracked file(s)`; continue; }
+    const status = await lib.git(["status", "--porcelain", "-z"], dir);
+    if (status === null) { row.why = "not a Git worktree any more"; continue; }
+    const entries = status.split("\0").filter(Boolean);
+    const changed = entries.filter((e) => !e.startsWith("?? "));
+    if (changed.length) { row.why = `${changed.length} uncommitted change(s) to tracked files`; continue; }
+    const untracked = entries.map((e) => e.slice(3));
+    const extra = untracked.filter((f) => !SETUP_RESIDUE.includes(f));
+    if (extra.length && !o["drop-untracked"]) { row.why = `untracked: ${extra.slice(0, 4).join(", ")}${extra.length > 4 ? ` and ${extra.length - 4} more` : ""}. Look at them, then add --drop-untracked when nothing there is worth keeping`; continue; }
     const tip = await lib.git(["rev-parse", "HEAD"], dir);
     const branch = await lib.git(["symbolic-ref", "--short", "-q", "HEAD"], dir);
     row.branch = branch || "(detached)";
@@ -219,13 +228,16 @@ async function cleanup(o) {
       const lost = cherry === null ? null : cherry.split("\n").filter((l) => l.startsWith("+")).length;
       if (lost !== 0) { row.why = `${lost ?? "some"} commit(s) are on no other branch and not in ${into}: merge or cherry-pick them first`; continue; }
     }
-    if (o["dry-run"]) { row.result = "would remove"; continue; }
+    const dropped = untracked.length ? `dropped ${untracked.join(", ")}` : "";
+    if (o["dry-run"]) { row.result = "would remove"; row.why = dropped.replace("dropped", "drops"); continue; }
+    for (const f of untracked) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
     const rm = await lib.orca(["worktree", "rm", "--worktree", `id:${id}`], { timeout: 180000 });
     if (!(rm.exit === 0 && rm.json?.ok === true)) { row.why = `Orca refused: ${lib.orcaError(rm)}`; continue; }
     row.result = "removed";
     if (branch && (await lib.git(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) === tip) {
       row.why = (await lib.git(["branch", "-D", branch])) === null ? "the branch could not be deleted" : "branch deleted";
     }
+    if (dropped) row.why = [row.why, dropped].filter(Boolean).join("; ");
   }
   if (!out.length) { console.log(session && rows.length > mine.length ? "This session opened no worker worktree. Other sessions did: add --all." : "No worker worktree to clean."); return 0; }
   console.log("| worktree | branch | result | note |\n|---|---|---|---|");
@@ -241,7 +253,7 @@ try {
     allowPositionals: true,
     options: {
       config: { type: "string" }, role: { type: "string" }, level: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
-      title: { type: "string" }, hours: { type: "string" }, all: { type: "boolean" }, session: { type: "string" }, into: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
+      title: { type: "string" }, hours: { type: "string" }, all: { type: "boolean" }, session: { type: "string" }, into: { type: "string" }, "drop-untracked": { type: "boolean" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   const command = positionals[0];

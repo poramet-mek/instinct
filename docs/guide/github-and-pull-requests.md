@@ -30,7 +30,7 @@ pull requests: ready   merge: squash   reviewers: nok, lek   template: .github/p
 | `forge` | `github`, `gitlab`, `bitbucket`, `other`, `none` | อ่านจาก remote `origin` ถ้า host เป็นของบริษัทเองและอ่านไม่ออก ให้ตั้งด้วย `--forge` |
 | `tickets` | `jira`, `lark`, `github`, `none` | คุณเลือก `setup-project` แนะนำจากรูปแบบเลขใน commit ล่าสุด |
 | `trunk` | ชื่อ branch | อ่านจาก remote หรือ `main` กับ `master` ที่มีอยู่ |
-| `pull requests` | `ready`, `draft`, `none` | คุณเลือก ค่าเริ่มต้นคือ `ready` และเป็น `draft` เมื่อโปรเจกต์เป็น `mode: auto` |
+| `pull requests` | `ready`, `draft`, `none` | คุณเลือก ค่าเริ่มต้นคือ `ready` และเป็น `draft` เมื่อโปรเจกต์เป็น `mode: auto` กับ `land: never` |
 | `merge` | `squash`, `merge`, `rebase` | คุณเลือก ค่าเริ่มต้นคือ `squash` |
 | `reviewers` | รายชื่อ login | คุณเลือก ไม่ต้องตั้งถ้า CODEOWNERS ขอ review ให้อยู่แล้ว |
 | `template`, `owners` | ที่อยู่ไฟล์ | ตรวจจาก repo เอง |

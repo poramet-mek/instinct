@@ -114,7 +114,8 @@ export function recordOrder(project, row, env = process.env) {
 }
 
 // How this project opens a pull request: the recorded policy, else a draft while nobody is watching, else ready.
-export const prPolicy = (project) => project?.pr || (project?.mode === "auto" ? "draft" : "ready");
+// An unattended run that may not land opens drafts. One that lands what it verified needs them ready.
+export const prPolicy = (project) => project?.pr || (project?.mode === "auto" && project?.land !== "verified" ? "draft" : "ready");
 
 // The ticket a line of text names, or null. A Jira or Lark key anywhere. A GitHub issue only in a project that
 // tracks its work there, and never the "(#12)" a squash merge appends, which is the pull request's own number.
@@ -135,7 +136,8 @@ export function trunkOf(root, project) {
 
 export const docsMap = (project) => ({ ...DOC_TYPES, ...(project?.docs || {}) });
 
-export const slug = (s) => String(s).trim().replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "unnamed";
+// Letters and marks of every script stay, so two Thai names do not land on one file.
+export const slug = (s) => String(s).trim().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "-").replace(/^-+|-+$/g, "") || "unnamed";
 
 // "--key value", "--flag", repeated keys named in multi, and everything after "--" in rest.
 export function parseArgs(argv, multi = []) {

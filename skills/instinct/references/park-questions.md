@@ -64,7 +64,7 @@ For a default you took, replace `--blocks` with `--default "<what you did>" --un
 
 The run ends when the task's `**Stop:**` measure is met, when its budget is spent, or when every step left is parked. Then:
 
-1. Set the task's status: `done` with nothing parked, `in progress` when a default still waits for its confirmation and the work is otherwise complete, `blocked` when a parked step or a gate remains. Write the next step into the task file.
+1. Set the task's status. `done`: every step is finished and verified. A merge into trunk that still waits does not hold the task open: the queue holds the merge, and the dashboard lists the task under waiting for a merge. `in progress`: the work is complete and a default still waits for its confirmation. `blocked`: a parked step remains, a gate other than that merge remains, or the budget was spent before the work was finished. Write the next step into the task file.
 2. Run `node ../scripts/project/questions.mjs list` and put its open questions first in the reply, before what was built.
 3. Run `node ../scripts/project/dashboard.mjs` and give the path it prints.
 

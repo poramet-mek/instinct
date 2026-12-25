@@ -35,7 +35,7 @@ Walk through what each line buys you:
 - A *schedule / loop* is the harness's built-in wake mechanism, not an instinct skill. The [Autonomous run playbook](../../skills/instinct/playbooks/autonomous-run.md) uses it to re-check the finish condition on events or a heartbeat.
 - The escape hatch lets it stop at a genuine dead end and write up why, which beats eight hours of creative goal reinterpretation.
 
-Because you'll review this work after stepping away, `/instinct` routes it through [`/plan-large-task`](../../skills/plan-large-task/SKILL.md), which designs the run's phases before any code and wires in the decision log.
+Because you'll review this work after stepping away, `/instinct` runs a task a playbook fits inside the Autonomous run playbook, with the task file's `**Stop:**` line as its exit condition. Large work, or work no playbook fits, goes through [`/plan-large-task`](../../skills/plan-large-task/SKILL.md), which designs the run's phases before any code and wires in the decision log.
 
 To stop a run on purpose, tell the agent to pause, or that you're about to go offline or restart the agent. The [Pause safely playbook](../../skills/instinct/playbooks/pause-safely.md) finishes or backs out of the current step, commits a work-in-progress checkpoint, and writes a resume note. A fresh chat picks the work up from that note through the Session pickup playbook. Saying "keep going" never triggers a pause.
 

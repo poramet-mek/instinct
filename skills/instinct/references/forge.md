@@ -29,7 +29,7 @@ Open, edit, label or comment on an issue only when the operator asks. In `mode: 
 
 ## Pull request policy
 
-- **`pull requests: ready`, `draft`, or `none`.** Open the pull request the way the record says. A pull request whose task has an open parked question opens as a draft whatever the record says. `none` means this project does not use pull requests: stop at the pushed work branch.
+- **`pull requests: ready`, `draft`, or `none`.** Open the pull request the way the record says. With nothing recorded, an unattended project that may not land (`mode: auto`, `land: never`) opens drafts, and every other project opens them ready. A pull request whose task has an open parked question opens as a draft whatever the record says. `none` means this project does not use pull requests: stop at the pushed work branch.
 - **Template.** When the record shows a template, keep its headings and its checklists, and put the briefing from the Opening a PR playbook under the headings it fits. Never delete a section of the template. Write "n/a" with the reason.
 - **Reviewers.** Request the recorded reviewers with `gh pr create --reviewer <a>,<b>`. A CODEOWNERS file requests its owners by itself. Add nobody else.
 - **Merge.** The Shipping playbook merges with the recorded method, `gh pr merge <pr> --<method>`, and only where `land` allows it.

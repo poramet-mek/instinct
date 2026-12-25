@@ -48,16 +48,20 @@ function newer(a, b, root) {
 // Each task once. landed says trunk holds the version shown.
 export function tasksOf(root, taskDir, trunk) {
   const heads = lines(lib.git(["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"], root));
-  const merged = new Set(trunk ? lines(lib.git(["branch", "--merged", trunk, "--format=%(refname:short)"], root)) : []);
-  const branches = [...(trunk && heads.includes(trunk) ? [trunk] : []), ...heads.filter((b) => b !== trunk && !merged.has(b)).slice(0, MAX_BRANCHES)];
+  // A merge on the forge reaches origin's trunk first. Until the local trunk is pulled, that is where the work landed.
+  const remote = trunk && lib.git(["rev-parse", "--verify", "-q", `refs/remotes/origin/${trunk}`], root) !== null ? `origin/${trunk}` : null;
+  const merged = new Set([trunk, remote].filter(Boolean).flatMap((t) => lines(lib.git(["branch", "--merged", t, "--format=%(refname:short)"], root))));
+  const trunks = [...(trunk && heads.includes(trunk) ? [trunk] : []), ...(remote ? [remote] : [])];
+  const branches = [...trunks, ...heads.filter((b) => b !== trunk && !merged.has(b)).slice(0, MAX_BRANCHES)];
   const versions = new Map(); // file -> blob -> first branch that holds it
-  const onTrunk = new Map();
+  const onTrunk = new Map(); // file -> the blobs trunk holds, here and on origin
   for (const branch of branches) {
-    for (const row of lines(lib.git(["ls-tree", "-r", branch, "--", taskDir], root))) {
+    // -z, because git quotes a file name outside ASCII, such as a Thai one, on a plain listing.
+    for (const row of (lib.git(["ls-tree", "-r", "-z", branch, "--", taskDir], root) || "").split("\0").filter(Boolean)) {
       const [meta, file] = row.split("\t");
       if (!/\.md$/i.test(file) || /readme\.md$/i.test(file) || path.posix.dirname(file) !== taskDir.replace(/\\/g, "/").replace(/\/+$/, "")) continue;
       const blob = meta.split(" ")[2];
-      if (branch === trunk) onTrunk.set(file, blob);
+      if (trunks.includes(branch)) (onTrunk.get(file) || onTrunk.set(file, new Set()).get(file)).add(blob);
       const seen = versions.get(file) || versions.set(file, new Map()).get(file);
       if (!seen.has(blob)) seen.set(blob, branch);
     }
@@ -73,7 +77,7 @@ export function tasksOf(root, taskDir, trunk) {
     }
     if (!best) continue;
     const { blob, commit, at, ...task } = best;
-    tasks.push({ name: path.basename(file).replace(/\.md$/i, ""), file, updated: at, landed: onTrunk.get(file) === blob, ...task });
+    tasks.push({ name: path.basename(file).replace(/\.md$/i, ""), file, updated: at, landed: Boolean(onTrunk.get(file)?.has(blob)), ...task });
   }
   return tasks.sort((a, b) => new Date(b.updated) - new Date(a.updated));
 }
@@ -156,12 +160,12 @@ export function gather(o = {}, env = process.env) {
 const WORDS = {
   en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", bugs: "Bug inbox", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
     id: "Id", question: "Question", holds: "What waits", took: "What the run did instead", age: "Age", task: "Task", level: "Level", steps: "Steps", stop: "Stop line", moved: "Last change", branch: "Branch", seat: "Agent and model", jobs: "Jobs", by: "By level", notStarted: "Did not start", tier: "Tier", runs: "Runs", failed: "Failed", median: "Median pass", lastPass: "Last pass", when: "When", what: "What",
-    blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made",
+    blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made", noFolder: "folder not found",
     report: "Report", result: "State", where: "Where it went", tries: "Tries", states: { new: "new", working: "in hand" },
     agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it." },
   th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", bugs: "คิว bug", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
     id: "รหัส", question: "คำถาม", holds: "ขวางอะไร", took: "ที่ทำไปก่อน", age: "อายุ", task: "งาน", level: "ระดับ", steps: "ขั้น", stop: "เงื่อนไขหยุด", moved: "ขยับล่าสุด", branch: "Branch", seat: "agent และโมเดล", jobs: "งาน", by: "ตามระดับ", notStarted: "เริ่มไม่สำเร็จ", tier: "ชุด", runs: "รัน", failed: "ไม่ผ่าน", median: "เวลากลางที่ผ่าน", lastPass: "ผ่านล่าสุด", when: "เมื่อ", what: "อะไร",
-    blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ",
+    blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ", noFolder: "หาโฟลเดอร์ไม่เจอ",
     report: "รายงาน", result: "สถานะ", where: "ผลอยู่ที่", tries: "ครั้งที่ลอง", states: { new: "ใหม่", working: "กำลังแก้" },
     agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด" },
 };
@@ -235,7 +239,7 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 </style></head><body><main>
 <h1>${esc(w.title)}</h1>
 <div class="sub">${esc(data.scope)} · ${esc(w.last(data.days))} · ${esc(w.made)} ${esc(`${lib.day(new Date(data.at))} ${new Date(data.at).toTimeString().slice(0, 5)}`)}</div>
-<div class="sub">${data.projects.map((p) => `${esc(p.name)} <span class="tag">${esc(w.mode)} ${esc(p.mode)}</span> <span class="tag">${esc(w.land)} ${esc(p.land)}</span>`).join(" &nbsp; ")}</div>
+<div class="sub">${data.projects.map((p) => `${esc(p.name)} <span class="tag">${esc(w.mode)} ${esc(p.mode)}</span> <span class="tag">${esc(w.land)} ${esc(p.land)}</span>${p.root ? "" : ` <span class="tag wait">${esc(w.noFolder)}</span>`}`).join(" &nbsp; ")}</div>
 <div class="tiles">${(data.orca === "ok" ? ["questions", "running", "active", "waiting"] : ["questions", "active", "waiting", "finished"]).map((k, i) => `<div class="tile${i === 0 && count(k) ? " first" : ""}"><b>${count(k)}</b>${esc(w[k])}</div>`).join("")}</div>
 ${parts.map(table).join("\n")}
 </main></body></html>

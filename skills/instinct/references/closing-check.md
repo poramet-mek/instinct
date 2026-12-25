@@ -19,5 +19,5 @@ Rules.
 - Never start a suggestion that spawns subagents without the operator's go. Do a small doc fix yourself.
 - A task whose every step is `S` checks only the doc row.
 - A worker never runs this check. The lead does.
-- Inside Orca, when this session started workers, run `node ../scripts/orca/team.mjs cleanup` once their work is in your branch. It removes the worker worktrees and branches that hold nothing more, and keeps the rest. Put what it kept, and why, in the reply.
+- Inside Orca, when this session started workers, run `node ../scripts/orca/team.mjs cleanup` once their work is in your branch. It removes the worker worktrees and branches that hold nothing more, and keeps the rest. When it keeps one only for untracked files, look at the files it names: when they are scratch whose content already reached you in the worker's report, run it again with `--drop-untracked`. Put what it kept, and why, in the reply.
 - Parked questions are not suggestions and do not count toward the three. When `node ../scripts/project/questions.mjs list` prints any for this project, put them first in the reply.

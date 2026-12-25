@@ -31,7 +31,7 @@ Map the work as a tree of decisions. Each decision opens the decisions that depe
    ```
 
 4. **Always ask about the source of truth** in the first round, per **principle-copy-existing-code-first**: which existing code is copied, and which material (mockup, HTML, screenshot, doc) is reference only. Never assume a mockup is the source.
-5. Wait for the answers. Write them into the spec file as a `draft` after every round, so a lost session loses no answer. Then recompute the frontier and ask the next round. Stop when the frontier is empty: every branch visited, nothing silently assumed.
+5. Wait for the answers, unless the project runs unattended: then the Unattended section below replaces this step. Write them into the spec file as a `draft` after every round, so a lost session loses no answer. Then recompute the frontier and ask the next round. Stop when the frontier is empty: every branch visited, nothing silently assumed.
 6. If one design question stays contested after the user answers, run **stress-test** on that question once. Do not run review rounds on the whole spec.
 
 ## Write the spec
@@ -52,6 +52,15 @@ Write the prose per the **write-docs** skill: it sets how the spec reads, this s
 
 Never put the user's name on a decision the user did not make. An inference goes under Assumptions. It moves to Decisions only when the user answers it or a run shows it, and the line records which.
 
+## Unattended
+
+In a project recorded as `mode: auto`, or when the operator said to run without stopping, nobody is there to answer. Do steps 1 and 2 of the interview, then:
+
+- Ask nothing in the chat and never end the turn to wait.
+- For each question on the frontier, take the answer you would recommend. Write it under Decisions as `Decided by: agent (<model>)` with `Confirmed by: none yet`, and park the question as `../instinct/references/park-questions.md` says: as a default with its undo when it is easy to take back, as blocking when it is not. A blocking question stops only the part of the work that needs it.
+- The source-of-truth question is never guessed. When the code does not settle it, park it as blocking.
+- Leave the status `proposed`. Hand off to the **plan-task** playbook with the spec path. The confirmation in Finish happens when the operator answers the queue.
+
 ## Finish
 
-Set the status to `proposed`. Show the user the spec path, its assumptions, and its open questions, and ask them to confirm the shared understanding. Once they confirm, set the status to `accepted` with their name and the date, and hand off to the **plan-task** playbook of the **instinct** skill with the spec path.
+In an unattended project the Unattended section above already ended this skill. Otherwise: set the status to `proposed`. Show the user the spec path, its assumptions, and its open questions, and ask them to confirm the shared understanding. Once they confirm, set the status to `accepted` with their name and the date, and hand off to the **plan-task** playbook of the **instinct** skill with the spec path.

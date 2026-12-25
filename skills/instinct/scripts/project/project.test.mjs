@@ -380,7 +380,7 @@ test("the session hook names the mode and the questions that wait", () => {
 
 test("the guard stops what lands on trunk in an unattended project, and nothing anywhere else", async () => {
   const { verdict } = await import("./guard.mjs");
-  const root = repo("guarded");
+  const root = repo("guarded", { "src/a.txt": "1\n" });
   const e = { ...env };
   assert.equal(verdict("git merge side", root, e), null, "nobody recorded this project");
   assert.equal(run("project.mjs", ["set", "--name", "guarded", "--group", "shop"], root).status, 0);
@@ -435,6 +435,12 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
     [root, "git checkout .gitignore && git commit -am x"],
     [wt, "gh -R o/r pr merge 12"],
     [loose, `git -C "${root}" merge work`],
+    [root, "git push origin 2>&1 | tail -3"],
+    [root, "git push 2>/dev/null"],
+    [root, "git merge work > out.txt 2>&1"],
+    [wt, "git checkout main && cd src && git merge work"],
+    [root, "cd src && git merge work"],
+    [root, "git merge origin/main work"],
   ];
   for (const [cwd, command] of stopped) assert.ok(verdict(command, cwd, e), `should stop: ${command}`);
   assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*project\.mjs" order --what[\s\S]*questions\.mjs" add --blocks/);
@@ -469,6 +475,11 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
     [root, `cd "${loose}" && git commit -m x`],
     [root, `git -C "${loose}" merge work`],
     [root, "cd $SOMEWHERE_UNSET && git commit -m x"],
+    [root, "git switch -c fix && cd src && git commit -m x"],
+    [root, "git fetch origin && git merge --ff-only origin/main"],
+    [root, "git rebase origin/main"],
+    [wt, "git push -u origin work 2>&1 | tail -3"],
+    [wt, "git commit -m x > /dev/null 2>&1 && git push 2>&1"],
     ...(process.platform === "win32" ? [[root, `cd ${msys(wt)} && git commit -m x`], [root, `git -C ${msys(wt)} commit -m x`], [root, `cd ${msys(wt)} && git push`], [root, "cd /tmp/somewhere && git commit -m x"]] : []),
   ];
   if (process.platform === "win32") assert.ok(verdict(`cd ${msys(root)} && git merge work`, wt, e), "a Git Bash path to trunk is read as the folder it is");
@@ -501,6 +512,10 @@ test("the dashboard shows each task once from the right branch, with the questio
   write(root, "docs/task/refund.md", "---\ntype: task\nstatus: in progress\n---\n\n# Refund\n\n**Goal:** refund <b>once</b>.\n\n**Stop:** tests green, 3 rounds per step.\n\n| Step | Level | Why |\n|---|---|---|\n| 1. test | M | changes an amount |\n| 2. migrate | L | real data |\n\n- [x] test\n- [ ] migrate (parked: Q1)\n- [ ] ship\n");
   commit(root, "finish pay, start refund");
   git(root, "switch", "-q", "main");
+  git(root, "switch", "-q", "work");
+  write(root, "docs/task/คืนเงิน.md", "---\ntype: task\nstatus: open\n---\n\n# คืนเงิน\n\n**Goal:** คืนเงินให้ครบยอด\n");
+  commit(root, "a task file with a Thai name");
+  git(root, "switch", "-q", "main");
   write(root, "docs/task/landed.md", "---\ntype: task\nstatus: done\n---\n\n# Landed\n\n**Goal:** already on trunk.\n");
   commit(root, "a task that landed");
 
@@ -524,7 +539,7 @@ test("the dashboard shows each task once from the right branch, with the questio
   assert.equal(data.scope, "group panel");
   assert.equal(data.lang, "th");
   const p = data.projects[0];
-  assert.deepEqual(p.active.map((t) => [t.name, t.branch, t.level, t.done, t.total, t.parked, t.stop]), [["refund", "work", "L", 1, 3, ["Q1"], "tests green, 3 rounds per step."]]);
+  assert.deepEqual(p.active.map((t) => [t.name, t.branch, t.level, t.done, t.total, t.parked, t.stop]), [["refund", "work", "L", 1, 3, ["Q1"], "tests green, 3 rounds per step."], ["คืนเงิน", "work", null, 0, 0, [], null]], "a task file with a Thai name is listed too");
   assert.deepEqual(p.waiting.map((t) => [t.name, t.branch, t.status]), [["pay", "work", "done"]], "the finished version wins over the copy a side branch touched, and a landed task is not waiting");
   assert.deepEqual(p.questions.map((q) => q.id), ["Q1"]);
   assert.deepEqual(p.finished.map((e) => e.task), ["pay"]);
@@ -535,13 +550,24 @@ test("the dashboard shows each task once from the right branch, with the questio
   const out = path.join(tmp, "out dir", "board.html");
   const made = run("dashboard.mjs", ["--out", out], root);
   assert.equal(made.status, 0, made.stderr);
-  assert.match(made.stdout, /1 waiting for an answer, 1 in progress, 1 waiting for a merge, 1 finished in 7 days/);
+  assert.match(made.stdout, /1 waiting for an answer, 2 in progress, 1 waiting for a merge, 1 finished in 7 days/);
   const page = fs.readFileSync(out, "utf8");
   assert.match(page, /<h2>รอคุณตอบ<\/h2>/);
   assert.ok(page.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !page.includes("<script>"), "text from a question never becomes markup");
   assert.ok(page.includes("refund &lt;b&gt;once&lt;/b&gt;"));
   assert.match(run("dashboard.mjs", ["--text", "--lang", "en"], root).stdout, /Waiting for your answer: 1\n- Q1 \| May the run migrate/);
   assert.match(run("dashboard.mjs", ["--text", "--project", "nobody"], root).stdout, /no recorded project/);
+
+  // A merge on the forge moves origin's trunk before anyone pulls. The task stops waiting then.
+  git(root, "update-ref", "refs/remotes/origin/main", "work");
+  assert.deepEqual(JSON.parse(run("dashboard.mjs", ["--json"], root).stdout).projects[0].waiting, [], "what origin's trunk holds has landed");
+  git(root, "update-ref", "-d", "refs/remotes/origin/main");
+
+  assert.notEqual(lib.slug("ร้านค้า"), lib.slug("คลังสินค้า"), "two Thai names keep two files");
+  assert.equal(lib.slug("shop kit/v2"), "shop-kit-v2");
+  assert.equal(lib.prPolicy({ mode: "auto", land: "never" }), "draft");
+  assert.equal(lib.prPolicy({ mode: "auto", land: "verified" }), "ready", "a run that lands what it verified needs the pull request ready");
+  assert.equal(lib.prPolicy({ mode: "auto", land: "verified", pr: "draft" }), "draft");
 
   // Running now: read from Orca, only for this project's worktrees, and never the finished agents.
   assert.equal(data.orca, "outside");
