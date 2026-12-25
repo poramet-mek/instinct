@@ -73,6 +73,7 @@ export function detect(workRoot) {
   if (exists("pyproject.toml") || exists("pytest.ini")) tests.full ||= "pytest";
   if (exists("Makefile") && /^test\s*:/m.test(fs.readFileSync(path.join(workRoot, "Makefile"), "utf8"))) tests.full ||= "make test";
 
+  const first = (list) => list.find(exists) || null;
   const ci = [];
   for (const p of [".github/workflows", ".gitlab-ci.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".circleci/config.yml"]) {
     if (!exists(p)) continue;
@@ -85,6 +86,9 @@ export function detect(workRoot) {
     docs, also, unmapped,
     ...lib.forgeOf(workRoot),
     trunk: lib.trunkOf(workRoot),
+    prTemplate: first([".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", ".github/PULL_REQUEST_TEMPLATE", "docs/pull_request_template.md", "pull_request_template.md", ".gitlab/merge_request_templates"]),
+    codeowners: first([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"]),
+    issueTemplates: first([".github/ISSUE_TEMPLATE", ".gitlab/issue_templates"]),
     rules: RULES.filter(exists),
     tests, checks, ci,
     scratchIgnored: lib.git(["check-ignore", "-q", ".scratch/x"], workRoot) !== null,
@@ -109,7 +113,9 @@ function show(o) {
     return;
   }
   console.log(`project: ${project.name}   group: ${project.group}   tickets: ${project.tracker}   report language: ${project.lang || "not set"}`);
-  console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}   forge: ${found.forge}${found.host ? ` (${found.host})` : ""}`);
+  const forge = lib.forgeOf(workRoot, project);
+  console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}   forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}`);
+  console.log(`pull requests: ${lib.prPolicy(project)}${project.pr ? "" : " (default)"}   merge: ${project.mergeMethod || "squash (default)"}   reviewers: ${project.reviewers?.length ? project.reviewers.join(", ") : "none recorded"}${found.prTemplate ? `   template: ${found.prTemplate}` : ""}${found.codeowners ? `   owners: ${found.codeowners}` : ""}`);
   console.log(`root: ${workRoot}`);
   console.log("docs:");
   const map = lib.docsMap(project);
@@ -163,6 +169,23 @@ function set(o) {
     rec.land = o.land;
   }
   if (typeof o.trunk === "string") rec.trunk = o.trunk.trim();
+  if (typeof o.forge === "string") {
+    if (o.forge === "auto") delete rec.forge;
+    else if (!lib.FORGES.includes(o.forge)) lib.fail(`--forge is one of ${lib.FORGES.join(", ")}, or auto to read it from the remote`);
+    else rec.forge = o.forge;
+  }
+  if (typeof o.pr === "string") {
+    if (!lib.PR_POLICIES.includes(o.pr)) lib.fail(`--pr is one of ${lib.PR_POLICIES.join(", ")}`);
+    rec.pr = o.pr;
+  }
+  if (typeof o["merge-method"] === "string") {
+    if (!lib.MERGE_METHODS.includes(o["merge-method"])) lib.fail(`--merge-method is one of ${lib.MERGE_METHODS.join(", ")}`);
+    rec.mergeMethod = o["merge-method"];
+  }
+  if (o.reviewers !== undefined) {
+    const names = o.reviewers === true ? [] : String(o.reviewers).split(",").map((n) => n.trim().replace(/^@/, "")).filter(Boolean);
+    if (names.length) rec.reviewers = names; else delete rec.reviewers;
+  }
   for (const [type, place] of pairs(o.docs, "docs")) {
     rec.docs ||= {};
     if (place) rec.docs[type] = place.replace(/\\/g, "/"); else delete rec.docs[type];
@@ -200,5 +223,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
   else if (command === "set") set(o);
   else if (command === "list") list();
-  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list   (all take --dir <folder>)");
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list   (all take --dir <folder>)");
 }

@@ -59,7 +59,7 @@ test("set records the project, and every worktree of the repository resolves to 
   const root = repo("app one", { "docs/decisions/x.md": "# x\n" });
   const bad = run("project.mjs", ["set", "--name", "app-one", "--tracker", "trello"], root);
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /jira, lark, none/);
+  assert.match(bad.stderr, /jira, lark, github, none/);
   const r = run("project.mjs", ["set", "--name", "app-one", "--group", "shop", "--tracker", "jira", "--lang", "th", "--docs", "adr=docs/decisions", "--docs", "confirmed=docs/confirmed", "--test", "full=npm test", "--read", "docs/confirmed=answers the client signed off"], root);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /project: app-one\s+group: shop\s+tickets: jira\s+report language: th/);
@@ -504,4 +504,40 @@ test("the dashboard shows each task once from the right branch, with the questio
   assert.ok(page.includes("refund &lt;b&gt;once&lt;/b&gt;"));
   assert.match(run("dashboard.mjs", ["--text", "--lang", "en"], root).stdout, /Waiting for your answer: 1\n- Q1 \| May the run migrate/);
   assert.match(run("dashboard.mjs", ["--text", "--project", "nobody"], root).stdout, /no recorded project/);
+});
+
+test("a project that tracks work in GitHub issues records its pull request policy, and its commits name their issue", () => {
+  assert.equal(lib.ticketIn("fix(PAY-12): charge once (#40)", "github"), "PAY-12");
+  assert.equal(lib.ticketIn("fix: charge once, closes #12 (#40)", "github"), "#12");
+  assert.equal(lib.ticketIn("fix: charge once (#40)", "github"), null, "the number a squash merge appends is the pull request, not the issue");
+  assert.equal(lib.ticketIn("fix: see someone/other-repo#7", "github"), "someone/other-repo#7");
+  assert.equal(lib.ticketIn("fix: closes #12", "jira"), null, "an issue number means nothing in a project that tracks work elsewhere");
+
+  const root = repo("hosted", { ".github/pull_request_template.md": "## What\n", ".github/CODEOWNERS": "* @nok\n" });
+  git(root, "remote", "add", "origin", "https://git.example.co.th/team/hosted.git");
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--pr", "sometimes"], root).status, 1);
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--merge-method", "octopus"], root).status, 1);
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--forge", "sourcehut"], root).status, 1);
+  const first = run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--tracker", "github"], root);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /tickets: github/);
+  assert.match(first.stdout, /forge: other \(git\.example\.co\.th\)/);
+  assert.match(first.stdout, /pull requests: ready \(default\) {3}merge: squash \(default\) {3}reviewers: none recorded {3}template: \.github\/pull_request_template\.md {3}owners: \.github\/CODEOWNERS/);
+
+  const set = run("project.mjs", ["set", "--forge", "github", "--pr", "draft", "--merge-method", "rebase", "--reviewers", "@nok, lek"], root);
+  assert.match(set.stdout, /forge: github \(git\.example\.co\.th\)/, "the recorded forge wins over the host name");
+  assert.match(set.stdout, /pull requests: draft {3}merge: rebase {3}reviewers: nok, lek/);
+  const said = JSON.parse(spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) }).stdout).hookSpecificOutput.additionalContext;
+  assert.match(said, /\nforge: github \(git\.example\.co\.th\)\. pull requests: open as draft, merge by rebase, request review from nok, lek\.\n/);
+  assert.match(run("project.mjs", ["set", "--reviewers", "", "--forge", "auto", "--pr", "none"], root).stdout, /forge: other[^\n]*\npull requests: none {3}merge: rebase {3}reviewers: none recorded/);
+
+  assert.equal(run("project.mjs", ["set", "--mode", "auto"], repo("lonely")).status, 1, "a folder needs a name first");
+  const lonely = path.join(tmp, "lonely");
+  assert.equal(run("project.mjs", ["set", "--name", "lonely", "--mode", "auto"], lonely).status, 0);
+  assert.match(run("project.mjs", ["show"], lonely).stdout, /pull requests: draft \(default\)/, "nobody is watching, so the default is a draft");
+
+  write(root, "a.txt", "1");
+  commit(root, "fix: charge once, closes #12 (#40)");
+  const events = JSON.parse(run("worklog.mjs", ["query", "--ticket", "#12", "--json"], root).stdout).events;
+  assert.deepEqual(events.map((e) => [e.kind, e.ticket]), [["commit", "#12"]]);
 });

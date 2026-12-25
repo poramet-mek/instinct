@@ -8,7 +8,6 @@ import * as lib from "./lib.mjs";
 import { worklogDir } from "./project.mjs";
 
 export const KINDS = ["start", "milestone", "problem", "decision", "blocked", "done", "note"];
-const TICKET = /\b[A-Z][A-Z0-9]+-\d+\b/;
 const US = "\x1f", RS = "\x1e";
 
 function add(o) {
@@ -59,7 +58,7 @@ function derived(project, root, from, to, allAuthors) {
   const log = lib.git(["log", "--all", "--no-merges", ...range, ...author, `--format=%H${US}%aI${US}%s`], root) || "";
   for (const line of log.split("\n").filter(Boolean)) {
     const [hash, ts, subject] = line.split(US);
-    events.push({ ...base, ts, source: "commit", kind: "commit", task: null, ticket: subject.match(TICKET)?.[0] || null, text: subject, evidence: [hash.slice(0, 10)] });
+    events.push({ ...base, ts, source: "commit", kind: "commit", task: null, ticket: lib.ticketIn(subject, project.tracker), text: subject, evidence: [hash.slice(0, 10)] });
   }
 
   const taskDir = lib.docsMap(project).task;

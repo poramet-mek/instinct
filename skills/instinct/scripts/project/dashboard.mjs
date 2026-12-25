@@ -99,7 +99,7 @@ export function gather(o = {}, env = process.env) {
     if (!root) return out;
     const r = lib.roots(root);
     out.trunk = lib.trunkOf(root, p);
-    out.forge = lib.forgeOf(root).forge;
+    out.forge = lib.forgeOf(root, p).forge;
     const tasks = tasksOf(root, lib.docsMap(p).task, out.trunk);
     out.active = tasks.filter((t) => ["in progress", "blocked", "open"].includes(t.status) && (t.status !== "open" || !t.landed));
     out.waiting = tasks.filter((t) => t.status === "done" && !t.landed);

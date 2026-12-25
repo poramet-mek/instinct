@@ -17,7 +17,11 @@ export const DOC_TYPES = {
   report: "docs/reports",
 };
 export const TIERS = ["focused", "affected", "full"];
-export const TRACKERS = ["jira", "lark", "none"];
+export const TRACKERS = ["jira", "lark", "github", "none"];
+export const FORGES = ["github", "gitlab", "bitbucket", "other", "none"];
+// pr: how this project opens pull requests. none means it does not use them.
+export const PR_POLICIES = ["ready", "draft", "none"];
+export const MERGE_METHODS = ["squash", "merge", "rebase"];
 export const LANGS = ["th", "en"];
 export const NO_TICKET = "NO-TICKET";
 // mode: whether the lead stops to ask, or parks the question and goes on. land: whether a run may merge to trunk.
@@ -78,14 +82,32 @@ export function findProject(cwd = process.cwd(), env = process.env) {
   }
   return null;
 }
-// Where the repository is hosted, read from the origin remote. forge is github, gitlab, bitbucket, other, or none.
-export function forgeOf(root) {
+// Where the repository is hosted. The recorded forge wins, because a company host such as git.example.com
+// says nothing about what runs there. Otherwise it is read from the origin remote.
+export function forgeOf(root, project) {
   const url = git(["remote", "get-url", "origin"], root);
+  if (project?.forge) return { forge: project.forge, host: url ? hostOf(url) : null };
   if (!url) return { forge: "none", host: null };
-  const host = (url.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i) || url.match(/^(?:[^@/]+@)?([^/:]+):/))?.[1]?.toLowerCase() || null;
-  if (!host || /^[a-z]$/.test(host)) return { forge: "other", host: null }; // a folder path, such as C:/repos/x.git
+  const host = hostOf(url);
+  if (!host) return { forge: "other", host: null }; // a folder path, such as C:/repos/x.git
   const forge = host === "github.com" || host.startsWith("github.") ? "github" : host.includes("gitlab") ? "gitlab" : host.includes("bitbucket") ? "bitbucket" : "other";
   return { forge, host };
+}
+
+function hostOf(url) {
+  const host = (url.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i) || url.match(/^(?:[^@/]+@)?([^/:]+):/))?.[1]?.toLowerCase() || null;
+  return !host || /^[a-z]$/.test(host) ? null : host;
+}
+
+// How this project opens a pull request: the recorded policy, else a draft while nobody is watching, else ready.
+export const prPolicy = (project) => project?.pr || (project?.mode === "auto" ? "draft" : "ready");
+
+// The ticket a line of text names, or null. A Jira or Lark key anywhere. A GitHub issue only in a project that
+// tracks its work there, and never the "(#12)" a squash merge appends, which is the pull request's own number.
+export function ticketIn(text, tracker) {
+  const key = text.match(/\b[A-Z][A-Z0-9]+-\d+\b/)?.[0];
+  if (key || tracker !== "github") return key || null;
+  return text.match(/(?<![\w(])[\w.-]+\/[\w.-]+#\d+\b/)?.[0] || text.match(/(?<![\w(/])#\d+\b/)?.[0] || null;
 }
 
 // The branch work lands on: the recorded one, else what origin calls its default, else main or master when one exists.
