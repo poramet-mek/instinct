@@ -20,6 +20,9 @@ export const TIERS = ["focused", "affected", "full"];
 export const TRACKERS = ["jira", "lark", "none"];
 export const LANGS = ["th", "en"];
 export const NO_TICKET = "NO-TICKET";
+// mode: whether the lead stops to ask, or parks the question and goes on. land: whether a run may merge to trunk.
+export const MODES = ["ask", "auto"];
+export const LANDS = ["never", "verified"];
 
 export const homeDir = (env = process.env) => env.INSTINCT_HOME || path.join(os.homedir(), ".instinct");
 export const registryPath = (env) => path.join(homeDir(env), "projects.json");
@@ -71,10 +74,29 @@ export function findProject(cwd = process.cwd(), env = process.env) {
       const n = norm(root);
       return n === id || (!r.common && id.startsWith(n + "/"));
     });
-    if (hit) return { name, group: "ungrouped", tracker: "none", ...rec, ...r };
+    if (hit) return { name, group: "ungrouped", tracker: "none", mode: "ask", land: "never", ...rec, ...r };
   }
   return null;
 }
+// Where the repository is hosted, read from the origin remote. forge is github, gitlab, bitbucket, other, or none.
+export function forgeOf(root) {
+  const url = git(["remote", "get-url", "origin"], root);
+  if (!url) return { forge: "none", host: null };
+  const host = (url.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i) || url.match(/^(?:[^@/]+@)?([^/:]+):/))?.[1]?.toLowerCase() || null;
+  if (!host || /^[a-z]$/.test(host)) return { forge: "other", host: null }; // a folder path, such as C:/repos/x.git
+  const forge = host === "github.com" || host.startsWith("github.") ? "github" : host.includes("gitlab") ? "gitlab" : host.includes("bitbucket") ? "bitbucket" : "other";
+  return { forge, host };
+}
+
+// The branch work lands on: the recorded one, else what origin calls its default, else main or master when one exists.
+export function trunkOf(root, project) {
+  if (project?.trunk) return project.trunk;
+  const head = git(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], root);
+  if (head) return head.replace(/^origin\//, "");
+  for (const name of ["main", "master"]) if (git(["rev-parse", "--verify", "-q", `refs/heads/${name}`], root) !== null) return name;
+  return null;
+}
+
 export const docsMap = (project) => ({ ...DOC_TYPES, ...(project?.docs || {}) });
 
 export const slug = (s) => String(s).trim().replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "unnamed";

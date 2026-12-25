@@ -294,3 +294,74 @@ test("docs-check asks every line under Decisions who decided it", () => {
   assert.ok(!/Nobody else calls checkout/.test(out), "an assumption needs no decider");
   assert.match(out, /^0 errors, 3 warnings/m);
 });
+
+test("set records mode, land and trunk, refuses unknown values, and show names where the repository is hosted", () => {
+  const root = repo("moded");
+  assert.equal(run("project.mjs", ["set", "--name", "moded", "--group", "shop"], root).status, 0);
+  assert.match(run("project.mjs", ["show"], root).stdout, /mode: ask {3}land: never {3}trunk: main {3}forge: none/);
+  assert.equal(run("project.mjs", ["set", "--mode", "yolo"], root).status, 1);
+  assert.equal(run("project.mjs", ["set", "--land", "always"], root).status, 1);
+  git(root, "remote", "add", "origin", "git@github.com:someone/moded.git");
+  const set = run("project.mjs", ["set", "--mode", "auto", "--land", "verified", "--trunk", "develop"], root);
+  assert.equal(set.status, 0, set.stderr);
+  assert.match(set.stdout, /mode: auto {3}land: verified {3}trunk: develop {3}forge: github \(github\.com\)/);
+  assert.deepEqual(lib.forgeOf(root), { forge: "github", host: "github.com" });
+  git(root, "remote", "set-url", "origin", "https://user@gitlab.example.co.th/team/moded.git");
+  assert.deepEqual(lib.forgeOf(root), { forge: "gitlab", host: "gitlab.example.co.th" });
+  git(root, "remote", "set-url", "origin", "C:/repos/moded.git");
+  assert.equal(lib.forgeOf(root).forge, "other");
+});
+
+test("a parked question keeps its number, says what waits or what was done, and takes one answer", () => {
+  const q = (args, cwd) => run("questions.mjs", args, cwd);
+  const loose = repo("unqueued");
+  const skipped = q(["add", "--text", "x", "--blocks", "step 2"], loose);
+  assert.equal(skipped.status, 0);
+  assert.match(skipped.stdout, /^skipped:/);
+
+  const root = repo("queued");
+  assert.equal(run("project.mjs", ["set", "--name", "queued", "--group", "shop", "--mode", "auto"], root).status, 0);
+  assert.equal(q(["add", "--text", "Which rounding?"], root).status, 1, "a question says what it costs");
+  assert.equal(q(["add", "--text", "Which rounding?", "--default", "half up"], root).status, 1, "a default names its way back");
+
+  const first = q(["add", "--task", "vat", "--ticket", "PAY-7", "--text", "Round VAT half up  or half even?", "--default", "half up, as the spec's example does", "--undo", "revert commit abc123", "--choice", "half up", "--choice", "half even", "--context", "the spec gives one example only"], root);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^Q1 parked for queued: Round VAT half up or half even\?\r?\ntook: half up/);
+  const second = q(["add", "--task", "vat", "--text", "May this run merge the migration?", "--blocks", "step 4, the merge to main", "--recommend", "merge after the Friday backup"], root);
+  assert.match(second.stdout, /^Q2 parked[\s\S]*waits: step 4, the merge to main/);
+
+  const open = q(["list"], root).stdout;
+  assert.match(open, /Q1 \[open\] {2}task vat \(PAY-7\)/);
+  assert.match(open, /choices: half up \| half even/);
+  assert.match(open, /the run went on with: half up, as the spec's example does {3}undo: revert commit abc123/);
+  assert.match(open, /Q2 \[open\][\s\S]*the run would pick: merge after the Friday backup[\s\S]*waits for the answer: step 4/);
+
+  const answered = q(["answer", "q2", "--text", "Yes, after the backup", "--by", "tech lead: Nok"], root);
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.match(answered.stdout, /Q2 answered by tech lead: Nok/);
+  assert.match(answered.stdout, /It was waiting: step 4, the merge to main \(task vat, branch main\)/);
+  assert.match(answered.stdout, /Decided by: tech lead: Nok/);
+  assert.equal(q(["answer", "Q2", "--text", "No"], root).status, 1, "one answer per question");
+  assert.equal(q(["answer", "Q9", "--text", "No"], root).status, 1);
+
+  assert.ok(!/Q2/.test(q(["list"], root).stdout), "an answered question leaves the open list");
+  assert.match(q(["list", "--answered"], root).stdout, /Q2 \[answered\][\s\S]*answer \(tech lead: Nok, [^)]+\): Yes, after the backup/);
+  const all = JSON.parse(q(["list", "--every", "--group", "shop", "--json"], tmp).stdout);
+  assert.deepEqual(all.questions.map((x) => [x.project, x.id, Boolean(x.answer)]), [["queued", "Q1", false], ["queued", "Q2", true]]);
+  const taken = q(["answer", "Q1", "--text", "half even", "--project", "queued"], tmp);
+  assert.match(taken.stdout, /Q1 answered by operator: half even[\s\S]*If the answer differs, take it back: revert commit abc123/);
+  assert.ok(!fs.existsSync(path.join(HOME, "questions", "shop", "queued.jsonl.lock")), "the lock is gone");
+});
+
+test("the session hook names the mode and the questions that wait", () => {
+  const hook = (cwd) => JSON.parse(spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd }) }).stdout).hookSpecificOutput.additionalContext;
+  const root = repo("unattended");
+  assert.equal(run("project.mjs", ["set", "--name", "unattended", "--group", "shop"], root).status, 0);
+  assert.match(hook(root), /\nmode: ask \(the operator answers in the chat\)\. land: never\. trunk: main\.\n/);
+  assert.ok(!/parked question/.test(hook(root)));
+  assert.equal(run("project.mjs", ["set", "--mode", "auto"], root).status, 0);
+  assert.equal(run("questions.mjs", ["add", "--text", "Ship on Friday?", "--blocks", "the release"], root).status, 0);
+  const text = hook(root);
+  assert.match(text, /\nmode: auto\. Do not stop to ask: park each question[^\n]*land: never, so nothing merges into main without the operator\.\n/);
+  assert.match(text, /\n1 parked question waits for the operator \(Q1\)\./);
+});

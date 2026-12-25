@@ -83,6 +83,8 @@ export function detect(workRoot) {
   return {
     name: path.basename(lib.roots(workRoot).idRoot),
     docs, also, unmapped,
+    ...lib.forgeOf(workRoot),
+    trunk: lib.trunkOf(workRoot),
     rules: RULES.filter(exists),
     tests, checks, ci,
     scratchIgnored: lib.git(["check-ignore", "-q", ".scratch/x"], workRoot) !== null,
@@ -107,6 +109,7 @@ function show(o) {
     return;
   }
   console.log(`project: ${project.name}   group: ${project.group}   tickets: ${project.tracker}   report language: ${project.lang || "not set"}`);
+  console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}   forge: ${found.forge}${found.host ? ` (${found.host})` : ""}`);
   console.log(`root: ${workRoot}`);
   console.log("docs:");
   const map = lib.docsMap(project);
@@ -151,6 +154,15 @@ function set(o) {
     if (!lib.LANGS.includes(o.lang)) lib.fail(`--lang is one of ${lib.LANGS.join(", ")}`);
     rec.lang = o.lang;
   }
+  if (typeof o.mode === "string") {
+    if (!lib.MODES.includes(o.mode)) lib.fail(`--mode is one of ${lib.MODES.join(", ")}`);
+    rec.mode = o.mode;
+  }
+  if (typeof o.land === "string") {
+    if (!lib.LANDS.includes(o.land)) lib.fail(`--land is one of ${lib.LANDS.join(", ")}`);
+    rec.land = o.land;
+  }
+  if (typeof o.trunk === "string") rec.trunk = o.trunk.trim();
   for (const [type, place] of pairs(o.docs, "docs")) {
     rec.docs ||= {};
     if (place) rec.docs[type] = place.replace(/\\/g, "/"); else delete rec.docs[type];
@@ -177,7 +189,7 @@ function list() {
   if (!groups.size) return console.log("no projects recorded");
   for (const [group, items] of [...groups].sort()) {
     console.log(group);
-    for (const [name, rec] of items.sort()) console.log(`  ${name}   tickets: ${rec.tracker || "none"}   ${(rec.roots || []).join(", ")}`);
+    for (const [name, rec] of items.sort()) console.log(`  ${name}   tickets: ${rec.tracker || "none"}   mode: ${rec.mode || "ask"}   ${(rec.roots || []).join(", ")}`);
   }
 }
 
@@ -188,5 +200,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
   else if (command === "set") set(o);
   else if (command === "list") list();
-  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|none] [--lang th|en] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list   (all take --dir <folder>)");
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list   (all take --dir <folder>)");
 }
