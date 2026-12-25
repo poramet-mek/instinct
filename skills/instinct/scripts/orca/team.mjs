@@ -14,7 +14,8 @@ const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
         [--base <ref>]                      branch new worktrees start from (default: current branch)
         [--here]                            share this workspace; only for a read-only brief
         [--title <text>] [--dry-run]
-  report [--hours <n>] [--all]              who did what: this session's work, or with --all everything in the last 24 hours`;
+  report [--hours <n>] [--all]              who did what: this session's work, or with --all everything in the last 24 hours
+  cleanup [--all] [--into <ref>] [--dry-run]  remove the worker worktrees and branches this session opened, once nothing would be lost`;
 const FIELDS = ["Goal", "Task", "May edit", "May merge", "Done when", "Report"];
 const MAX_PARALLEL = 4;
 const fail = (message) => { throw Object.assign(new Error(message), { expected: true }); };
@@ -137,7 +138,8 @@ async function start(roles, o) {
       const dispatch = got.dispatchId || got.dispatch?.id || got.worker?.dispatchId || null;
       const ok = r.exit === 0 && r.json?.ok === true;
       if (!ok) failed++;
-      await lib.appendLedger({ kind: "worker", session: process.env.CLAUDE_CODE_SESSION_ID || null, role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: at ? j.argv[at] : null, title: j.title, dispatch, started: ok });
+      const workspace = o.here ? null : got.workspace || got.worker?.workspace || got.worktree?.id || null;
+      await lib.appendLedger({ kind: "worker", session: process.env.CLAUDE_CODE_SESSION_ID || null, role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: at ? j.argv[at] : null, title: j.title, dispatch, workspace, started: ok });
       console.log(`\n== ${j.title}: ${ok ? `started, dispatch ${dispatch}` : "NOT CONFIRMED"}`);
       if (!ok) console.log(r.json ? JSON.stringify(r.json, null, 1) : lib.orcaError(r));
       else if (got.next) console.log(`next: ${typeof got.next === "string" ? got.next : JSON.stringify(got.next)}`);
@@ -174,21 +176,81 @@ async function report(o) {
   return 0;
 }
 
+const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const FINISHED = ["succeeded", "failed", "cancelled", "canceled", "completed", "done", "stopped"];
+
+// Removes only worktrees a team.mjs start opened, and only when that loses nothing: no running worker, a clean tree, and every commit held by another ref or already in --into.
+async function cleanup(o) {
+  if (!lib.inOrca()) fail("not inside Orca, so there are no Orca worker worktrees here. For plain Git worktrees follow the Worktree cleanup playbook.");
+  const rows = (await lib.readLedger()).filter((e) => e.kind === "worker" && e.dispatch);
+  const session = o.all ? null : o.session || process.env.CLAUDE_CODE_SESSION_ID || null;
+  const mine = session ? rows.filter((e) => e.session === session) : rows;
+  const live = await lib.orca(["orchestration", "worker-list", "--environment", "local"]);
+  if (!live.json?.ok) fail(`cannot list Orca workers: ${lib.orcaError(live)}`);
+  const workers = new Map((live.json.result?.workers || []).map((w) => [w.dispatchId, w]));
+  const into = o.into || "HEAD";
+  if ((await lib.git(["rev-parse", "--verify", "-q", `${into}^{commit}`])) === null) fail(`--into "${into}" is not a commit here`);
+  const top = await lib.git(["rev-parse", "--show-toplevel"]);
+  const listed = (await lib.git(["worktree", "list", "--porcelain"])) || "";
+  const main = listed.match(/^worktree (.+)$/m)?.[1];
+
+  const out = [];
+  const seen = new Set();
+  for (const e of mine) {
+    const w = workers.get(e.dispatch);
+    const id = w?.workspace || e.workspace;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const dir = id.slice(id.indexOf("::") + 2);
+    if ((top && same(dir, top)) || (main && same(dir, main))) continue; // a --here worker shared the lead's workspace
+    const row = { name: path.basename(dir), branch: "-", result: "kept", why: "" };
+    out.push(row);
+    if (!fs.existsSync(dir)) { row.result = "gone"; row.why = "already removed"; continue; }
+    if (w && w.liveness !== "exited" && !FINISHED.includes(w.state)) { row.why = `its worker is still ${w.state || "running"}`; continue; }
+    const dirty = await lib.git(["status", "--porcelain"], dir);
+    if (dirty === null) { row.why = "not a Git worktree any more"; continue; }
+    if (dirty) { row.why = `${dirty.split("\n").length} uncommitted or untracked file(s)`; continue; }
+    const tip = await lib.git(["rev-parse", "HEAD"], dir);
+    const branch = await lib.git(["symbolic-ref", "--short", "-q", "HEAD"], dir);
+    row.branch = branch || "(detached)";
+    const holders = ((await lib.git(["for-each-ref", "--format=%(refname)", "--contains", tip, "refs/heads", "refs/remotes"])) || "").split("\n").filter((r) => r && r !== `refs/heads/${branch}`);
+    if (!holders.length) {
+      const cherry = await lib.git(["cherry", into, tip]);
+      const lost = cherry === null ? null : cherry.split("\n").filter((l) => l.startsWith("+")).length;
+      if (lost !== 0) { row.why = `${lost ?? "some"} commit(s) are on no other branch and not in ${into}: merge or cherry-pick them first`; continue; }
+    }
+    if (o["dry-run"]) { row.result = "would remove"; continue; }
+    const rm = await lib.orca(["worktree", "rm", "--worktree", `id:${id}`], { timeout: 180000 });
+    if (!(rm.exit === 0 && rm.json?.ok === true)) { row.why = `Orca refused: ${lib.orcaError(rm)}`; continue; }
+    row.result = "removed";
+    if (branch && (await lib.git(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) === tip) {
+      row.why = (await lib.git(["branch", "-D", branch])) === null ? "the branch could not be deleted" : "branch deleted";
+    }
+  }
+  if (!out.length) { console.log(session && rows.length > mine.length ? "This session opened no worker worktree. Other sessions did: add --all." : "No worker worktree to clean."); return 0; }
+  console.log("| worktree | branch | result | note |\n|---|---|---|---|");
+  for (const r of out) console.log(`| ${r.name} | ${r.branch} | ${r.result} | ${r.why || "-"} |`);
+  const kept = out.filter((r) => r.result === "kept").length;
+  if (kept) console.log(`\n${kept} kept. Nothing was forced: say in your reply which ones stay and why.`);
+  if (session && rows.length > mine.length) console.log("Worktrees other sessions opened were not looked at: add --all.");
+  return 0;
+}
+
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       config: { type: "string" }, role: { type: "string" }, level: { type: "string" }, brief: { type: "string" }, base: { type: "string" },
-      title: { type: "string" }, hours: { type: "string" }, all: { type: "boolean" }, session: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
+      title: { type: "string" }, hours: { type: "string" }, all: { type: "boolean" }, session: { type: "string" }, into: { type: "string" }, here: { type: "boolean" }, "dry-run": { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
   const command = positionals[0];
-  if (values.help || !["doctor", "start", "report"].includes(command)) {
+  if (values.help || !["doctor", "start", "report", "cleanup"].includes(command)) {
     console.log(USAGE);
     process.exitCode = values.help ? 0 : 2;
   } else {
     const { file, roles } = lib.loadConfig(values.config);
-    process.exitCode = command === "doctor" ? await doctor(roles, file) : command === "start" ? await start(roles, values) : await report(values);
+    process.exitCode = command === "doctor" ? await doctor(roles, file) : command === "start" ? await start(roles, values) : command === "cleanup" ? await cleanup(values) : await report(values);
   }
 } catch (err) {
   console.error(err.expected || err.code?.startsWith?.("ERR_PARSE_ARGS") || err.code === "ENOENT" ? `team: ${err.message}` : err.stack);

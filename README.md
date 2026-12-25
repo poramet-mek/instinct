@@ -67,7 +67,7 @@ the project record also says where the repository is hosted, whether tickets are
 - **every decision names who made it.** a line under `Decisions` says `Decided by:` the operator, a named person, a run, or the agent. "decide for me" lets the agent choose what is easy to undo, marks the choice as unconfirmed, and never counts as an approval.
 - **tests in three scopes.** `focused` after each unit, `affected` once at the head that is ready, `full` only at a checkpoint. a pass on the same tree is reused.
 - **docs have a map.** nine kinds of doc each have a place under `docs/`, and working files go in `.scratch/<task>/`. `docs-check.mjs` checks links, status and sign-off.
-- **a team across vendors.** inside [Orca](./docs/harness/orca.md), a role set to `<agent>:<model>` goes to that agent as a worker in its own worktree. `team.mjs doctor` checks the team and `team.mjs report` says who did what.
+- **a team across vendors.** inside [Orca](./docs/harness/orca.md), a role set to `<agent>:<model>` goes to that agent as a worker in its own worktree. `team.mjs doctor` checks the team, `team.mjs cleanup` removes the worker worktrees that hold nothing more, and `team.mjs report` says who did what.
 - **a record to report from.** [`/log-work`](./skills/log-work/SKILL.md) reads commits, task files and the Orca ledger, and [`/write-report`](./skills/write-report/SKILL.md) writes a daily, weekly, monthly or release report from them in Thai or English.
 - **a closing check.** when a task ends, the lead gives at most three suggestions the work revealed, such as a file fixed three times in 90 days. advice, never a gate.
 

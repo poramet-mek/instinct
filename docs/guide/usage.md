@@ -88,7 +88,7 @@ node skills/instinct/scripts/project/docs-check.mjs
 2. ส่งงานให้เจ้าของบทบาทด้วย `team.mjs start --role "<role>"` แต่ละ worker ได้ worktree ของตัวเอง
 3. จบเทิร์น Orca ปลุก captain เมื่อ worker รายงานกลับ
 4. ตรวจงาน ส่งให้ผู้ตรวจตามระดับ แล้วรวมงาน
-5. ใส่ผลของ `team.mjs report` ในสรุป ตารางแสดงงานของ session นี้ ทั้ง worker ของ Orca และ subagent ในค่ายเดียวกัน เพิ่ม `--all` เพื่อดูทุกงานใน 24 ชั่วโมง
+(m) => m
 
 worker รันเฉพาะเทสต์ที่ใบงานระบุ และไม่เขียนไฟล์งาน ดัชนีงาน หรือ worklog
 

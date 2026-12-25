@@ -40,7 +40,13 @@ else if (a[1] === "worker-start") {
   if (process.env.STUB_REFUSE_EFFORT === a[a.indexOf("--effort") + 1]) { console.log(JSON.stringify({ ok: false, error: { code: "invalid_argument", message: "Agent grok model grok-4.7 does not support effort " + process.env.STUB_REFUSE_EFFORT + "." } })); process.exit(1); }
   if (process.env.STUB_FAIL) { console.log(JSON.stringify({ ok: false, error: { message: "agent_readiness" } })); process.exit(1); }
   out({ dispatchId: "ctx_" + a[a.indexOf("--agent") + 1] });
-} else if (a[1] === "worker-list") out({ workers: [{ dispatchId: "ctx_grok", state: "succeeded" }] });
+} else if (a[1] === "worker-list") out({ workers: process.env.STUB_WORKERS ? JSON.parse(process.env.STUB_WORKERS) : [{ dispatchId: "ctx_grok", state: "succeeded" }] });
+else if (a[0] === "worktree" && a[1] === "rm") {
+  const dir = a[a.indexOf("--worktree") + 1].split("::")[1];
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("git", ["worktree", "remove", dir], { cwd: process.cwd(), stdio: "ignore" });
+  out({ removed: true });
+}
 else out({});
 `);
 
@@ -261,4 +267,45 @@ test("hooks are declared in the Claude manifest, not at the path other harnesses
   const file = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin/plugin.json"), "utf8")).hooks;
   const { hooks } = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
   for (const h of Object.values(hooks).flat().flatMap((g) => g.hooks)) assert.ok(fs.existsSync(h.args[0].replace("${CLAUDE_PLUGIN_ROOT}", root)));
+});
+
+test("cleanup removes a worker's worktree only when nothing would be lost", async () => {
+  const cwd = repo();
+  const g = (dir, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: dir, encoding: "utf8" });
+  const mine = { ...inside, CLAUDE_CODE_SESSION_ID: "s-clean" };
+  const trees = {};
+  for (const name of ["merged", "unmerged", "dirty", "running", "other"]) {
+    trees[name] = path.join(tmp, `wt ${n++} ${name}`);
+    g(cwd, "worktree", "add", "-q", "-b", `w-${name}`, trees[name]);
+    await lib.appendLedger({ kind: "worker", session: name === "other" ? "s-else" : "s-clean", role: "bug-fix", agent: "grok", model: "grok-4.7", dispatch: `ctx_${name}`, started: true }, cwd);
+  }
+  fs.writeFileSync(path.join(trees.merged, "a.txt"), "a");
+  g(trees.merged, "add", "a.txt"); g(trees.merged, "commit", "-q", "-m", "a");
+  g(cwd, "cherry-pick", "w-merged"); // the lead took the work by cherry-pick, so the hashes differ
+  g(cwd, "commit", "-q", "--allow-empty", "-m", "later");
+  fs.writeFileSync(path.join(trees.unmerged, "b.txt"), "b");
+  g(trees.unmerged, "add", "b.txt"); g(trees.unmerged, "commit", "-q", "-m", "b");
+  fs.writeFileSync(path.join(trees.dirty, "c.txt"), "c");
+  const STUB_WORKERS = JSON.stringify(Object.entries(trees).map(([name, dir]) => ({ dispatchId: `ctx_${name}`, state: name === "running" ? "running" : "succeeded", liveness: name === "running" ? "alive" : "exited", workspace: `repo-id::${dir}` })));
+  const env = { ...mine, STUB_WORKERS };
+
+  const dry = team(["cleanup", "--dry-run"], { cwd, env }).text;
+  assert.match(dry, /merged \| w-merged \| would remove/);
+  assert.ok(fs.existsSync(trees.merged), "a dry run removes nothing");
+
+  const r = team(["cleanup"], { cwd, env });
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /merged \| w-merged \| removed \| branch deleted/);
+  assert.match(r.text, /unmerged \| w-unmerged \| kept \| 1 commit\(s\) are on no other branch and not in HEAD/);
+  assert.match(r.text, /dirty \| - \| kept \| 1 uncommitted or untracked file\(s\)/);
+  assert.match(r.text, /running \| - \| kept \| its worker is still running/);
+  assert.match(r.text, /3 kept\. Nothing was forced/);
+  assert.doesNotMatch(r.text, /w-other/, "another session's worktree is not looked at");
+  assert.ok(!fs.existsSync(trees.merged) && fs.existsSync(trees.unmerged) && fs.existsSync(trees.dirty) && fs.existsSync(trees.other));
+  const branches = g(cwd, "branch", "--format=%(refname:short)");
+  assert.doesNotMatch(branches, /w-merged/);
+  assert.match(branches, /w-unmerged/);
+
+  assert.match(team(["cleanup", "--all"], { cwd, env }).text, /other \| w-other \| removed \| branch deleted/);
+  assert.match(team(["cleanup"], { cwd, env: outside }).text, /not inside Orca/);
 });

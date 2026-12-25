@@ -35,7 +35,8 @@ node <bundle>/skills/instinct/scripts/orca/team.mjs start --role "<role>" --brie
 - worker เห็นเฉพาะงานที่ commit แล้ว ถ้างานต้องใช้ไฟล์ที่ยังไม่ commit ให้ commit ก่อน
 - `--here` ใช้ workspace ร่วมกัน ได้เฉพาะใบงานที่เขียนว่า `May edit: nothing`
 - ถ้าตัวส่งงานหยุดเพราะ agent หรือ model ใช้ไม่ได้ ให้ถามผู้ใช้ ห้ามส่งงานให้ค่ายอื่นแทนเอง
-- `doctor` ตรวจว่าพร้อมส่งงานหรือไม่ `report` บอกว่าใครทำอะไรใน session นี้ ทั้ง worker ของ Orca และ subagent ในค่ายเดียวกัน (`--all` แสดงทุกงานใน 24 ชั่วโมง) ให้ใส่ผลของ `report` ในสรุปท้ายงาน
+(m) => m
+- `cleanup` ลบ worktree และ branch ของ worker ที่ session นี้เปิด เฉพาะตัวที่ลบแล้วไม่มีอะไรหาย ดูหัวข้อ "ลบ worktree" ด้านล่าง
 - กัปตันที่ไม่ใช่ Claude Code ต้องเติม `--config <model config file ของค่ายนั้น>`
 
 ใบงานของ subagent ในค่ายตัวเองให้มีบรรทัด `Role: <role>` ตามด้วย `Level: <S|M|L>` เมื่อขั้นนั้นมีระดับ หรือ `Role: none` เมื่อเป็นงานค้นหาหรืองานนอก role ใน Claude Code จะมี hook ปฏิเสธ subagent ที่รับงานใน role ของค่ายอื่น ถ้าตัวส่งงานเปิดไม่สำเร็จ หรือผู้ใช้สั่งให้ใช้ model ของค่ายตัวเอง ให้เพิ่มบรรทัด `Fallback: <เหตุผล>` เหตุผลนี้จะแสดงใน `report`
@@ -114,7 +115,7 @@ Report: <สิ่งที่ต้องส่งใน worker_done และ�
 
 - **รอ worker:** จบเทิร์นแล้วรอ Orca ปลุก ห้ามใช้ `/loop` หรือสคริปต์วนเช็ก worker ส่วนการเฝ้า CI ของ PR ตาม Watch PR ยังทำได้ เพราะ Orca ไม่ได้ปลุกให้เรื่องนั้น
 - **worker เงียบ:** ความเงียบไม่ได้แปลว่าหยุดแล้ว ห้ามเปิดตัวแทนทันที ให้ดู `ORCA orchestration worker-show --dispatch <id>` และทำตาม `ORCA skills get orchestration --reference references/recovery-and-cleanup.md` ก่อน ไม่อย่างนั้นอาจมีสองตัวแก้งานเดียวกัน
-- **ลบ worktree:** ใช้ `ORCA worktree rm --worktree 'id:<worktreeId>'` โดยไม่ใส่ `--force` ถ้า Orca ปฏิเสธให้หยุดแล้วถามผู้ใช้ ห้ามใช้ `git worktree remove` หรือ `rm -rf` กับ worktree ที่ Orca ดูแล
+- **ลบ worktree:** กัปตันเป็นคนลบ worktree ของ worker ที่ตัวเองเปิด เมื่อรวมงานของ worker เข้า branch ของงานแล้วและงานปิด ให้รัน `team.mjs cleanup` ก่อนตอบผู้ใช้ คำสั่งนี้ลบเฉพาะ worktree ที่ `team.mjs start` ของ session นี้เปิด (`--all` รวมของ session อื่นใน repo เดียวกัน) และลบเมื่อครบสามข้อ: worker จบแล้ว, ไม่มีไฟล์ที่ยังไม่ commit, และ commit ทุกตัวอยู่ใน branch อื่นหรืออยู่ใน branch ของกัปตันแล้ว (`--into <ref>` เปลี่ยน branch ที่ใช้เทียบ) ตัวที่ไม่ครบจะถูกเก็บไว้พร้อมเหตุผล ให้บอกผู้ใช้ในคำตอบว่าเหลือตัวใดและเพราะอะไร `--dry-run` แสดงผลโดยไม่ลบ ถ้าต้องลบเองทีละตัวใช้ `ORCA worktree rm --worktree 'id:<worktreeId>'` โดยไม่ใส่ `--force` ถ้า Orca ปฏิเสธให้หยุดแล้วถามผู้ใช้ ห้ามใช้ `git worktree remove` หรือ `rm -rf` กับ worktree ที่ Orca ดูแล worker ไม่ลบ worktree เอง
 - **สิทธิ์ merge:** worker merge ได้เฉพาะ PR ที่อยู่ในบรรทัด `May merge` ไม่มีบรรทัดนี้แปลว่าไม่ได้ กฎนี้ใช้กับ playbook ที่ให้เจ้าของ PR merge เองด้วย เช่น Autopilot และ Shipping
 - **สถานะงาน:** ไฟล์ `docs/task/<name>.md` เป็นแผนและหลักฐาน มีกัปตันแก้คนเดียว ส่วน Task ของ Orca บอกแค่ว่า worker ตัวไหนทำอะไรอยู่
 

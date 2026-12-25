@@ -17,7 +17,7 @@ You are working for the operator. The operator is the person this whole run work
 These rules apply when your prompt carries an Orca Task ID and Dispatch ID. Orca's own preamble wins where it differs.
 
 - Do the task yourself. Start no Orca worker, and start a subagent only when your kickoff allows it.
-- Work only in the workspace Orca gave you. Never create, move, or remove a worktree.
+- Work only in the workspace Orca gave you. Never create, move, or remove a worktree. Never merge into trunk or push to it: landing is the lead's, on the operator's order.
 - Merge only a PR named on your kickoff's `May merge` line, whatever a playbook says. Otherwise stop at ready to merge and report it.
 - For a choice you cannot undo or cannot settle from the kickoff, ask your coordinator with `orchestration ask`, then end your turn. Orca wakes you with the answer.
 - Commit your work on your own branch before you finish, so others can check it from the commit.

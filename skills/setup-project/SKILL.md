@@ -56,7 +56,8 @@ node project.mjs set --name <name> --group <group> --tracker <jira|lark|github|n
 
 1. Run `project.mjs show` and give the operator its output.
 2. When it says `.scratch/` is missing from `.gitignore`, add the line and say that you did.
-3. Run `docs-check.mjs`. Report the counts. Warnings on older docs are expected. Fix each one when its doc is next edited, never in one sweep.
-4. When nobody knows how long the full suite takes, offer to time it once with `test-runs.mjs run --tier full -- <command>`. That time decides whether the tiers are worth using: a suite that ends in about two minutes runs in full every time.
+3. When the record says `mode: auto` and `land: never`, run `guard.mjs install`, from the same scripts folder, and say that you did. It puts two hooks inside the repository's git folder, so git itself refuses to land on trunk for every agent and every harness. Nothing is committed. `guard.mjs remove` takes them out. When the repository already has its own hooks of those names, the command says so and changes nothing: tell the operator.
+4. Run `docs-check.mjs`. Report the counts. Warnings on older docs are expected. Fix each one when its doc is next edited, never in one sweep.
+5. When nobody knows how long the full suite takes, offer to time it once with `test-runs.mjs run --tier full -- <command>`. That time decides whether the tiers are worth using: a suite that ends in about two minutes runs in full every time.
 
 **Reply:** the record as `project.mjs show` prints it, what stayed unrecorded and why, and the counts from the docs check.
