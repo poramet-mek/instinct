@@ -58,6 +58,8 @@ that's it. the other skills are situational, and the mode skill uses them for yo
 
 every task that changes files follows the same frame. the details are in [วิธีใช้งาน](./docs/guide/usage.md).
 
+a project recorded as `mode: auto` never stops to ask. it takes the choices that are easy to take back, parks the rest in a question queue, and stops short of merging into trunk. one command writes a dashboard page with the questions that wait, the tasks in hand, and what waits for a merge. see [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](./docs/guide/unattended.md).
+
 - **a task file first.** `docs/task/<name>.md` holds the goal, the checklist, and who does and checks each step. only the lead agent edits it.
 - **steps rated S, M or L.** what the step changes sets the level: hard to undo or acting on real data is L, a change to how a value is worked out (an amount, a tax, a payment, a game resource) is M with a test that fails on a wrong result, and the rest is S. the level sets the model's effort, the checker, and how much of the test suite runs. an L step waits for your go. an M or L task carries a `**Stop:**` line: the measure that says done, and the budget after which the agent stops and reports.
 - **every decision names who made it.** a line under `Decisions` says `Decided by:` the operator, a named person, a run, or the agent. "decide for me" lets the agent choose what is easy to undo, marks the choice as unconfirmed, and never counts as an approval.

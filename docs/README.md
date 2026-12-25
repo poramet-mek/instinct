@@ -20,6 +20,7 @@ instinct คือชุด skill และ playbook ที่ทำให้ co
 - [ติดตั้งและตั้งค่า](guide/setup.md)
 - [วิธีใช้งาน](guide/usage.md)
 - [บันทึกโปรเจกต์ เอกสาร worklog และรายงาน](guide/11-project-records.md)
+- [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](guide/unattended.md)
 
 **รายการ skill และ playbook (ภาษาไทย)**
 
@@ -37,5 +38,5 @@ instinct คือชุด skill และ playbook ที่ทำให้ co
 
 **ข้อเสนอและงาน**
 
-- [ข้อเสนอ](proposals/): ระบบ workflow งานวิศวกรรม, ทีมบน Orca, โหมดทำงานเองและ dashboard (ยังไม่ได้ทำ)
+- [ข้อเสนอ](proposals/): ระบบ workflow งานวิศวกรรม, ทีมบน Orca, โหมดทำงานเองและ dashboard
 - [งานของ plugin เอง](task/README.md)

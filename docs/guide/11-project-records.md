@@ -17,6 +17,7 @@
 - ภาษาของรายงาน: `th` หรือ `en`
 - ที่อยู่ของเอกสารแต่ละชนิด และโฟลเดอร์อื่นที่ agent ควรอ่าน พร้อมคำอธิบายว่าเก็บอะไร
 - คำสั่ง test ของแต่ละชั้น
+- โหมด `ask` หรือ `auto`, ค่า `land` และ branch ที่เป็น trunk ดู [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](unattended.md)
 
 ทะเบียนอยู่ที่ `~/.instinct/projects.json` นอก repo ทุก worktree ของ repo เดียวกันและทุกเครื่องมือ (Claude Code, Antigravity, Grok) อ่านไฟล์เดียวกัน ทุก session ที่ใช้ `/instinct` รัน `project.mjs show` ก่อนวางแผน จึงรู้ว่าต้องไปอ่านเอกสารที่ใดโดยไม่ต้องค้นใหม่ ใน Claude Code มี hook พิมพ์บันทึกนี้พร้อมรายชื่องานที่ยังเปิดอยู่ให้เองทุกครั้งที่เริ่ม session, resume, clear หรือ compact เครื่องมืออื่นยังใช้ขั้นตอน `project.mjs show` ตามเดิม
 

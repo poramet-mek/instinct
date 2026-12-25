@@ -85,6 +85,6 @@ playbook สามตัวในหน้านี้ใช้เมื่อ�
 
 ไฟล์ต้นทาง: [autopilot-stack.md](../../../skills/instinct/playbooks/autopilot-stack.md)
 
-## ข้อเสนอที่ยังไม่ได้ทำ
+## โหมดที่เข้า playbook ในหน้านี้เอง
 
-ข้อเสนอเรื่องโหมดที่เข้า playbook ในหน้านี้เองโดยไม่ถาม คิวคำถามที่จดรอไว้ และ dashboard ดูสถานะ อยู่ที่ [`docs/proposals/unattended-runs-and-dashboard.md`](../../proposals/unattended-runs-and-dashboard.md) เอกสารนั้นมีสถานะ proposed เมื่อ 2026-12-25 ยังไม่มีส่วนใดใช้งานได้ วันนี้ผู้ใช้ต้องสั่งโหมดเหล่านี้เองในคำสั่ง
+โปรเจกต์ที่บันทึกเป็น `mode: auto` จะเข้า playbook ในหน้านี้เองโดยไม่ต้องสั่ง: งานหนึ่ง PR ที่มีขั้นระดับ M หรือ L รันใน Autonomous run งานหลาย PR รันใน Autopilot-stack หรือ Autopilot เมื่อค่า `land` เป็น `verified` คำถามที่ agent ตัดสินเองไม่ได้จะเข้าคิวแทนการหยุดถาม วิธีตั้งค่า คิวคำถาม และ dashboard อยู่ที่ [ทำงานโดยไม่ต้องเฝ้า คิวคำถาม และ dashboard](../unattended.md)
