@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// One page for the operator: the questions that wait, the tasks in hand, what waits for a merge, what
-// finished, who did the work, and how the tests ran. It reads the question queue, the task files on every
-// local branch, the worklog, the Orca ledger and the test-run record, and writes one HTML file.
+// One page for the operator: the questions that wait, the agents running now, the tasks in hand, what waits
+// for a merge, what finished, who did the work, and how the tests ran. It reads the question queue, Orca's
+// list of open agents, the task files on every local branch, the worklog, the Orca ledger and the test-run
+// record, and writes one HTML file.
 // Usage: dashboard.mjs [--group <g> | --project <n> | --all] [--days 7] [--lang th|en] [--out <file>] [--text | --json]
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +77,23 @@ export function tasksOf(root, taskDir, trunk) {
   return tasks.sort((a, b) => new Date(b.updated) - new Date(a.updated));
 }
 
+// The agents Orca has open and not finished, by worktree folder. null outside Orca; a string when Orca did not answer.
+function openAgents(env) {
+  if (!(env.ORCA_CLI_COMMAND || env.ORCA_TERMINAL_HANDLE)) return null;
+  const args = ["worktree", "ps", "--limit", "200", "--json"];
+  // INSTINCT_ORCA_STUB lets the tests stand in for the Orca CLI.
+  const r = env.INSTINCT_ORCA_STUB ? spawnSync(process.execPath, [env.INSTINCT_ORCA_STUB, ...args], { env, encoding: "utf8" }) : spawnSync(env.ORCA_CLI_COMMAND || "orca", args, { env, encoding: "utf8", timeout: 30000, windowsHide: true, maxBuffer: 32 << 20 });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch { /* reported below */ }
+  if (!json?.ok) return json?.error?.message || (r.stderr || "").trim().split("\n")[0] || "Orca did not answer";
+  const at = (ms) => (typeof ms === "number" ? new Date(ms).toISOString() : null);
+  return (json.result?.worktrees || []).flatMap((w) => (w.agents || []).filter((a) => a.state && a.state !== "done").map((a) => ({
+    dir: w.path, worktree: w.displayName || path.basename(w.path || ""), branch: (w.branch || "").replace(/^refs\/heads\//, "") || "-",
+    agent: a.agentType || "agent", state: a.state, what: a.taskTitle || a.conversationName || a.displayName || "-", tool: a.toolName || null, since: at(a.stateStartedAt), seen: at(a.updatedAt) || at(w.lastActivityAt),
+  })));
+}
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
 function seat(row) {
   if (row.kind === "worker") return `${row.agent} · ${row.model}${row.effort ? ` ${row.effort}` : ""}`;
   if (row.kind === "native") return `this harness · ${row.model}${row.effort ? ` ${row.effort}` : ""}`;
@@ -91,9 +110,10 @@ export function gather(o = {}, env = process.env) {
   const here = lib.findProject(path.resolve(o.dir || process.cwd()), env);
   const group = typeof o.group === "string" ? o.group : !o.all && typeof o.project !== "string" ? here?.group : null;
   const picked = all.filter((p) => (typeof o.project === "string" ? p.name === o.project : !group || p.group === group));
+  const open = openAgents(env);
   const projects = picked.map((p) => {
     const root = (p.roots || []).find((r) => fs.existsSync(r) && lib.git(["rev-parse", "--git-dir"], r) !== null) || null;
-    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: readQuestions(p, env).filter((q) => !q.answer), active: [], waiting: [], team: [], tests: [], worktrees: 0 };
+    const out = { name: p.name, group: p.group, mode: p.mode, land: p.land, lang: p.lang || null, root, questions: readQuestions(p, env).filter((q) => !q.answer), running: [], active: [], waiting: [], team: [], tests: [], worktrees: 0 };
     out.finished = worklog({ project: p.name, from: lib.day(since), to: lib.day(now), "no-derive": true }, env).events
       .filter((e) => e.kind === "done" && new Date(e.ts) >= since).map((e) => ({ at: e.ts, task: e.task, ticket: e.ticket, text: e.text })).reverse();
     if (!root) return out;
@@ -103,7 +123,9 @@ export function gather(o = {}, env = process.env) {
     const tasks = tasksOf(root, lib.docsMap(p).task, out.trunk);
     out.active = tasks.filter((t) => ["in progress", "blocked", "open"].includes(t.status) && (t.status !== "open" || !t.landed));
     out.waiting = tasks.filter((t) => t.status === "done" && !t.landed);
-    out.worktrees = Math.max(0, lines(lib.git(["worktree", "list", "--porcelain"], root)).filter((l) => l.startsWith("worktree ")).length - 1);
+    const trees = lines(lib.git(["worktree", "list", "--porcelain"], root)).filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+    out.worktrees = Math.max(0, trees.length - 1);
+    if (Array.isArray(open)) out.running = open.filter((a) => a.dir && trees.some((t) => samePath(t, a.dir))).map(({ dir, ...a }) => a).sort((a, b) => String(b.since).localeCompare(String(a.since)));
     const seats = new Map();
     let fallbacks = 0;
     for (const row of readJsonl(path.join(r.common, "instinct", "orca-ledger.jsonl"))) {
@@ -127,16 +149,18 @@ export function gather(o = {}, env = process.env) {
     return out;
   });
   const lang = lib.LANGS.includes(o.lang) ? o.lang : here?.lang || projects.find((p) => p.lang)?.lang || "en";
-  return { at: now.toISOString(), days, lang, scope: typeof o.project === "string" ? `project ${o.project}` : group ? `group ${group}` : "all projects", projects };
+  return { at: now.toISOString(), days, lang, orca: open === null ? "outside" : Array.isArray(open) ? "ok" : `error: ${open}`, scope: typeof o.project === "string" ? `project ${o.project}` : group ? `group ${group}` : "all projects", projects };
 }
 
 const WORDS = {
-  en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
+  en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
     id: "Id", question: "Question", holds: "What waits", took: "What the run did instead", age: "Age", task: "Task", level: "Level", steps: "Steps", stop: "Stop line", moved: "Last change", branch: "Branch", seat: "Agent and model", jobs: "Jobs", by: "By level", notStarted: "Did not start", tier: "Tier", runs: "Runs", failed: "Failed", median: "Median pass", lastPass: "Last pass", when: "When", what: "What",
-    blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made" },
-  th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", active: "กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
+    blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made",
+    agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it." },
+  th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
     id: "รหัส", question: "คำถาม", holds: "ขวางอะไร", took: "ที่ทำไปก่อน", age: "อายุ", task: "งาน", level: "ระดับ", steps: "ขั้น", stop: "เงื่อนไขหยุด", moved: "ขยับล่าสุด", branch: "Branch", seat: "agent และโมเดล", jobs: "งาน", by: "ตามระดับ", notStarted: "เริ่มไม่สำเร็จ", tier: "ชุด", runs: "รัน", failed: "ไม่ผ่าน", median: "เวลากลางที่ผ่าน", lastPass: "ผ่านล่าสุด", when: "เมื่อ", what: "อะไร",
-    blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ" },
+    blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ",
+    agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -152,6 +176,7 @@ function sections(data) {
   const each = (pick) => data.projects.flatMap((p) => pick(p).map((x) => [p, x]));
   return [
     { key: "questions", head: [w.id, w.question, w.holds, w.took, w.age], rows: each((p) => p.questions).map(([p, q]) => [q.id, { main: q.text, sub: `${tag(p)}${q.task || ""}${q.ticket && q.ticket !== lib.NO_TICKET ? ` · ${q.ticket}` : ""}${q.context ? ` · ${q.context}` : ""}${q.choices?.length ? ` · ${q.choices.join(" | ")}` : ""}` }, q.blocks || w.nothing, q.default ? `${q.default} (undo: ${q.undo})` : "-", age(q.at, data.at, w)]), foot: w.answer },
+    { key: "running", head: [w.agent, w.doing, w.worktree, w.state, w.moved], rows: each((p) => p.running || []).map(([p, a]) => [a.agent, { main: a.what, sub: `${tag(p)}${a.branch}${a.tool ? ` · ${a.tool}` : ""}`, flag: a.state === "working" ? null : a.state }, a.worktree, a.since ? `${a.state} ${age(a.since, data.at, w)}` : a.state, a.seen ? age(a.seen, data.at, w) : "-"]), foot: w.snapshot, empty: data.orca === "outside" ? w.noOrca : data.orca && data.orca !== "ok" ? w.orcaError(data.orca.replace(/^error: /, "")) : null },
     { key: "active", head: [w.task, w.level, w.steps, w.stop, w.branch, w.moved], rows: each((p) => p.active).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}`, flag: t.status === "blocked" ? w.blocked : t.parked.length ? `${w.parked} ${t.parked.join(", ")}` : null }, t.level || "-", { done: t.done, total: t.total }, t.stop || "-", t.branch, age(t.updated, data.at, w)]) },
     { key: "waiting", head: [w.task, w.level, w.branch, w.moved], rows: each((p) => p.waiting).map(([p, t]) => [{ main: t.name, sub: `${tag(p)}${t.ticket} · ${t.goal}` }, t.level || "-", `${t.branch} → ${p.trunk || "trunk"}`, age(t.updated, data.at, w)]) },
     { key: "finished", head: [w.when, w.task, w.what], rows: each((p) => p.finished).map(([p, e]) => [lib.day(new Date(e.at)), `${tag(p)}${e.task || "-"}${e.ticket && e.ticket !== lib.NO_TICKET ? ` (${e.ticket})` : ""}`, e.text]) },
@@ -168,6 +193,7 @@ export function text(data) {
     out.push("", `${w[s.key]}: ${s.rows.length}`);
     for (const row of s.rows) out.push(`- ${row.map(flat).join(" | ")}`);
     if (s.foot && s.rows.length) out.push(s.foot);
+    if (s.empty && !s.rows.length) out.push(s.empty);
   }
   return out.join("\n");
 }
@@ -181,7 +207,7 @@ export function html(data) {
     if (c && typeof c === "object") return `<td><div class="q">${esc(c.main)}${c.flag ? ` <span class="tag wait">${esc(c.flag)}</span>` : ""}</div><div class="sub">${esc(c.sub)}</div></td>`;
     return `<td${typeof c === "number" || /^Q\d+$/.test(String(c)) ? ' class="n"' : ""}>${esc(c)}</td>`;
   };
-  const table = (s) => `<h2>${esc(w[s.key])}</h2>${s.rows.length ? `<table><tr>${s.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${s.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")}</table>${s.foot ? `<div class="sub foot">${esc(s.foot)}</div>` : ""}` : `<div class="sub">${esc(w.none)}</div>`}`;
+  const table = (s) => `<h2>${esc(w[s.key])}</h2>${s.rows.length ? `<table><tr>${s.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${s.rows.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("")}</table>${s.foot ? `<div class="sub foot">${esc(s.foot)}</div>` : ""}` : `<div class="sub">${esc(s.empty || w.none)}</div>`}`;
   return `<!doctype html>
 <html lang="${data.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(w.title)}</title>
 <style>
@@ -206,7 +232,7 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 <h1>${esc(w.title)}</h1>
 <div class="sub">${esc(data.scope)} · ${esc(w.last(data.days))} · ${esc(w.made)} ${esc(`${lib.day(new Date(data.at))} ${new Date(data.at).toTimeString().slice(0, 5)}`)}</div>
 <div class="sub">${data.projects.map((p) => `${esc(p.name)} <span class="tag">${esc(w.mode)} ${esc(p.mode)}</span> <span class="tag">${esc(w.land)} ${esc(p.land)}</span>`).join(" &nbsp; ")}</div>
-<div class="tiles">${["questions", "active", "waiting", "finished"].map((k, i) => `<div class="tile${i === 0 && count(k) ? " first" : ""}"><b>${count(k)}</b>${esc(w[k])}</div>`).join("")}</div>
+<div class="tiles">${(data.orca === "ok" ? ["questions", "running", "active", "waiting"] : ["questions", "active", "waiting", "finished"]).map((k, i) => `<div class="tile${i === 0 && count(k) ? " first" : ""}"><b>${count(k)}</b>${esc(w[k])}</div>`).join("")}</div>
 ${parts.map(table).join("\n")}
 </main></body></html>
 `;
@@ -223,6 +249,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.writeFileSync(file, html(data));
     const n = (k) => data.projects.reduce((a, p) => a + p[k].length, 0);
     console.log(`dashboard: ${file}`);
-    console.log(`${n("questions")} waiting for an answer, ${n("active")} in progress, ${n("waiting")} waiting for a merge, ${n("finished")} finished in ${data.days} days`);
+    console.log(`${n("questions")} waiting for an answer, ${data.orca === "ok" ? `${n("running")} agents running now, ` : ""}${n("active")} in progress, ${n("waiting")} waiting for a merge, ${n("finished")} finished in ${data.days} days`);
   }
 }

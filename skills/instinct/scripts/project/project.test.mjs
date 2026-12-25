@@ -12,7 +12,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "instinct project test ")); // the space is deliberate
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const HOME = path.join(tmp, "home");
-const env = { ...process.env, INSTINCT_HOME: HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+// Without the ORCA variables, so a run from an Orca chat never calls the real Orca.
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ORCA/.test(k))), INSTINCT_HOME: HOME, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 
 const run = (script, args, cwd) => spawnSync(process.execPath, [path.join(here, script), ...args], { cwd, env, encoding: "utf8" });
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -541,6 +542,37 @@ test("the dashboard shows each task once from the right branch, with the questio
   assert.ok(page.includes("refund &lt;b&gt;once&lt;/b&gt;"));
   assert.match(run("dashboard.mjs", ["--text", "--lang", "en"], root).stdout, /Waiting for your answer: 1\n- Q1 \| May the run migrate/);
   assert.match(run("dashboard.mjs", ["--text", "--project", "nobody"], root).stdout, /no recorded project/);
+
+  // Running now: read from Orca, only for this project's worktrees, and never the finished agents.
+  assert.equal(data.orca, "outside");
+  assert.deepEqual(p.running, []);
+  assert.match(page, /<h2>กำลังรันอยู่<\/h2><div class="sub">แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca<\/div>/);
+  const side = path.join(tmp, "board side tree");
+  git(root, "worktree", "add", "-q", side, "side");
+  const now = Date.now();
+  const stub = path.join(tmp, "orca-ps-stub.mjs");
+  fs.writeFileSync(stub, `const rows = ${JSON.stringify([
+    { path: side, branch: "refs/heads/side", displayName: "side tree", lastActivityAt: now, agents: [
+      { state: "working", agentType: "grok", taskTitle: "Fix <i>half</i> satang (grok)", toolName: "Bash", stateStartedAt: now - 5 * 60000, updatedAt: now - 60000 },
+      { state: "done", agentType: "antigravity", taskTitle: "finished review" }] },
+    { path: root, branch: "refs/heads/main", displayName: "main", agents: [{ state: "waiting", agentType: "claude", conversationName: "lead chat", stateStartedAt: now - 3600000, updatedAt: now - 3600000 }] },
+    { path: path.join(tmp, "another repo"), branch: "refs/heads/x", agents: [{ state: "working", agentType: "pi", taskTitle: "not ours" }] },
+  ])};
+if (process.env.STUB_DOWN) { console.log(JSON.stringify({ ok: false, error: { message: "runtime is not reachable" } })); process.exit(1); }
+console.log(JSON.stringify({ ok: true, result: { worktrees: rows } }));
+`);
+  const orca = (extra = {}, args = ["--json"]) => spawnSync(process.execPath, [path.join(here, "dashboard.mjs"), ...args], { cwd: root, env: { ...env, ORCA_CLI_COMMAND: "stub", INSTINCT_ORCA_STUB: stub, ...extra }, encoding: "utf8" });
+  const live = JSON.parse(orca().stdout);
+  assert.equal(live.orca, "ok");
+  assert.deepEqual(live.projects[0].running.map((a) => [a.agent, a.what, a.branch, a.state, a.worktree]), [["grok", "Fix <i>half</i> satang (grok)", "side", "working", "side tree"], ["claude", "lead chat", "main", "waiting", "main"]]);
+  const text = orca({}, ["--text", "--lang", "en"]).stdout;
+  assert.match(text, /Running now: 2\n- grok \| Fix <i>half<\/i> satang \(grok\) \(side · Bash\) \| side tree \| working 5 min ago \| 1 min ago\n- claude \| lead chat \[waiting\] \(main\)/);
+  const out2 = path.join(tmp, "out dir", "live.html");
+  assert.match(orca({}, ["--out", out2]).stdout, /2 agents running now/);
+  assert.ok(fs.readFileSync(out2, "utf8").includes("Fix &lt;i&gt;half&lt;/i&gt; satang (grok)"));
+  const down = orca({ STUB_DOWN: "1" }, ["--text", "--lang", "en"]);
+  assert.equal(down.status, 0, "an Orca that does not answer never breaks the page");
+  assert.match(down.stdout, /Running now: 0\nOrca did not answer: runtime is not reachable/);
 });
 
 test("a project that tracks work in GitHub issues records its pull request policy, and its commits name their issue", () => {
