@@ -70,9 +70,9 @@ async function main() {
   if (event === "PreToolUse") {
     const verdict = guard(input, roles);
     if (verdict?.deny) return out({ permissionDecision: "deny", permissionDecisionReason: verdict.deny });
-    if (verdict?.context) return out({ additionalContext: verdict.context });
     if (verdict?.fallback) await lib.appendLedger({ kind: "fallback", session: input.session_id || null, ...verdict.fallback }, input.cwd);
     if (verdict?.native) await lib.appendLedger({ kind: "native", session: input.session_id || null, ...verdict.native }, input.cwd);
+    if (verdict?.context) return out({ additionalContext: verdict.context });
   }
 }
 

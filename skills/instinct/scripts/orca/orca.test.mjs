@@ -217,6 +217,14 @@ test("report shows this session's work, with the native seats, and --all shows t
   assert.equal(team(["report"], { cwd }).text.match(/\| bug-fix \|/g).length, 2, "with no session to go by, the window decides");
 });
 
+test("the native seat of a panel that also has Orca seats is recorded", () => {
+  const cwd = repo();
+  const prompt = "Role: interrogate reviewers\nLevel: L\nx";
+  const said = hook({ ...agent(prompt), session_id: "s-panel", tool_input: { subagent_type: "general-purpose", model: "opus", effort: "high", prompt } }, inside, cwd);
+  assert.match(said.hookSpecificOutput.additionalContext, /also has Orca seats/);
+  assert.match(team(["report", "--all"], { cwd }).text, /\| interrogate reviewers \| L \| this harness \| opus high \| native subagent \| - \|/);
+});
+
 test("roster: told once, again after compaction, never to a worker", () => {
   const id = session();
   const ask = (prompt, s = id) => hook({ hook_event_name: "UserPromptSubmit", session_id: s, prompt });

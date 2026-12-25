@@ -99,15 +99,29 @@ function hostOf(url) {
   return !host || /^[a-z]$/.test(host) ? null : host;
 }
 
+// The operator's order to land something, recorded by the lead when the operator's own message gives it.
+// It lets the trunk guard through for a short while, and it is the trace of who allowed the merge.
+const readRows = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
+export const ordersFile = (project, env) => path.join(homeDir(env), "orders", slug(project.group), `${slug(project.name)}.jsonl`);
+export function liveOrder(project, env = process.env, now = Date.now()) {
+  const last = readRows(ordersFile(project, env)).at(-1);
+  return last && !last.cleared && Date.parse(last.until) > now ? last : null;
+}
+export function recordOrder(project, row, env = process.env) {
+  const file = ordersFile(project, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, JSON.stringify(row) + "\n");
+}
+
 // How this project opens a pull request: the recorded policy, else a draft while nobody is watching, else ready.
 export const prPolicy = (project) => project?.pr || (project?.mode === "auto" ? "draft" : "ready");
 
 // The ticket a line of text names, or null. A Jira or Lark key anywhere. A GitHub issue only in a project that
 // tracks its work there, and never the "(#12)" a squash merge appends, which is the pull request's own number.
+const NOT_A_TICKET = /^(UTF|ISO|SHA|MD|AES|RSA|TLS|SSL|HTTP|UTC|GMT|RFC|ES|IPV|X)-/;
 export function ticketIn(text, tracker) {
-  const key = text.match(/\b[A-Z][A-Z0-9]+-\d+\b/)?.[0];
-  if (key || tracker !== "github") return key || null;
-  return text.match(/(?<![\w(])[\w.-]+\/[\w.-]+#\d+\b/)?.[0] || text.match(/(?<![\w(/])#\d+\b/)?.[0] || null;
+  const issue = tracker === "github" ? text.match(/(?<![\w(])[\w.-]+\/[\w.-]+#\d+\b/)?.[0] || text.match(/(?<![\w(/])#\d+\b/)?.[0] : null;
+  return issue || [...text.matchAll(/\b[A-Z][A-Z0-9]+-\d+\b/g)].map((m) => m[0]).find((k) => !NOT_A_TICKET.test(k)) || null;
 }
 
 // The branch work lands on: the recorded one, else what origin calls its default, else main or master when one exists.

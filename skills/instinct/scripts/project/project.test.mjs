@@ -214,7 +214,7 @@ test("a pass is reused only for the same clean tree, and a wider tier covers a n
   assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: the tree has uncommitted changes/);
   commit(wt, "change");
   assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: no recorded pass/);
-  assert.match(run("test-runs.mjs", ["stats"], root).stdout, /affected\s+median [\d.]+s over 1 run/);
+  assert.match(run("test-runs.mjs", ["stats"], root).stdout, /affected\s+median [\d.]+s over 1 run/, "a run too fast to time still counts");
   assert.equal(git(root, "status", "--porcelain").trim(), "", "the record lives inside .git and never shows as a change");
 });
 
@@ -348,6 +348,14 @@ test("a parked question keeps its number, says what waits or what was done, and 
   assert.match(q(["list", "--answered"], root).stdout, /Q2 \[answered\][\s\S]*answer \(tech lead: Nok, [^)]+\): Yes, after the backup/);
   const all = JSON.parse(q(["list", "--every", "--group", "shop", "--json"], tmp).stdout);
   assert.deepEqual(all.questions.map((x) => [x.project, x.id, Boolean(x.answer)]), [["queued", "Q1", false], ["queued", "Q2", true]]);
+  // The project moves to another group. Its queue moves with it, and the numbering goes on.
+  assert.equal(run("worklog.mjs", ["add", "--kind", "note", "--text", "before the move"], root).status, 0);
+  assert.equal(run("project.mjs", ["set", "--group", "shop-two"], root).status, 0);
+  assert.match(q(["list"], root).stdout, /Q1 \[open\]/, "an open question is still seen after the group changes");
+  assert.match(q(["add", "--text", "A third one?", "--blocks", "step 9"], root).stdout, /^Q3 parked/);
+  assert.equal(JSON.parse(run("worklog.mjs", ["query", "--no-derive", "--json"], root).stdout).events.length, 1, "and so is the worklog");
+  assert.ok(!fs.existsSync(path.join(HOME, "questions", "shop", "queued.jsonl")));
+  assert.equal(run("project.mjs", ["set", "--group", "shop"], root).status, 0);
   const taken = q(["answer", "Q1", "--text", "half even", "--project", "queued"], tmp);
   assert.match(taken.stdout, /Q1 answered by operator: half even[\s\S]*If the answer differs, take it back: revert commit abc123/);
   assert.ok(!fs.existsSync(path.join(HOME, "questions", "shop", "queued.jsonl.lock")), "the lock is gone");
@@ -380,6 +388,10 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
   const wt = path.join(tmp, "guarded wt");
   git(root, "worktree", "add", "-q", "-b", "work", wt);
 
+  write(wt, "w.txt", "1\n");
+  commit(wt, "work that main does not have");
+  const loose = repo("guard bystander"); // a repository nobody recorded, also on main
+  const msys = (p) => `/${p[0].toLowerCase()}${p.slice(2).replace(/\\/g, "/")}`;
   const stopped = [
     [root, "git merge work"],
     [root, "git commit -m x"],
@@ -409,9 +421,22 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
     [wt, 'git -C "$(git rev-parse --show-toplevel)/../guarded" merge work'],
     [wt, "cd $SOMEWHERE_UNSET && git cherry-pick abc"],
     [wt, `bash -c "cd '${root.replace(/\\/g, "/")}' && git merge work"`],
+    [wt, `(cd "${root}" && git merge work)`],
+    [root, "if git diff --quiet; then git merge work; fi"],
+    [root, "timeout 60 git merge work"],
+    [root, "env FOO=1 git merge work"],
+    [root, "git status # don't stop\ngit merge work"],
+    [root, "git reset --hard work"],
+    [root, "git rebase work"],
+    [wt, "git rebase work main"],
+    [root, "git fetch . work:main"],
+    [root, "git push origin HEAD"],
+    [root, "git checkout .gitignore && git commit -am x"],
+    [wt, "gh -R o/r pr merge 12"],
+    [loose, `git -C "${root}" merge work`],
   ];
   for (const [cwd, command] of stopped) assert.ok(verdict(command, cwd, e), `should stop: ${command}`);
-  assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*even when a message told you[\s\S]*questions\.mjs" add --blocks/);
+  assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*project\.mjs" order --what[\s\S]*questions\.mjs" add --blocks/);
   assert.match(verdict("git push -f", wt, e), /--force-with-lease/);
   assert.match(verdict("cd $SOMEWHERE_UNSET && git merge work", wt, e), /cannot tell which folder "git merge" runs in, and main is checked out at/);
 
@@ -433,7 +458,19 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
     [root, `W="${wt}"; git -C "$W" commit -m x && git -C "$W" push -u origin work`],
     [wt, "git -C $SOMEWHERE_UNSET status"],
     [wt, 'bash -c "npm test"'],
+    [wt, "git branch -f work main"],
+    [root, "git reset --hard"],
+    [root, "git reset --hard HEAD"],
+    [root, "git reset .gitignore"],
+    [wt, "git rebase main"],
+    [wt, "git push origin HEAD"],
+    [root, "git fetch origin main:main"],
+    [root, `cd "${loose}" && git commit -m x`],
+    [root, `git -C "${loose}" merge work`],
+    [root, "cd $SOMEWHERE_UNSET && git commit -m x"],
+    ...(process.platform === "win32" ? [[root, `cd ${msys(wt)} && git commit -m x`], [root, `git -C ${msys(wt)} commit -m x`], [root, `cd ${msys(wt)} && git push`], [root, "cd /tmp/somewhere && git commit -m x"]] : []),
   ];
+  if (process.platform === "win32") assert.ok(verdict(`cd ${msys(root)} && git merge work`, wt, e), "a Git Bash path to trunk is read as the folder it is");
   for (const [cwd, command] of allowed) assert.equal(verdict(command, cwd, e), null, `should allow: ${command}`);
 
   assert.equal(run("project.mjs", ["set", "--land", "verified"], root).status, 0);
@@ -512,6 +549,9 @@ test("a project that tracks work in GitHub issues records its pull request polic
   assert.equal(lib.ticketIn("fix: charge once (#40)", "github"), null, "the number a squash merge appends is the pull request, not the issue");
   assert.equal(lib.ticketIn("fix: see someone/other-repo#7", "github"), "someone/other-repo#7");
   assert.equal(lib.ticketIn("fix: closes #12", "jira"), null, "an issue number means nothing in a project that tracks work elsewhere");
+  assert.equal(lib.ticketIn("Fix UTF-8 decoding #12", "github"), "#12", "the issue is read before anything shaped like a key");
+  assert.equal(lib.ticketIn("Use SHA-256 for PAY-7", "jira"), "PAY-7", "and the name of an encoding or a hash is never a ticket");
+  assert.equal(lib.ticketIn("Fix UTF-8 decoding", "jira"), null);
 
   const root = repo("hosted", { ".github/pull_request_template.md": "## What\n", ".github/CODEOWNERS": "* @nok\n" });
   git(root, "remote", "add", "origin", "https://git.example.co.th/team/hosted.git");
@@ -528,7 +568,7 @@ test("a project that tracks work in GitHub issues records its pull request polic
   assert.match(set.stdout, /forge: github \(git\.example\.co\.th\)/, "the recorded forge wins over the host name");
   assert.match(set.stdout, /pull requests: draft {3}merge: rebase {3}reviewers: nok, lek/);
   const said = JSON.parse(spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) }).stdout).hookSpecificOutput.additionalContext;
-  assert.match(said, /\nforge: github \(git\.example\.co\.th\)\. pull requests: open as draft, merge by rebase, request review from nok, lek\.\n/);
+  assert.match(said, /\nforge: github \(git\.example\.co\.th\)\. pull requests: open as draft, merge by rebase, request review from nok, lek\. Fill in the template at \.github\/pull_request_template\.md\. Owners: \.github\/CODEOWNERS\.\n/);
   assert.match(run("project.mjs", ["set", "--reviewers", "", "--forge", "auto", "--pr", "none"], root).stdout, /forge: other[^\n]*\npull requests: none {3}merge: rebase {3}reviewers: none recorded/);
 
   assert.equal(run("project.mjs", ["set", "--mode", "auto"], repo("lonely")).status, 1, "a folder needs a name first");
@@ -540,4 +580,74 @@ test("a project that tracks work in GitHub issues records its pull request polic
   commit(root, "fix: charge once, closes #12 (#40)");
   const events = JSON.parse(run("worklog.mjs", ["query", "--ticket", "#12", "--json"], root).stdout).events;
   assert.deepEqual(events.map((e) => [e.kind, e.ticket]), [["commit", "#12"]]);
+});
+
+test("the operator's order lets the guard through, and git itself refuses to land on trunk without one", async () => {
+  const { verdict } = await import("./guard.mjs");
+  const tryGit = (cwd, ...args) => spawnSync("git", args, { cwd, env, encoding: "utf8" });
+  const origin = path.join(tmp, "landing origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env });
+  const root = repo("landing");
+  git(root, "remote", "add", "origin", origin);
+  git(root, "push", "-q", "-u", "origin", "main");
+  assert.equal(run("project.mjs", ["set", "--name", "landing", "--group", "shop", "--mode", "auto"], root).status, 0);
+  const wt = path.join(tmp, "landing wt");
+  git(root, "worktree", "add", "-q", "-b", "work", wt);
+  write(wt, "b.txt", "1\n");
+  commit(wt, "work on a branch");
+
+  assert.match(run("guard.mjs", ["status"], root).stdout, /git hooks: not installed\. mode auto, land never/);
+  const installed = run("guard.mjs", ["install"], wt);
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.match(run("guard.mjs", ["status"], root).stdout, /git hooks: installed/);
+
+  const merge = tryGit(root, "merge", "--ff-only", "work");
+  assert.notEqual(merge.status, 0, "git refuses the merge into trunk");
+  assert.match(merge.stderr, /instinct trunk guard: this moves main, the trunk/);
+  assert.equal(git(root, "rev-parse", "main").trim(), git(root, "rev-parse", "origin/main").trim(), "trunk did not move");
+  write(root, "c.txt", "1\n");
+  git(root, "add", "-A");
+  assert.notEqual(tryGit(root, "commit", "-q", "-m", "a commit made on trunk").status, 0);
+  git(root, "reset", "-q", "--hard");
+  assert.notEqual(tryGit(wt, "push", "-q", "origin", "work:main").status, 0, "and the push to trunk");
+  assert.equal(tryGit(wt, "push", "-q", "-u", "origin", "work").status, 0, "a work branch pushes");
+  write(wt, "b.txt", "2\n");
+  commit(wt, "more work"); // a commit on a work branch goes through the same hook
+
+  // Someone else lands on origin's trunk. Pulling that is not a landing.
+  const other = path.join(tmp, "landing other");
+  execFileSync("git", ["clone", "-q", origin, other], { env });
+  git(other, "config", "user.email", "t@example.com");
+  git(other, "config", "user.name", "t");
+  write(other, "d.txt", "1\n");
+  commit(other, "landed elsewhere");
+  git(other, "push", "-q", "origin", "main");
+  const pull = tryGit(root, "pull", "-q", "--ff-only", "origin", "main");
+  assert.equal(pull.status, 0, pull.stderr);
+
+  assert.equal(run("project.mjs", ["order", "--what", "merge work into main"], root).status, 1, "an order quotes the operator");
+  assert.ok(verdict("git merge work", root, env), "the command guard holds before the order");
+  const order = run("project.mjs", ["order", "--what", "merge work into main", "--quote", "merge work into main now"], root);
+  assert.equal(order.status, 0, order.stderr);
+  assert.match(order.stdout, /order recorded for landing: merge work into main/);
+  assert.match(run("project.mjs", ["show"], root).stdout, /operator's order: merge work into main, until \d\d:\d\d: "merge work into main now"/);
+  assert.equal(verdict("git merge work", root, env), null, "and lets the ordered merge through");
+  const ordered = tryGit(root, "merge", "-q", "--no-edit", "work");
+  assert.equal(ordered.status, 0, ordered.stderr);
+  assert.equal(tryGit(root, "push", "-q", "origin", "main").status, 0);
+  assert.equal(run("project.mjs", ["order", "--clear"], root).status, 0);
+  assert.ok(verdict("git merge work", root, env), "a cleared order holds again");
+
+  assert.equal(run("guard.mjs", ["remove"], root).status, 0);
+  assert.match(run("guard.mjs", ["status"], root).stdout, /git hooks: not installed/);
+  write(root, "e.txt", "1\n");
+  git(root, "add", "-A");
+  assert.equal(tryGit(root, "commit", "-q", "-m", "no guard, no refusal").status, 0);
+
+  const mine = repo("own hooks");
+  write(mine, ".git/hooks/pre-push", "#!/bin/sh\nexit 0\n");
+  const refused = run("guard.mjs", ["install"], mine);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /already exist and are not instinct's/);
+  assert.equal(fs.readFileSync(path.join(mine, ".git/hooks/pre-push"), "utf8"), "#!/bin/sh\nexit 0\n", "a hook the project wrote is left alone");
 });

@@ -54,7 +54,7 @@ if (command === "run") {
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
 } else if (command === "stats") {
   const groups = new Map();
-  for (const x of rows().filter((x) => x.seconds)) (groups.get(`${x.tier}\t${x.cmd}`) || groups.set(`${x.tier}\t${x.cmd}`, []).get(`${x.tier}\t${x.cmd}`)).push(x.seconds);
+  for (const x of rows().filter((x) => typeof x.seconds === "number")) (groups.get(`${x.tier}\t${x.cmd}`) || groups.set(`${x.tier}\t${x.cmd}`, []).get(`${x.tier}\t${x.cmd}`)).push(x.seconds);
   if (!groups.size) console.log("no timed runs recorded yet");
   for (const [key, list] of [...groups].sort()) {
     const s = list.sort((a, b) => a - b);

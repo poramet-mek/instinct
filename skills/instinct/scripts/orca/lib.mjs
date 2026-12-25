@@ -103,9 +103,10 @@ export const isKnownRole = (roles, name) =>
   Boolean(findRole(roles, name)) || name.toLowerCase().split(",").some((s) => ROLES.includes(s.trim()));
 export const hasOrcaSeats = (roles) => [...roles.values()].some((seats) => seats.some((s) => s.agent));
 
-// Highest accepted level at or below the wanted one, else null.
+// One step down the ladder, or null at the bottom.
 export const lowerEffort = (effort) => LADDER[LADDER.indexOf(effort) - 1] || null;
 
+// Highest accepted level at or below the wanted one, else null.
 export function fitEffort(wanted, accepted) {
   for (let i = LADDER.indexOf(wanted); i >= 0; i--) if (accepted.includes(LADDER[i])) return LADDER[i];
   return null;

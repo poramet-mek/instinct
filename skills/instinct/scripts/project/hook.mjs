@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 import { taskRows } from "./docs-check.mjs";
 import { read as readQuestions } from "./questions.mjs";
+import { detect } from "./project.mjs";
 
 const OPEN = ["in progress", "blocked"];
 const MAX_TASKS = 8;
@@ -32,9 +33,10 @@ export function brief(cwd, env = process.env) {
     : `mode: ask (the operator answers in the chat). land: ${project.land}. trunk: ${trunk || "not found"}.`);
   const forge = lib.forgeOf(root, project);
   const pr = lib.prPolicy(project);
+  const found = detect(root);
   lines.push(forge.forge === "none"
     ? "forge: none, so open no pull request: leave the branch and name it in the reply."
-    : `forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}. pull requests: ${pr === "none" ? "this project does not use them" : `open as ${pr}, merge by ${project.mergeMethod || "squash"}${project.reviewers?.length ? `, request review from ${project.reviewers.join(", ")}` : ""}`}.`);
+    : `forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}. pull requests: ${pr === "none" ? "this project does not use them" : `open as ${pr}, merge by ${project.mergeMethod || "squash"}${project.reviewers?.length ? `, request review from ${project.reviewers.join(", ")}` : ""}`}.${found.prTemplate ? ` Fill in the template at ${found.prTemplate}.` : ""}${found.codeowners ? ` Owners: ${found.codeowners}.` : ""}`);
   const waiting = readQuestions(project, env).filter((q) => !q.answer);
   if (waiting.length) lines.push(`${waiting.length} parked question${waiting.length > 1 ? "s wait" : " waits"} for the operator (${waiting.slice(0, 6).map((q) => q.id).join(", ")}${waiting.length > 6 ? ", ..." : ""}). Show them with \`${tool("questions.mjs")} list\` when the operator is in the chat.`);
   if (project.read?.length) lines.push(`also read: ${project.read.map((r) => `${r.path} (${r.what})`).join(", ")}`);
