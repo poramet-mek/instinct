@@ -433,3 +433,61 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
   assert.equal(hook(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd: root, tool_input: { command: "npm test" } })).stdout, "");
   assert.equal(hook("not json").status, 0, "a bad payload never blocks a command");
 });
+
+test("the dashboard shows each task once from the right branch, with the questions, the team and the tests", () => {
+  const task = (status, body = "") => `---\ntype: task\nstatus: ${status}\nticket: PAY-7\n---\n\n# Pay\n\n**Goal:** charge the card once.\n\n${body}`;
+  const root = repo("board", { "docs/task/pay.md": task("in progress", "- [ ] one\n- [ ] two\n") });
+  assert.equal(run("project.mjs", ["set", "--name", "board", "--group", "panel", "--lang", "th", "--mode", "auto"], root).status, 0);
+
+  // side forks while pay is in progress and touches the file in passing. work then finishes pay.
+  git(root, "switch", "-q", "-c", "side");
+  write(root, "docs/task/pay.md", task("in progress", "- [ ] one\n- [ ] two\n\nRenamed a word.\n"));
+  commit(root, "touch pay in passing");
+  git(root, "switch", "-q", "main");
+  git(root, "switch", "-q", "-c", "work");
+  write(root, "docs/task/pay.md", task("done", "- [x] one\n- [x] two\n"));
+  write(root, "docs/task/refund.md", "---\ntype: task\nstatus: in progress\n---\n\n# Refund\n\n**Goal:** refund <b>once</b>.\n\n**Stop:** tests green, 3 rounds per step.\n\n| Step | Level | Why |\n|---|---|---|\n| 1. test | M | changes an amount |\n| 2. migrate | L | real data |\n\n- [x] test\n- [ ] migrate (parked: Q1)\n- [ ] ship\n");
+  commit(root, "finish pay, start refund");
+  git(root, "switch", "-q", "main");
+  write(root, "docs/task/landed.md", "---\ntype: task\nstatus: done\n---\n\n# Landed\n\n**Goal:** already on trunk.\n");
+  commit(root, "a task that landed");
+
+  assert.equal(run("questions.mjs", ["add", "--task", "refund", "--text", "May the run migrate <script>alert(1)</script> rows?", "--blocks", "step 2, the migration"], root).status, 0);
+  assert.equal(run("worklog.mjs", ["add", "--kind", "done", "--task", "pay", "--ticket", "PAY-7", "--text", "The card is charged once."], root).status, 0);
+  const shared = path.join(root, ".git", "instinct");
+  fs.mkdirSync(shared, { recursive: true });
+  const at = new Date().toISOString(), old = new Date(Date.now() - 30 * 864e5).toISOString();
+  fs.writeFileSync(path.join(shared, "orca-ledger.jsonl"), [
+    { at, kind: "worker", role: "bug-fix", level: "M", agent: "grok", model: "grok-4.7", effort: "high", started: true },
+    { at, kind: "worker", role: "bug-fix", level: "L", agent: "grok", model: "grok-4.7", effort: "high", started: false },
+    { at, kind: "native", role: "feature", level: "M", model: "opus", effort: "xhigh" },
+    { at, kind: "fallback", role: "swarm workers", reason: "not inside Orca" },
+    { at: old, kind: "worker", role: "bug-fix", level: "S", agent: "pi", model: "old", started: true },
+  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  fs.writeFileSync(path.join(shared, "test-runs.jsonl"), [
+    { at, tier: "full", result: "pass", seconds: 10 }, { at, tier: "full", result: "pass", seconds: 30 }, { at, tier: "full", result: "fail", seconds: 5 }, { at, tier: "focused", result: "pass", seconds: 1 },
+  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+
+  const data = JSON.parse(run("dashboard.mjs", ["--json"], root).stdout);
+  assert.equal(data.scope, "group panel");
+  assert.equal(data.lang, "th");
+  const p = data.projects[0];
+  assert.deepEqual(p.active.map((t) => [t.name, t.branch, t.level, t.done, t.total, t.parked, t.stop]), [["refund", "work", "L", 1, 3, ["Q1"], "tests green, 3 rounds per step."]]);
+  assert.deepEqual(p.waiting.map((t) => [t.name, t.branch, t.status]), [["pay", "work", "done"]], "the finished version wins over the copy a side branch touched, and a landed task is not waiting");
+  assert.deepEqual(p.questions.map((q) => q.id), ["Q1"]);
+  assert.deepEqual(p.finished.map((e) => e.task), ["pay"]);
+  assert.deepEqual(p.team.map((s) => [s.seat, s.jobs, s.notStarted]), [["grok · grok-4.7 high", 2, 1], ["this harness · opus xhigh", 1, 0]]);
+  assert.equal(p.fallbacks, 1);
+  assert.deepEqual(p.tests.map((t) => [t.tier, t.runs, t.failed, t.medianSeconds]), [["focused", 1, 0, 1], ["full", 3, 1, 20]]);
+
+  const out = path.join(tmp, "out dir", "board.html");
+  const made = run("dashboard.mjs", ["--out", out], root);
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(made.stdout, /1 waiting for an answer, 1 in progress, 1 waiting for a merge, 1 finished in 7 days/);
+  const page = fs.readFileSync(out, "utf8");
+  assert.match(page, /<h2>รอคุณตอบ<\/h2>/);
+  assert.ok(page.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !page.includes("<script>"), "text from a question never becomes markup");
+  assert.ok(page.includes("refund &lt;b&gt;once&lt;/b&gt;"));
+  assert.match(run("dashboard.mjs", ["--text", "--lang", "en"], root).stdout, /Waiting for your answer: 1\n- Q1 \| May the run migrate/);
+  assert.match(run("dashboard.mjs", ["--text", "--project", "nobody"], root).stdout, /no recorded project/);
+});
