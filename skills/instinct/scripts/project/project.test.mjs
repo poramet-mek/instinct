@@ -637,6 +637,11 @@ test("the operator's order lets the guard through, and git itself refuses to lan
   assert.notEqual(merge.status, 0, "git refuses the merge into trunk");
   assert.match(merge.stderr, /instinct trunk guard: this moves main, the trunk/);
   assert.equal(git(root, "rev-parse", "main").trim(), git(root, "rev-parse", "origin/main").trim(), "trunk did not move");
+  const bare = tryGit(wt, "update-ref", "refs/heads/main", "work");
+  assert.notEqual(bare.status, 0, "a ref update that names no old value is still a move");
+  assert.match(bare.stderr, /instinct trunk guard: this moves main/);
+  assert.notEqual(tryGit(wt, "update-ref", "-d", "refs/heads/main").status, 0, "and so is deleting it");
+  assert.equal(git(root, "rev-parse", "main").trim(), git(root, "rev-parse", "origin/main").trim(), "trunk still did not move");
   write(root, "c.txt", "1\n");
   git(root, "add", "-A");
   assert.notEqual(tryGit(root, "commit", "-q", "-m", "a commit made on trunk").status, 0);

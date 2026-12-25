@@ -169,8 +169,11 @@ export function refVerdict(lines, cwd, env = process.env) {
   const trunk = lib.trunkOf(project.workRoot, project);
   if (!trunk) return null;
   for (const line of lines) {
-    const [old, next, ref] = line.trim().split(/\s+/);
-    if (ref !== `refs/heads/${trunk}` || !old || /^0+$/.test(old)) continue;
+    const [, next, ref] = line.trim().split(/\s+/);
+    if (ref !== `refs/heads/${trunk}` || !next) continue;
+    // The old value on the line is all zeros whenever the caller named none, as `git update-ref <ref> <new>` does, so it cannot tell a move from a creation. The ref itself can: in the prepared state it still holds its old value.
+    const now = lib.git(["rev-parse", "--verify", "-q", ref], cwd);
+    if (!now || now === next) continue;
     if (/^0+$/.test(next)) return `this deletes ${trunk}, the trunk`;
     if (next === lib.git(["rev-parse", "--verify", "-q", `refs/remotes/origin/${trunk}`], cwd)) continue;
     return `this moves ${trunk}, the trunk, to ${next.slice(0, 10)}`;
@@ -236,7 +239,8 @@ function gitHook(kind) {
   try {
     const lines = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
     const reason = kind === "git-ref" ? refVerdict(lines, process.cwd()) : pushVerdict(lines, process.cwd());
-    if (reason) { console.error(WHY.replace("%s", reason)); process.exit(1); }
+    // Git refuses the ref, but a fast-forward merge has already written the files by then.
+    if (reason) { console.error(WHY.replace("%s", reason) + (kind === "git-ref" ? " If the refused command left changed files in the working tree, `git merge --abort` or `git reset --hard HEAD` puts them back." : "")); process.exit(1); }
   } catch (err) {
     console.error(`instinct trunk guard skipped: ${err.message}`);
   }

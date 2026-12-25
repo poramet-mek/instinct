@@ -156,6 +156,7 @@ node skills/instinct/scripts/project/guard.mjs install
 - เมื่อ hook อ่านไม่ออกว่าคำสั่ง merge รันในโฟลเดอร์ใด เช่น โฟลเดอร์มาจากตัวแปรที่ไม่ได้ตั้งในคำสั่งเดียวกัน hook จะหยุดไว้ก่อนและขอให้เขียนที่อยู่เต็ม
 - hook ชั้นนี้มีเฉพาะใน Claude Code agent ของค่ายอื่นที่ Orca เรียกจะถูกกันด้วยชั้นของ git เท่านั้น จึงควรติดตั้งชั้นของ git ในทุก repo ที่ใช้ `mode: auto`
 - ชั้นของ git กันการ merge PR บนเว็บหรือด้วย `gh pr merge` ไม่ได้ เพราะการ merge เกิดบน server
+- เมื่อ git ปฏิเสธ `git merge` แบบ fast-forward ที่รันบน trunk ตัว trunk ไม่ขยับ แต่ไฟล์ในโฟลเดอร์อาจถูกเขียนไปแล้ว ใช้ `git reset --hard HEAD` เพื่อคืนไฟล์
 
 การป้องกันที่เชื่อได้จริงคือ branch protection บน GitHub หรือ host ที่ใช้ ตัวกันพลาดสองชั้นนี้เป็นชั้นเสริม
 
