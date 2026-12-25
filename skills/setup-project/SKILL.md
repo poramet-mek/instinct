@@ -1,6 +1,6 @@
 ---
 name: setup-project
-description: "Record a project for instinct: its name, group, ticket system, report language, where each kind of doc lives, what else to read, and its test commands. Use for setup-project, 'set up this project for instinct', 'record where the docs are', or when `project.mjs show` prints `not registered`."
+description: "Record a project for instinct: its name, group, ticket system, report language, whether a run stops to ask, where each kind of doc lives, what else to read, and its test commands. Use for setup-project, 'set up this project for instinct', 'record where the docs are', or when `project.mjs show` prints `not registered`."
 ---
 
 # Set up a project
@@ -12,7 +12,7 @@ The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run
 ## 1. Look before you ask
 
 1. Run `project.mjs show`. When the project is already recorded, show the record, ask what to change, and go to step 3.
-2. Run `project.mjs detect`. It lists the doc folders it matched to a type, the doc folders with no type, the rules files, the test commands, and the CI files.
+2. Run `project.mjs detect`. It lists the doc folders it matched to a type, the doc folders with no type, the rules files, the test commands, the CI files, where the repository is hosted (`forge`), and the branch it takes for trunk.
 3. For each doc folder, read the file names and the first heading of a few files. Learn what the folder holds. Do not read whole files.
 4. For each folder with no type, pick the type in `../instinct/references/docs-map.md` that it is closest to, or note that it is the project's own kind.
 5. Read each rules file for a line that names a doc folder or a test command. Such a line wins over what the folders suggest.
@@ -26,6 +26,9 @@ Ask in one round. Number each question, give the choices, and give your recommen
 - **Group.** An existing group, or a new one. A group holds the projects that one report covers.
 - **Ticket system.** `jira`, `lark`, or `none`. One task can still use `NO-TICKET` under any of them.
 - **Report language.** `th` or `en`. A report can still ask for the other one.
+- **Mode.** `ask`: a run stops and asks in the chat. `auto`: a run never stops to ask. It takes the choices that are easy to take back, parks the rest in the question queue, and goes on, per `../instinct/references/park-questions.md`. Recommend `ask` for a project the operator sits with, and `auto` for one they leave running.
+- **Land.** Only when the mode is `auto`. `never`: no run merges into trunk, and the merge waits for the operator. `verified`: a run may merge what the Shipping playbook verified. Recommend `never`.
+- **Trunk.** Show the branch `detect` found. Ask only when it found none, or when the project lands on another branch.
 - **Doc places.** For each type, the folder found, or the default that gets created on first need.
 - **Other folders.** For each folder with no type, what it holds and when an agent should read it.
 - **Test commands.** The command for `focused`, `affected`, and `full`, per `../instinct/references/test-scope.md`. Leave a tier unrecorded when nobody knows its command. Never guess one.
@@ -38,6 +41,7 @@ Run one command with every answer.
 
 ```
 node project.mjs set --name <name> --group <group> --tracker <jira|lark|none> --lang <th|en> \
+  --mode <ask|auto> --land <never|verified> [--trunk <branch>] \
   --docs <type>=<place> --read "<place>=<what it holds and when to read it>" --test <tier>=<command>
 ```
 
