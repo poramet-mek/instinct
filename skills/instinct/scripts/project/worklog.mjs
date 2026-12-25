@@ -157,7 +157,7 @@ function query(o) {
     if (h !== head) console.log(`\n## ${h}\n`);
     head = h;
     const where = [e.task, e.ticket && e.ticket !== lib.NO_TICKET ? e.ticket : null].filter(Boolean).join(" ");
-    console.log(`- ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} [${e.source} ${e.kind}]${where ? ` ${where}:` : ""} ${e.text}${e.evidence?.length ? ` (${e.evidence.join(", ")})` : ""}`);
+    console.log(`- ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} [${e.source === e.kind ? e.kind : `${e.source} ${e.kind}`}]${where ? ` ${where}:` : ""} ${e.text}${e.evidence?.length ? ` (${e.evidence.join(", ")})` : ""}`);
   }
   if (result.gaps.length) console.log(`\n## Gaps\n\n${result.gaps.map((g) => `- ${g}`).join("\n")}`);
 }
