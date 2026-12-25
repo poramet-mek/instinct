@@ -136,6 +136,7 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | [`/stress-test`](./skills/stress-test/SKILL.md) | you have a diff and want different models to try to break it, keeping only findings a run proves. |
 | [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-models`](./skills/setup-models/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config rule. |
+| [`/setup-project`](./skills/setup-project/SKILL.md) | a project is new to instinct. records its name, group, ticket system, where each kind of doc lives, and its test commands, so no session searches or asks again. |
 | [`/learn-lessons`](./skills/learn-lessons/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/prevent-mistakes`](./skills/prevent-mistakes/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes, fixes each at the highest level that works (architecture, then types, lint, and ci, then tests, with docs last), and keeps a table pairing each rule with what enforces it. |
 | [`/teach-concept`](./skills/teach-concept/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
@@ -144,6 +145,8 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | [`/remove-comments`](./skills/remove-comments/SKILL.md) | strip comments before review; spawns Comment Sicko, fixes accepted findings, offers encodings for claimed constraints. |
 | [`/plan-large-task`](./skills/plan-large-task/SKILL.md) | no bundled playbook fits. designs a rigorous, auditable playbook for the task. |
 | [`/log-decisions`](./skills/log-decisions/SKILL.md) | you want a reviewable decision trail. logs decisions to a tsv you can commit. |
+| [`/log-work`](./skills/log-work/SKILL.md) | you want what was done, why, and what came of it, by project, group, task, ticket, or date. reads commits, task files, and the Orca ledger, plus short entries for what those cannot show. |
+| [`/write-report`](./skills/write-report/SKILL.md) | you need a daily, weekly, monthly, or release report. written from the worklog in Thai or English, every sentence traced to a record, saved after you edit it. |
 | [`/create-verification-skill`](./skills/create-verification-skill/SKILL.md) | your project has no scripted way to prove app behavior. generates a project-local verify skill with a feature map, for any language or platform. |
 | [`/maintain-verification-skill`](./skills/maintain-verification-skill/SKILL.md) | your verify skill's feature map has drifted from the app. source wave + one live pass, at most one PR of proven corrections. |
 | [`/create-formal-verification-skill`](./skills/create-formal-verification-skill/SKILL.md) | tests can't reach the case that breaks a race, retry, state machine, parser, or unsafe code. verifies one property with the tool that fits and generates a project-local skill to recheck it on every change. |

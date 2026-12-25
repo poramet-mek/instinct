@@ -75,3 +75,7 @@ Check whether the project has a way to drive the real app for proof (a `verify-*
 ### 8. Offer a formal verification skill (optional)
 
 Check whether the project already has a formal verification skill (a project skill that runs a model checker, a proof, or another verifier against the code). If not, offer once: "want a formal verification skill, so agents can prove a key property of your code holds in every case in scope, not only the cases tests reach? I can generate one with the create-formal-verification-skill skill." On yes, *run skill* `create-formal-verification-skill` (resolves wherever pstack is installed: workspace, user, or plugin). On no, move on without pushing.
+
+### 9. Record the project (optional)
+
+Run `node ../instinct/scripts/project/project.mjs show`, with the path taken from this skill's folder. When it prints `not registered`, offer once to *run skill* `setup-project`. That skill records the project's name, group, ticket system, doc places, and test commands, so later sessions know where to read. On no, move on without pushing.

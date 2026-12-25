@@ -32,6 +32,8 @@ If you're new to pstack, say yes. An agent that can check its own work keeps goi
 
 Then setup offers once to generate a formal verification skill with [`/create-formal-verification-skill`](../../skills/create-formal-verification-skill/SKILL.md), unless the project already has one. Tests check the cases someone thought to write. A formal verification skill checks one key property of your code, such as "a job never runs twice at once", in every case within a stated scope. Say yes when your code has concurrency, retries, a state machine, or a parser, where a bug is costly and tests rarely reach the case that breaks. Otherwise say no, and run it later if that changes. [Verify and ship](./06-verify-and-ship.md#prove-a-property-with-a-formal-verification-skill) covers it.
 
+Last, setup offers to record the project with [`/setup-project`](../../skills/setup-project/SKILL.md). It looks at the folders, asks you to confirm, and records the project's name, group, ticket system, where each kind of doc lives, and its test commands in `~/.instinct/projects.json`. Every later session reads that record first, so no agent searches for the docs or asks twice. [`docs-map.md`](../../skills/instinct/references/docs-map.md) lists the doc types and their default places.
+
 After setup, start a new chat. The model rule applies to new sessions.
 
 ## Keep the cost in check

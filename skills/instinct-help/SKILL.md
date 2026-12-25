@@ -71,6 +71,9 @@ The default answer is `/instinct`, which runs most of the others when its steps 
 | Know why code is shaped this way, or where a number came from | [`/explain-history`](../explain-history/SKILL.md) |
 | Understand a change or subsystem, explained plainly | [`/teach-concept`](../teach-concept/SKILL.md) |
 | Catch up on their own recent work on a topic | [`/recall-history`](../recall-history/SKILL.md) |
+| Record a project once: its name, group, ticket system, where its docs live, and its test commands | [`/setup-project`](../setup-project/SKILL.md) |
+| See what was done, why, and what came of it, by project, group, task, ticket, or date | [`/log-work`](../log-work/SKILL.md) |
+| Get a daily, weekly, monthly, or release report written from the worklog, in Thai or English | [`/write-report`](../write-report/SKILL.md) |
 | Catch up on what changed in this chat since their last message, in plain words and small visuals, with every item waiting on them listed and decidable from the reply alone | [`/catch-up`](../catch-up/SKILL.md) |
 | Know what a small diff could break outside itself | [`/check-impact`](../check-impact/SKILL.md) |
 | Settle types and module shape before code that crosses a function boundary | [`/design-code`](../design-code/SKILL.md) |
@@ -104,6 +107,7 @@ Close calls:
 - `/explain-code` explains what the code does. `/explain-history` explains the reasons. `/teach-concept` runs one or both and explains the result plainly.
 - `/compare-solutions` gives every worker the same brief and merges the best parts. `/fan-out-work` splits work into slices or a race and returns one report.
 - `/stress-test` reviews the diff. `/check-impact` looks for breakage outside the diff and proves the one fact that makes the change safe.
+- `/log-work` reads what happened from commits, task files, and worklog entries, across projects. `/write-report` turns that into a report for a reader. `/recall-history` mines the chats instead, and answers where one topic stands now.
 - `/recall-history` rebuilds context across recent chats. `/catch-up` covers only this chat since the user's last message. Resuming one specific chat or branch is the Session pickup playbook.
 - `/plan-large-task` designs one rigorous run. The Autonomous run playbook drives one task to a finish condition.
 

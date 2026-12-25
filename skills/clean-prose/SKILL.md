@@ -10,6 +10,8 @@ Edit text to remove AI patterns. Scan for the patterns below, then rewrite. Pres
 
 Rule numbers are stable ids that other skills cite. A removed rule leaves a gap.
 
+For Thai text, also apply `references/thai.md`. Rules 7, 13, 17, 19, and 33 name English words and punctuation: in Thai, apply what they are for.
+
 3. No trailing "-ing" phrases that add no fact ("highlighting...", "ensuring...").
 5. No vague attributions ("experts believe"). Name the source or delete.
 7. No AI vocabulary: additionally, crucial, delve, enhance, foster, landscape, pivotal, showcase, testament, underscore, vibrant.

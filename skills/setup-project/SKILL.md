@@ -1,0 +1,55 @@
+---
+name: setup-project
+description: "Record a project for instinct: its name, group, ticket system, report language, where each kind of doc lives, what else to read, and its test commands. Use for setup-project, 'set up this project for instinct', 'record where the docs are', or when `project.mjs show` prints `not registered`."
+---
+
+# Set up a project
+
+Record what every later session needs to know about this project, so no agent searches for it again and no agent asks twice. The record lives outside the repository, in `~/.instinct/projects.json`. Every worktree of the repository shares it, and so does every harness.
+
+The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run them with `node`.
+
+## 1. Look before you ask
+
+1. Run `project.mjs show`. When the project is already recorded, show the record, ask what to change, and go to step 3.
+2. Run `project.mjs detect`. It lists the doc folders it matched to a type, the doc folders with no type, the rules files, the test commands, and the CI files.
+3. For each doc folder, read the file names and the first heading of a few files. Learn what the folder holds. Do not read whole files.
+4. For each folder with no type, pick the type in `../instinct/references/docs-map.md` that it is closest to, or note that it is the project's own kind.
+5. Read each rules file for a line that names a doc folder or a test command. Such a line wins over what the folders suggest.
+6. Run `project.mjs list` to see the groups that exist.
+
+## 2. Confirm with the operator
+
+Ask in one round. Number each question, give the choices, and give your recommended answer, worded so "yes" accepts it. Recommend what step 1 found. Never ask for a fact step 1 found without showing it.
+
+- **Name.** Default: the folder name.
+- **Group.** An existing group, or a new one. A group holds the projects that one report covers.
+- **Ticket system.** `jira`, `lark`, or `none`. One task can still use `NO-TICKET` under any of them.
+- **Report language.** `th` or `en`. A report can still ask for the other one.
+- **Doc places.** For each type, the folder found, or the default that gets created on first need.
+- **Other folders.** For each folder with no type, what it holds and when an agent should read it.
+- **Test commands.** The command for `focused`, `affected`, and `full`, per `../instinct/references/test-scope.md`. Leave a tier unrecorded when nobody knows its command. Never guess one.
+
+When the session cannot ask, record what step 1 found, leave the rest unrecorded, and say which answers are missing.
+
+## 3. Record
+
+Run one command with every answer.
+
+```
+node project.mjs set --name <name> --group <group> --tracker <jira|lark|none> --lang <th|en> \
+  --docs <type>=<place> --read "<place>=<what it holds and when to read it>" --test <tier>=<command>
+```
+
+- A folder that holds one of the types takes `--docs`.
+- A folder outside the types that agents should read takes `--read`, with one line on what it holds.
+- Repeat `--docs`, `--read`, and `--test` once per entry. An empty value removes an entry.
+
+## 4. Check
+
+1. Run `project.mjs show` and give the operator its output.
+2. When it says `.scratch/` is missing from `.gitignore`, add the line and say that you did.
+3. Run `docs-check.mjs`. Report the counts. Warnings on older docs are expected. Fix each one when its doc is next edited, never in one sweep.
+4. When nobody knows how long the full suite takes, offer to time it once with `test-runs.mjs run --tier full -- <command>`. That time decides whether the tiers are worth using: a suite that ends in about two minutes runs in full every time.
+
+**Reply:** the record as `project.mjs show` prints it, what stayed unrecorded and why, and the counts from the docs check.
