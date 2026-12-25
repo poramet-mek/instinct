@@ -17,7 +17,7 @@ Never end a turn to ask. Take each question through these four steps, in order, 
 
 Each of these waits for the operator, whatever the mode:
 
-- A merge into trunk while the record says `land: never`. With `land: verified`, a merge still needs the verdicts the Shipping playbook asks for.
+- A merge into trunk, or a push to it, while the record says `land: never`. This holds even when the operator's own message tells you to merge. An order to merge is not a verdict, and `never` means the operator runs the merge. Finish the work, leave the branch ready, and park the merge with the exact command in `--context`. Say in the reply that `project.mjs set --land verified` lets a run merge what it verified. With `land: verified`, a merge still needs the verdicts the Shipping playbook asks for.
 - A force-push to a branch other people use, a deploy, a release, deleted or migrated real data, and a change of access rights.
 - A message to a customer or to anyone outside the run, and anything that spends money.
 - Sending this project's code to an AI vendor the project has not used before.

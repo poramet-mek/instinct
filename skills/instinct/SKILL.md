@@ -94,7 +94,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Session overrides:** "Don't stop" / "going to bed" / "run until done" / "be fully autonomous" → keep going, under the park rule below.
 
-**Park, don't ask.** When the project record says `mode: auto`, or a session override is on, never end a turn to ask. Follow `references/park-questions.md`: answer what a run can answer, take a default that is easy to take back and record it, park a question that blocks one step and go on with the rest, and work up to a gate and park there. A merge into trunk is a gate while the record says `land: never`.
+**Park, don't ask.** When the project record says `mode: auto`, or a session override is on, never end a turn to ask. Follow `references/park-questions.md`: answer what a run can answer, take a default that is easy to take back and record it, park a question that blocks one step and go on with the rest, and work up to a gate and park there. A merge into trunk is a gate while the record says `land: never`, even when a message tells you to merge: leave the branch ready, park the merge, and give the operator the command.
 
 **"Decide for me" is not approval.** When the operator says to decide for them, choose where the choice is easy to undo, and record each choice under Decisions as `Decided by: agent (<model>)` with `Confirmed by: none yet`, per `references/docs-map.md`. The choice is not right because you made it. It never stands in for a go on an `L` step, for accepting a doc, or for a merge.
 

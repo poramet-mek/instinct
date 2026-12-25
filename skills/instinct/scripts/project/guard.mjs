@@ -8,8 +8,28 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 
-const words = (s) => (s.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
+// A word can mix bare and quoted parts, such as M="C:/my repo".
+const words = (s) => (s.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []).map((w) => w.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b));
+// The commands of one line, cut at && || ; | and line ends that sit outside quotes.
+function segments(command) {
+  const out = [];
+  let quote = null, from = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) { if (c === quote) quote = null; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === ";" || c === "\n" || c === "|" || (c === "&" && command[i + 1] === "&")) {
+      out.push(command.slice(from, i));
+      if (command[i + 1] === c && c !== ";" && c !== "\n") i++;
+      from = i + 1;
+    }
+  }
+  out.push(command.slice(from));
+  return out;
+}
+const SHELLS = new Set(["sh", "bash", "zsh", "pwsh", "powershell", "cmd"]);
 const LANDS_ON_HEAD = new Set(["merge", "cherry-pick", "commit", "am", "revert"]);
+const unreadable = (p) => /[$`]/.test(p);
 const park = (what) => `${what} This project is recorded as mode auto with land never, so this waits for the operator. Park it: questions.mjs add --blocks "<what waits>" --text "<the question>", as references/park-questions.md says, and go on with the work that does not depend on it.`;
 
 function forgeMerge(w) {
@@ -25,22 +45,38 @@ export function verdict(command, cwd, env = process.env) {
   const project = lib.findProject(cwd, env);
   if (!project || project.mode !== "auto" || project.land !== "never") return null;
   const trunk = lib.trunkOf(project.workRoot, project);
+  // Where trunk is checked out. A landing command in a folder the guard cannot read is stopped when there is one.
+  const trunkAt = trunk ? (lib.git(["worktree", "list", "--porcelain"], project.workRoot) || "").split(/\n\n/).find((b) => b.split("\n").includes(`branch refs/heads/${trunk}`))?.match(/^worktree (.+)$/m)?.[1] : null;
+  const blind = (what) => `The guard cannot tell which folder "${what}" runs in, and ${trunk} is checked out at ${trunkAt}. Write the folder out in the command, such as git -C <folder>, with no variable or substitution in it.`;
   let dir = cwd;
+  const vars = new Map();
+  const expand = (s) => s.replace(/\$\{(\w+)\}|\$(?:env:)?(\w+)/g, (all, a, b) => vars.get(a || b) ?? env[a || b] ?? all);
   const assumed = new Map(); // the branch a checkout earlier in this command moved a folder to
-  for (const segment of command.split(/&&|\|\||[;\n|]/)) {
-    const w = words(segment.trim()).filter((x, i, all) => !(/^\w+=/.test(x) && all.slice(0, i).every((y) => /^\w+=/.test(y))));
+  for (const segment of segments(command)) {
+    let w = words(segment.trim());
+    if (/^\$\w+$/.test(w[0] || "") && w[1] === "=") { vars.set(w[0].slice(1), expand(w[2] || "")); continue; } // PowerShell: $M = "path"
+    while (w.length && /^\w+=/.test(w[0])) { const at = w[0].indexOf("="); vars.set(w[0].slice(0, at), expand(w[0].slice(at + 1))); w = w.slice(1); }
+    w = w.map(expand);
     if (!w.length) continue;
-    if (w[0] === "cd" || w[0] === "Set-Location" || w[0] === "pushd") { if (w[1]) dir = path.resolve(dir, w[1]); continue; }
+    if (w[0] === "cd" || w[0] === "Set-Location" || w[0] === "pushd") { if (w[1]) dir = unreadable(w[1]) ? w[1] : path.resolve(dir, w[1]); continue; }
+    if (SHELLS.has(w[0].replace(/\.exe$/i, ""))) {
+      const inner = w.slice(1).find((x) => /\b(git|gh|glab|origin)\b/.test(x) && /\s/.test(x));
+      const reason = inner ? verdict(inner, unreadable(dir) ? cwd : dir, env) : null;
+      if (reason) return reason;
+      continue;
+    }
     if (forgeMerge(w)) return park(`"${w.slice(0, 3).join(" ")}" merges a pull request.`);
     if (w[0] !== "git" && w[0] !== "git.exe") continue;
     let at = dir, i = 1;
     for (; i < w.length && w[i].startsWith("-"); i++) {
-      if (w[i] === "-C") at = path.resolve(at, w[++i] || ".");
+      if (w[i] === "-C") { const p = w[++i] || "."; at = unreadable(p) || unreadable(at) ? p : path.resolve(at, p); }
       else if (w[i] === "-c" || w[i] === "--git-dir" || w[i] === "--work-tree") i++;
     }
     const sub = w[i], args = w.slice(i + 1), plain = args.filter((x) => !x.startsWith("-"));
     if (!sub || !trunk) continue;
-    const branch = assumed.get(at) ?? lib.git(["symbolic-ref", "--short", "-q", "HEAD"], fs.existsSync(at) ? at : cwd);
+    const lost = unreadable(at) || !fs.existsSync(at);
+    if (lost && trunkAt && !assumed.has(at) && ((LANDS_ON_HEAD.has(sub) && !args.some((x) => x === "--abort" || x === "--quit")) || (sub === "push" && plain.length < 2) || (sub === "pull" && plain.length > 1))) return blind(`git ${sub}`);
+    const branch = assumed.get(at) ?? (lost ? null : lib.git(["symbolic-ref", "--short", "-q", "HEAD"], at));
     if (sub === "checkout" || sub === "switch") {
       const made = args.findIndex((x) => ["-b", "-B", "-c", "-C"].includes(x));
       const target = made >= 0 ? args[made + 1] : plain[0];
