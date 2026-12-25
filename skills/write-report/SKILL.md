@@ -1,12 +1,14 @@
 ---
 name: write-report
-description: "Write a daily, weekly, monthly, or progress report, or a release report, from the worklog and the project's own records, in Thai or English, in the operator's voice. Every sentence traces to a record. Use for /write-report, 'weekly report', 'monthly report', 'รายงานประจำสัปดาห์', 'สรุปงานวันนี้', or a release summary."
+description: "Write a daily, weekly, monthly, or progress report, or a release report, from the worklog and the project's own records, in Thai or English, humanized into the operator's voice. Every sentence traces to a record. Use for /write-report, 'weekly report', 'monthly report', 'รายงานประจำสัปดาห์', 'สรุปงานวันนี้', or a release summary."
 disable-model-invocation: true
 ---
 
 # Write report
 
 Turn recorded work into a report a person would have written. The report states only what a record shows. It reports outcomes, not the count of things done.
+
+The humanizer in `references/humanizer.md` is a copy of the `humanizer` skill by blader, version 3.1.0, under the MIT License. See `THIRD_PARTY_NOTICES.md` at the plugin root. Never edit the copy. Replace the whole file to update it.
 
 The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run them with `node`.
 
@@ -20,6 +22,8 @@ The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run
 ## 2. Collect
 
 Run `worklog.mjs query --json` with the period and the scope, per the **log-work** skill. Read the task file of each task the events name, for its status and its open boxes. Read each ADR and spec accepted in the period.
+
+The records are the only source. Do not run the code or search the repositories for news. When you notice something the records do not hold, such as a fault in another project, list it for the operator under the report. It enters the report only when the operator says so.
 
 ## 3. Close the gaps or name them
 
@@ -52,19 +56,24 @@ Write prose first. Use a list only for four or more parallel items, and a table 
 
 A release report says what shipped, what users will notice, how to roll back, and what is known to be wrong. Take what shipped from the tags and the merged PRs. Save it in the project's `report` place, per `../instinct/references/docs-map.md`.
 
-## 6. Check the facts
+## 6. Humanize
 
-Hand the draft and the facts table to one *read-only* *subagent* on the `judgment and prose` *model role*. It marks each sentence as supported by a row, or as unsupported. Remove or correct every unsupported sentence. Pick the subagent's reasoning level for the job, per the Subagents section of the **instinct** skill.
+Rewrite the draft so it reads like the operator wrote it, not like a model.
 
-## 7. Make it sound like the operator
+1. Find the operator's voice. Read the two newest reports in the folder `worklog.mjs last-report` names. The operator edited them, so they are the writing sample. With no earlier report there is no sample: take the voice from the kind of text, a plain work report.
+2. Run the humanizer on the draft. When the harness has the `humanizer` skill installed, run that skill. Otherwise read `references/humanizer.md` and follow it in full: mark the tells, draft the rewrite, check the draft, write the final version. Give it the writing sample from step 1. Use its embedded mode, and keep its list of remaining patterns for the review.
+3. The facts table is the humanizer's only source. The rewrite adds no fact, name, number, or date that is not in a row, and drops no row's claim.
+4. For Thai text, the humanizer's patterns apply by what they do, not by their English words. Then apply `references/thai.md` of the **clean-prose** skill.
+5. Apply the **clean-prose** skill last. Where it and the writing sample disagree, the sample wins.
+6. With no earlier report, tell the operator that their edits to this one become the sample for the next.
 
-1. Apply the **clean-prose** skill. For Thai, its `references/thai.md` applies too.
-2. Read the two newest reports in the folder `worklog.mjs last-report` names. Match their length, their tone, and their terms. The operator edited them, so they are the voice.
-3. With no earlier report, write plainly and tell the operator that their edits to this one become the sample for the next.
+## 7. Check the facts
+
+Check the humanized text, not the first draft, because a rewrite can add or drop a claim. Hand the text and the facts table to one *read-only* *subagent* on the `judgment and prose` *model role*. It marks each sentence as supported by a row, or as unsupported. Remove or correct every unsupported sentence. Pick the subagent's reasoning level for the job, per the Subagents section of the **instinct** skill.
 
 ## 8. Review, then save
 
-Show the operator the draft. Under it, list what you left out and what has no record. Apply their edits. Never send, post, or email a report. The operator does that.
+Show the operator the report. Under it, list what you left out, what has no record, and any pattern the humanizer could not remove. Apply their edits. Never send, post, or email a report. The operator does that.
 
 Save a period report at the path `worklog.mjs report-path --name <period>` prints. Name the period `2026-12-25` for a day, `2026-W52` for a week, and `2026-12` for a month. Save the operator's edited text, not your draft.
 
