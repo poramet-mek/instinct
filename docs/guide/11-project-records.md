@@ -46,7 +46,7 @@ node skills/instinct/scripts/project/docs-check.mjs --dir <โปรเจกต
 
 | ชั้น | รันอะไร | เมื่อไร |
 |---|---|---|
-| `focused` | test ของไฟล์ที่แก้ | หลังจบงานแต่ละหน่วย |
+| `focused` | test ของไฟล์ที่แก้และของโค้ดที่เรียกไฟล์นั้นโดยตรง | หลังจบงานแต่ละหน่วย |
 | `affected` | suite ของ module ที่แตะ พร้อม lint และ type check | ครั้งเดียว ก่อนเปิด PR |
 | `full` | ทั้ง repo และการตรวจบนของจริง | ก่อน merge ก่อน release หลัง rebase ที่มี conflict และเมื่อแตะของกลาง |
 

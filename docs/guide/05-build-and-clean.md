@@ -32,7 +32,7 @@ Each of these routes to its playbook ([Bug fix](../../skills/instinct/playbooks/
 
 For sustained improvement of one number, there's the [Optimize Metric playbook](../../skills/instinct/playbooks/optimize-metric.md). Give it the metric, a target, and a floor on attempts, and it loops one hypothesis at a time with a frozen measurement harness. It keeps wins and reverts everything else.
 
-Both perf playbooks run [`/check-benchmark`](../../skills/check-benchmark/SKILL.md) on their numbers. Perf issue vets its baseline and every number after it, and Optimize Metric vets its harness before freezing it. [Verify and ship](./06-verify-and-ship.md#vet-a-measured-number-with-benchmark-checklist) shows when to type it yourself.
+Both perf playbooks run [`/check-benchmark`](../../skills/check-benchmark/SKILL.md) on their numbers. Perf issue vets its baseline and every number after it, and Optimize Metric vets its harness before freezing it. [Verify and ship](./06-verify-and-ship.md#vet-a-measured-number-with-check-benchmark) shows when to type it yourself.
 
 Sometimes you want the cause before any fix. For a live symptom, such as a leak, an idle CPU spin, or a visual glitch, the [Runtime forensics playbook](../../skills/instinct/playbooks/runtime-forensics.md) instruments the running process. For a profile you already captured, the [Trace forensics playbook](../../skills/instinct/playbooks/trace-forensics.md) reads the artifact and maps the hot frame to source. Both return a diagnosis, not a fix:
 
@@ -49,9 +49,6 @@ When a bug has a cheap local test path, the whole prompt can be two words:
 ```
 
 In context, that's enough. [`/write-test-first`](../../skills/write-test-first/SKILL.md) writes the smallest test that fails for the intended reason, then the fix, then reruns the test. If a test would need broad harness setup or brittle mocks, the skill says so and uses the closest executable check instead. Don't force a test where a real command is stronger evidence.
-
-## Load the TypeScript rules by name
-
 
 ## Clean before you commit
 
@@ -75,7 +72,7 @@ Comments need their own pass, and not from the agent that wrote them. An author 
 
 [`/remove-comments`](../../skills/remove-comments/SKILL.md) spawns the `comment-sicko` *named agent*, a read-only reviewer with a short keep list: license headers, doc comments on a public API, links that explain what code can't, behavior forced by an external dependency you can't reshape. Everything else goes. A surprise in your own code gets no such pass. The comment comes back as a refactor flag, and `/remove-comments` fixes the flags it accepts at the root cause. When a comment claims a constraint, "do not remove", the skill offers to encode the claim as a type, test, or lint. Either way, the comment comes out.
 
-The division of labor is worth keeping straight. `/deslop` cleans slop out of the code, `/clean-prose` cleans it out of prose, and `/remove-comments` hands the comments to a reviewer who didn't write them.
+The division of labor is worth keeping straight. The *code cleanup pass* cleans slop out of the code, `/clean-prose` cleans it out of prose, and `/remove-comments` hands the comments to a reviewer who didn't write them.
 
 **Pitfall:** cleanup is not optional polish. A diff with narrating comments and defensive dead weight reads as unfinished to reviewers, and the extra code is where the next bug hides. If the diff feels padded, say `deslop it` before you commit, not after review calls it out.
 

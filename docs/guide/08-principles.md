@@ -1,6 +1,6 @@
 # Steer with principle names
 
-pstack ships 24 principles as individual skills. `/instinct` reads their index at the start of every multi-step task, applies the ones the task triggers, and names each applied principle in its reply along with the decision it changed.
+instinct ships 25 principles as individual skills. `/instinct` reads their index at the start of every multi-step task, applies the ones the task triggers, and names each applied principle in its reply along with the decision it changed.
 
 You don't invoke principles. You use their names to steer. Each name points at a complete rule the agent has already read, so one phrase redirects the work more precisely than a paragraph of instructions.
 
@@ -26,7 +26,7 @@ separate before serializing shared state. give each attempt its own worktree, no
 
 Each phrase lands because the rule behind it is specific. The agent still has to say, in its reply, which decision the rule changed. A principle citation with no decision behind it means the agent named the rule without applying it.
 
-## The 24, briefly
+## The 25, briefly
 
 The core principles decide how much to build and when to rethink the design:
 
@@ -66,7 +66,7 @@ The delegation principles keep parallel work sane:
 
 And one meta principle:
 
-- [Automate Lessons](../../skills/principle-automate-lessons/SKILL.md) turns advice you've repeated twice into a lint, check, or script. [`/prevent-mistakes`](../../skills/prevent-mistakes/SKILL.md) applies it to a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct).
+- [Automate Lessons](../../skills/principle-automate-lessons/SKILL.md) turns advice you've repeated twice into a lint, check, or script. [`/prevent-mistakes`](../../skills/prevent-mistakes/SKILL.md) applies it to a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-prevent-mistakes).
 
 Don't memorize the list. Skim it now, then come back when you catch the agent doing something a name here would have prevented. That's how the vocabulary sticks.
 

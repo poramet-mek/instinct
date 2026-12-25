@@ -1,0 +1,121 @@
+# ติดตั้งและตั้งค่า
+
+การตั้งค่ามีสี่ส่วน: ติดตั้ง plugin, เลือกโมเดล, บันทึกโปรเจกต์ และตั้งทีมบน Orca ถ้าใช้ สองส่วนแรกทำครั้งเดียวต่อเครื่อง ส่วนที่สามทำครั้งเดียวต่อโปรเจกต์
+
+## 1. ติดตั้ง plugin
+
+### Claude Code
+
+```text
+/plugin marketplace add poramet-mek/instinct
+/plugin install instinct@instinct
+```
+
+หรือจาก terminal:
+
+```text
+claude plugin marketplace add poramet-mek/instinct
+claude plugin install instinct@instinct --scope user
+```
+
+อัปเดตเป็นรุ่นใหม่:
+
+```text
+claude plugin marketplace update instinct
+claude plugin update instinct@instinct --scope user
+```
+
+คำสั่งของ skill ใน Claude Code ขึ้นต้นด้วย `/instinct:` เช่น `/instinct:instinct` และ `/instinct:write-spec`
+
+### Antigravity
+
+ติดตั้งจากสำเนาที่ export ออกมา ไม่ใช่จากโฟลเดอร์ repo ที่กำลังทำงาน:
+
+```text
+git archive HEAD | tar -x -C <โฟลเดอร์ปลายทาง>
+agy plugin install <โฟลเดอร์ปลายทาง>
+```
+
+Antigravity มีงบสำหรับ skill, subagent และ workflow รวมกัน 20,000 token ถ้าเกิน ให้ติดตั้งเฉพาะ skill ที่ใช้ด้วย `node scripts/install.mjs antigravity --skills <a,b>`
+
+### เครื่องมืออื่น
+
+```text
+node scripts/install.mjs <claude|cursor|antigravity|gemini|copilot|codex> [--scope project|user] [--dir <project>] [--skills a,b] [--dry-run]
+node scripts/install.mjs <harness> --uninstall
+```
+
+script เขียน `instinct-install.json` ไว้ข้างโฟลเดอร์ skill แทนที่เฉพาะสิ่งที่มันติดตั้งไว้เอง และไม่เขียนทับ skill ที่มันไม่ได้ติดตั้ง
+
+รายละเอียดของแต่ละเครื่องมืออยู่ใน [adapter](../harness/README.md) Grok และ Pi ยังไม่มีรูปแบบการติดตั้งใน script นี้ เมื่อเป็น worker ใน Orca ทั้งสองไม่ต้องติดตั้ง เพราะใบงานสั่งให้อ่าน `worker.md` จาก path ของ plugin โดยตรง
+
+## 2. เลือกโมเดล
+
+```text
+/instinct:setup-models
+```
+
+skill นี้ตรวจโมเดลที่คุณใช้ได้ ถามงบการคิด (`small`, `medium`, `large`) แสดงแต่ละบทบาท แล้วเขียนไฟล์ config ใน Claude Code ไฟล์นี้คือ `~/.claude/rules/instinct-models.md`
+
+ไฟล์มีหนึ่งบรรทัดต่อบทบาท:
+
+```text
+feature, refactoring: opus xhigh
+bug-fix: grok:grok-4.7 high
+swarm workers: antigravity:gemini-4-neon high
+interrogate reviewers: opus high, grok:grok-4.7 high, antigravity:gemini-4-neon high
+```
+
+- ค่าที่ไม่มี `<agent>:` นำหน้า คือโมเดลของเครื่องมือที่คุณรันอยู่
+- ค่าที่เขียนเป็น `<agent>:<model>` คือ agent ค่ายอื่นที่รันเป็น worker ของ Orca
+- บรรทัดอย่าง `bug-fix S: grok:grok-4.7 medium` กำหนดโมเดลของบทบาทนั้นเฉพาะงานระดับ S
+- ลบบรรทัดใดออก บทบาทนั้นกลับไปใช้ค่าเริ่มต้น
+
+## 3. บันทึกโปรเจกต์
+
+```text
+/instinct:setup-project
+```
+
+สิ่งที่บันทึก:
+
+- ชื่อโปรเจกต์และกลุ่ม กลุ่มคือชุดโปรเจกต์ที่รายงานฉบับเดียวครอบคลุม
+- ระบบ ticket: `jira`, `lark` หรือ `none` งานที่ไม่มี ticket ใช้ `NO-TICKET`
+- ภาษาของรายงาน: `th` หรือ `en`
+- ที่เก็บเอกสารแต่ละชนิด และโฟลเดอร์อื่นที่ agent ควรอ่าน
+- คำสั่งเทสต์ของแต่ละขอบเขต: `focused`, `affected`, `full`
+
+บันทึกอยู่ที่ `~/.instinct/projects.json` นอก repo ทุก worktree ของ repo เดียวกันและทุกเครื่องมือใช้ร่วมกัน ดูบันทึกได้ด้วย:
+
+```text
+node skills/instinct/scripts/project/project.mjs show
+```
+
+ใน Claude Code hook จะพิมพ์บันทึกนี้และรายชื่องานที่ยังเปิดอยู่ให้เองเมื่อเริ่ม session, resume, clear หรือ compact รายละเอียดอยู่ใน [บันทึกโปรเจกต์ เอกสาร worklog และรายงาน](11-project-records.md)
+
+## 4. ตั้งทีมบน Orca (ถ้าใช้)
+
+Orca รัน agent หลายค่ายพร้อมกัน instinct ใช้ความสามารถนี้ส่งงานแต่ละบทบาทให้ agent ที่ config ระบุ
+
+1. ใส่ค่า `<agent>:<model> <effort>` ในบทบาทที่ต้องการให้ค่ายอื่นทำ ตามตัวอย่างในส่วนที่ 2
+2. ตรวจว่าพร้อม:
+
+   ```text
+   node skills/instinct/scripts/orca/team.mjs doctor
+   ```
+
+   คำสั่งนี้ตรวจว่าอยู่ใน Orca หรือไม่ agent แต่ละตัวติดตั้งแล้วหรือยัง และมีโมเดลที่ระบุหรือไม่ แล้วพิมพ์รายชื่อทีม
+3. สั่งงานผ่าน `/instinct:instinct` ตามปกติ captain ส่งงานให้ worker เอง แต่ละ worker ได้ worktree ของตัวเอง และ Orca ปลุก captain เมื่อ worker รายงานกลับ
+
+นอก Orca บทบาทที่ตั้งเป็นค่ายอื่นจะรันด้วยโมเดลของเครื่องมือที่คุณใช้อยู่ และ agent จะบอกหนึ่งครั้ง รายละเอียดอยู่ใน [ชั้นเสริม Orca](../harness/orca.md)
+
+## ตรวจว่าตั้งค่าครบ
+
+| ตรวจ | คำสั่ง | ผลที่ควรได้ |
+|---|---|---|
+| plugin โหลดแล้ว | `/instinct:instinct-help มี skill อะไรบ้าง` | ได้คำตอบพร้อมลิงก์ |
+| โมเดล | เปิดไฟล์ config | มีบรรทัดของบทบาทที่คุณตั้ง |
+| โปรเจกต์ | `project.mjs show` | เห็นชื่อ กลุ่ม ที่เก็บเอกสาร และคำสั่งเทสต์ |
+| ทีม Orca | `team.mjs doctor` | ทุกบรรทัดขึ้น `ok` |
+
+ถัดไป: [วิธีใช้งาน](usage.md)

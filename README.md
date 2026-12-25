@@ -1,4 +1,8 @@
-# pstack
+# instinct
+
+skills and playbooks that make a coding agent do rigorous engineering work and show its evidence. a fork of pstack, reshaped for one team's way of working: a task file for every change, steps rated S, M or L, agents from several vendors on one team, and a worklog you can report from.
+
+เอกสารภาษาไทย: [สารบัญ](./docs/README.md) · [เริ่มต้นแบบเร็ว](./docs/guide/quick-start.md) · [ติดตั้งและตั้งค่า](./docs/guide/setup.md) · [วิธีใช้งาน](./docs/guide/usage.md) · [skill ทั้งหมด](./docs/guide/skills/README.md) · [playbook ทั้งหมด](./docs/guide/playbooks/README.md)
 
 there's a growing sense that ai writes too much slop code. throughput without quality is not a goal worth having. if you want to go fast, go deep first.
 
@@ -20,7 +24,14 @@ each skill names the harness it runs in and reads its adapter under [`docs/harne
 
 inside [Orca](./docs/harness/orca.md), an extra overlay lets one session hand roles to agents from other vendors (Claude, Grok, Antigravity, ...) as Orca workers. set who plays which role with `<agent>:<model>` values in the model config file.
 
-a harness that installs plugins (Claude Code) can add this repo as a marketplace. for any harness, copy the skills, agents and docs with node 18+:
+in Claude Code, add this repo as a marketplace and install the plugin:
+
+```
+/plugin marketplace add poramet-mek/instinct
+/plugin install instinct@instinct
+```
+
+for any other harness, copy the skills, agents and docs with node 18+:
 
 ```
 node scripts/install.mjs <claude|cursor|antigravity|gemini|copilot|codex> [--scope project|user] [--dir <project>] [--skills a,b] [--dry-run]
@@ -31,14 +42,29 @@ the script writes `instinct-install.json` beside the skills folder, replaces onl
 
 ## get started
 
-two steps:
+three steps:
 
-1. run [`/setup-models`](./skills/setup-models/SKILL.md), pick a reasoning budget, and choose which models you want.
-2. use [`/instinct`](./skills/instinct/SKILL.md) whenever you're doing anything that requires rigor.
+1. run [`/setup-models`](./skills/setup-models/SKILL.md), pick a reasoning budget, and choose which models you want. once per machine.
+2. run [`/setup-project`](./skills/setup-project/SKILL.md) in each project. it records the project's name, group, ticket system, where each kind of doc lives, and its test commands, so no session searches or asks again.
+3. use [`/instinct`](./skills/instinct/SKILL.md) whenever you're doing anything that requires rigor.
 
-new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. stuck, or unsure which skill fits? ask [`/instinct-help`](./skills/instinct-help/SKILL.md).
+the [quick start](./docs/guide/quick-start.md) walks through all three with a first task (in Thai).
+
+new here? the [guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. stuck, or unsure which skill fits? ask [`/instinct-help`](./skills/instinct-help/SKILL.md).
 
 that's it. the other skills are situational, and the mode skill uses them for you as needed. out of the box, code delegates (feature, refactoring, bug fix, perf, hillclimb), prose, and judgment go to a strong model at xhigh, and no role runs above xhigh. outside a review panel, the top tier runs only when you name it or after two strong runs of the same brief fail. the default panel seats a top, a strong, and an other-vendor model. [`/setup-models`](./skills/setup-models/SKILL.md) changes any of it.
+
+## how work runs
+
+every task that changes files follows the same frame. the details are in [วิธีใช้งาน](./docs/guide/usage.md).
+
+- **a task file first.** `docs/task/<name>.md` holds the goal, the checklist, and who does and checks each step. only the lead agent edits it.
+- **steps rated S, M or L.** risk sets the level, and the level sets the model's effort, the checker, and how much of the test suite runs. an L step waits for your go. an M or L task carries a `**Stop:**` line: the measure that says done, and the budget after which the agent stops and reports.
+- **tests in three scopes.** `focused` after each unit, `affected` once at the head that is ready, `full` only at a checkpoint. a pass on the same tree is reused.
+- **docs have a map.** nine kinds of doc each have a place under `docs/`, and working files go in `.scratch/<task>/`. `docs-check.mjs` checks links, status and sign-off.
+- **a team across vendors.** inside [Orca](./docs/harness/orca.md), a role set to `<agent>:<model>` goes to that agent as a worker in its own worktree. `team.mjs doctor` checks the team and `team.mjs report` says who did what.
+- **a record to report from.** [`/log-work`](./skills/log-work/SKILL.md) reads commits, task files and the Orca ledger, and [`/write-report`](./skills/write-report/SKILL.md) writes a daily, weekly, monthly or release report from them in Thai or English.
+- **a closing check.** when a task ends, the lead gives at most three suggestions the work revealed, such as a file fixed three times in 90 days. advice, never a gate.
 
 ## usage
 
@@ -120,7 +146,7 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | skill | use it when |
 |---|---|
 | [`/instinct`](./skills/instinct/SKILL.md) | default entry point for any non-trivial task. |
-| [`/instinct-help`](./skills/instinct-help/SKILL.md) | you're new to pstack, or unsure which skill, playbook, or principle fits. finds out what you're trying to do, answers that part, and hands you a prompt to type. runs only when you type `/instinct-help`. |
+| [`/instinct-help`](./skills/instinct-help/SKILL.md) | you're new to instinct, or unsure which skill, playbook, or principle fits. finds out what you're trying to do, answers that part, and hands you a prompt to type. runs only when you type `/instinct-help`. |
 | [`/write-spec`](./skills/write-spec/SKILL.md) | the requirement is unclear, code is ported from another project, or the work spans several PRs: interviews you in rounds and writes `docs/specs/<name>.md`. |
 | [`/restate-goal`](./skills/restate-goal/SKILL.md) | you want the agent to play back your goal and the problem before it starts. runs only when you type `/restate-goal`. |
 | [`/sharpen-prompt`](./skills/sharpen-prompt/SKILL.md) | you want a prompt made deeper, not bigger, before you send it: what a top professional would do that you didn't ask for, the raw material they'd start from, their methods and tools, and an outside check that the result is right. hands back the rewritten prompt, which asks the agent to prototype any choice an experiment can settle and leaves product and preference choices to you. doesn't do the task. runs only when you type `/sharpen-prompt`. |
@@ -129,13 +155,14 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | [`/explain-history`](./skills/explain-history/SKILL.md) | you want to know why something was built this way. answers from the record, not the code: the commits and pr discussions that introduced it and each later change, and other sources when that trail is thin. cites what the authors wrote, marks its own inferences, and says what the record does not answer. |
 | [`/recall-history`](./skills/recall-history/SKILL.md) | you're starting or resuming work and want your recent context on a topic rebuilt from your own chat history and the shared record, handed back as a tight current-state brief. |
 | [`/catch-up`](./skills/catch-up/SKILL.md) | you want what changed in this chat since your last message, in plain words and small visuals, with every item waiting on you listed and decidable from the reply alone, even when that makes the reply long. |
+| [`/find-better-architecture`](./skills/find-better-architecture/SKILL.md) | you want to know what to refactor first. surveys the codebase for architecture that makes change hard, ranks the candidates by evidence from history, and turns the chosen one into a spec and a refactoring task. |
 | [`/check-impact`](./skills/check-impact/SKILL.md) | you have a small-looking change and want to know what else it could break, with the one fact it's safe because of proven by running code, not asserted. |
 | [`/design-code`](./skills/design-code/SKILL.md) | you're about to write code that crosses a function boundary and want the caller's usage, types, and module shape settled first. |
 | [`/compare-solutions`](./skills/compare-solutions/SKILL.md) | you want N parallel attempts at the same thing, then to grab the best parts of each. |
 | [`/fan-out-work`](./skills/fan-out-work/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
 | [`/stress-test`](./skills/stress-test/SKILL.md) | you have a diff and want different models to try to break it, keeping only findings a run proves. |
 | [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
-| [`/setup-models`](./skills/setup-models/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config rule. |
+| [`/setup-models`](./skills/setup-models/SKILL.md) | you want to pick which models instinct uses per role. detects your models and writes a config rule. |
 | [`/setup-project`](./skills/setup-project/SKILL.md) | a project is new to instinct. records its name, group, ticket system, where each kind of doc lives, and its test commands, so no session searches or asks again. |
 | [`/learn-lessons`](./skills/learn-lessons/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/prevent-mistakes`](./skills/prevent-mistakes/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes, fixes each at the highest level that works (architecture, then types, lint, and ci, then tests, with docs last), and keeps a table pairing each rule with what enforces it. |
@@ -211,18 +238,18 @@ help:              /instinct-help which skill should i use to review this branch
 
 [`/instinct`](./skills/instinct/SKILL.md) runs in the chat that receives it. that chat owns the playbook, the todo list, and every subagent spawn.
 
-pstack also ships the [`poteto-agent`](./agents/poteto-agent.md) named agent as the wrapper for delegates spawned during a run. it reads `instinct` in full, including its inline principles index, before doing any work. substituting a general subagent skips that read and drifts. do not spawn `poteto-agent` to run the playbook itself.
+instinct also ships the [`poteto-agent`](./agents/poteto-agent.md) named agent as the wrapper for delegates spawned during a run. it reads `instinct` in full, including its inline principles index, before doing any work. substituting a general subagent skips that read and drifts. do not spawn `poteto-agent` to run the playbook itself.
 
 [`/instinct`](./skills/instinct/SKILL.md) and the [`poteto-agent`](./agents/poteto-agent.md) named agent route through the same wrapper.
 
-pstack also ships [Comment Sicko](./agents/comment-sicko.md), a read-only comment reviewer available as the named agent `comment-sicko`. usually invoke it through [`/remove-comments`](./skills/remove-comments/SKILL.md), not directly.
+instinct also ships [Comment Sicko](./agents/comment-sicko.md), a read-only comment reviewer available as the named agent `comment-sicko`. usually invoke it through [`/remove-comments`](./skills/remove-comments/SKILL.md), not directly.
 
 ## principles
 
-twenty-four short skills, one principle each. `instinct` indexes them inline and reads that index at task start. the standalone files are there so other skills can reference a principle by name, and so the index can point at the full rule for each.
+twenty-five short skills, one principle each. `instinct` indexes them inline and reads that index at task start. the standalone files are there so other skills can reference a principle by name, and so the index can point at the full rule for each.
 
 <details>
-<summary>all twenty-four principles</summary>
+<summary>all twenty-five principles</summary>
 
 | principle | group | rule |
 |---|---|---|
@@ -266,13 +293,13 @@ each adapter names your harness's equivalent. where there is none, the agent doe
 
 ## why are there no planning skills?
 
-if your harness has a plan mode, it works with pstack. but planning is not the default here. the best spec is code. if you do want to make a plan, [`/instinct`](./skills/instinct/SKILL.md) covers it, but it's not a default. 
+if your harness has a plan mode, it works with instinct. but planning is not the default here. the best spec is code. if you do want to make a plan, [`/instinct`](./skills/instinct/SKILL.md) covers it, but it's not a default. 
 
 ## make it yours
 
 `instinct` is my style. you may not want exactly that.
 
-type [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `instinct`.
+type [`/create-personal-mode`](./skills/create-personal-mode/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through instinct underneath. you keep instinct as the base and end up with your own routing skill alongside `instinct`.
 
 models are configurable too. type [`/setup-models`](./skills/setup-models/SKILL.md). it detects the models you have access to and writes a small always-applied rule mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the rule is absent, so you override only what you want.
 
