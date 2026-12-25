@@ -16,7 +16,7 @@ playbook ในหน้านี้พางานจาก diff ไปถึ�
 2. ทำงานใน git worktree ที่แตกจาก trunk และไม่ปนงานอื่น
 3. จัดงานเป็น commit เล็กที่ลงได้ทีละตัว และเก็บกวาด diff ก่อน commit ถ้า diff แตะเอกสาร ให้รัน `docs-check.mjs` แล้วแก้ทุก error
 4. เขียนชื่อ PR แบบ `type(scope): subject` และคำอธิบายไม่เกิน 40 บรรทัด ตามหัวข้อ Why, What changed, Scope, Tradeoffs, Blast Radius และ Verification หัวข้อที่ว่างให้ตัดออก
-5. เปิด PR ในสถานะ ready ไม่ใช่ draft งานต่อเนื่องให้ซ้อนเป็น PR ใหม่บน branch ก่อนหน้า
+5. เปิด PR ในสถานะ ready ไม่ใช่ draft งานต่อเนื่องให้ซ้อนเป็น PR ใหม่บน branch ก่อนหน้า มีสองกรณีที่ต่างออกไป: โปรเจกต์ที่เป็น `mode: auto` เปิดเป็น draft และใส่คำถามที่ยังเปิดอยู่ไว้ใต้หัวข้อ `## Open questions` ส่วน repo ที่ไม่มี remote จะไม่เปิด PR และบอกชื่อ branch กับ commit ล่าสุดในคำตอบ
 6. เมื่อทุก PR ของงาน merge แล้ว ตั้งสถานะงานเป็น `done` และรัน `docs-check.mjs index`
 
 **skill ที่เรียกใช้:** ไฟล์นี้ไม่ได้ระบุชื่อ skill กฎใน `SKILL.md` ให้ใช้ `remove-comments` ก่อนรีวิว และ `write-docs` กับคำอธิบาย PR และ commit message

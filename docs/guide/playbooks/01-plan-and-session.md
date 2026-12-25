@@ -17,7 +17,7 @@ playbook สามตัวในหน้านี้ดูแล task file ต
 5. เพิ่มช่องดูแลการตรวจตามที่เข้าเงื่อนไข เช่น เพิ่มไฟล์ของฟีเจอร์ใน verification skill หรือรันการตรวจเชิงรูปนัยที่ครอบโค้ดส่วนนั้นอีกครั้ง **รอผู้ใช้:** โปรเจกต์ที่ยังไม่มี verification skill lead ถามหนึ่งครั้งว่าจะสร้างหรือไม่
 6. ระบุคำสั่งเทสต์ของแต่ละชั้น PR นับว่าตรวจแล้วเมื่อช่อง unit, live และ perf ครบ **รอผู้ใช้:** PR ที่เปลี่ยนวิธีโต้ตอบกับผู้ใช้ต้องได้รับการรีวิวก่อน merge
 7. ตั้ง `status` ในส่วนหัวของไฟล์ รัน `docs-check.mjs index` ให้เขียนสารบัญงาน แล้ว commit ทั้งสองไฟล์
-8. งาน PR เดียวเข้า playbook ที่ตรงต่อทันที **รอผู้ใช้:** ถ้ามีขั้นระดับ `L` lead แสดงตาราง Team และรอคำอนุมัติ ถ้ามีหลาย PR lead ส่งที่อยู่ของ task file แล้วหยุดจนผู้ใช้สั่งเริ่ม
+8. งาน PR เดียวเข้า playbook ที่ตรงต่อทันที **รอผู้ใช้:** ถ้ามีขั้นระดับ `L` lead แสดงตาราง Team และรอคำอนุมัติ ถ้ามีหลาย PR lead ส่งที่อยู่ของ task file แล้วหยุดจนผู้ใช้สั่งเริ่ม ในโปรเจกต์ที่เป็น `mode: auto` lead ไม่รอคำอนุมัติ: งาน PR เดียวที่มีขั้นระดับ `M` หรือ `L` รันใน Autonomous run งานหลาย PR รันใน Autopilot-stack และคำถามทุกข้อเข้าคิวตาม[หน้าทำงานโดยไม่ต้องเฝ้า](../unattended.md)
 
 **skill ที่เรียกใช้:** `write-spec`, `create-verification-skill`, `maintain-verification-skill`, `create-formal-verification-skill`, `maintain-formal-verification-skill`, `log-work` หลักการที่อ้างคือ `principle-copy-existing-code-first`, `principle-small-verified-steps`, `principle-go-straight-to-target` และ `principle-avoid-shared-writes`
 
