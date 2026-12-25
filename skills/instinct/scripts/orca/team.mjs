@@ -68,6 +68,8 @@ async function doctor(roles, file) {
   return bad ? 1 : 0;
 }
 
+const refusedEffort = (r) => r.json?.ok === false && /does not support effort/i.test(r.json.error?.message || "");
+
 async function start(roles, o) {
   if (!o.role || !o.brief) fail(USAGE);
   if (!lib.inOrca()) fail("not inside Orca, so no worker can start. Use this harness's own subagents and the role's default model, and tell the user in one line.");
@@ -124,12 +126,18 @@ async function start(roles, o) {
   let failed = 0;
   for (let i = 0; i < jobs.length; i += MAX_PARALLEL) {
     await Promise.all(jobs.slice(i, i + MAX_PARALLEL).map(async (j) => {
-      const r = await lib.orca(j.argv, { timeout: 180000 });
+      let r = await lib.orca(j.argv, { timeout: 180000 });
+      // Orca can list an effort for a model and still refuse it at start. That refusal starts nothing, so a lower effort is safe to try.
+      const at = j.argv.indexOf("--effort") + 1;
+      for (let lower; at && refusedEffort(r) && (lower = lib.lowerEffort(j.argv[at])); r = await lib.orca(j.argv, { timeout: 180000 })) {
+        console.log(`note: Orca refused ${j.seat.model} at ${j.argv[at]}; starting it at ${lower}`);
+        j.argv[at] = lower;
+      }
       const got = r.json?.result || {};
       const dispatch = got.dispatchId || got.dispatch?.id || got.worker?.dispatchId || null;
       const ok = r.exit === 0 && r.json?.ok === true;
       if (!ok) failed++;
-      await lib.appendLedger({ kind: "worker", role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: j.seat.effort, title: j.title, dispatch, started: ok });
+      await lib.appendLedger({ kind: "worker", role: o.role, level, agent: j.seat.agent, model: j.seat.model, effort: at ? j.argv[at] : null, title: j.title, dispatch, started: ok });
       console.log(`\n== ${j.title}: ${ok ? `started, dispatch ${dispatch}` : "NOT CONFIRMED"}`);
       if (!ok) console.log(r.json ? JSON.stringify(r.json, null, 1) : lib.orcaError(r));
       else if (got.next) console.log(`next: ${typeof got.next === "string" ? got.next : JSON.stringify(got.next)}`);

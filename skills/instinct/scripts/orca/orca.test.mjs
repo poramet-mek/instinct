@@ -37,6 +37,7 @@ if (a[1] === "installed") out({ agents: [{ id: "claude" }, { id: "grok" }, { id:
 else if (a[1] === "models") out({ models: a[3] === "grok" ? [{ id: "grok-4.7", efforts: ef("low", "medium", "high") }] : [{ id: "gem", efforts: [] }] });
 else if (a[1] === "worker-start") {
   fs.appendFileSync(${JSON.stringify(LOG)}, JSON.stringify(a) + "\\n");
+  if (process.env.STUB_REFUSE_EFFORT === a[a.indexOf("--effort") + 1]) { console.log(JSON.stringify({ ok: false, error: { code: "invalid_argument", message: "Agent grok model grok-4.7 does not support effort " + process.env.STUB_REFUSE_EFFORT + "." } })); process.exit(1); }
   if (process.env.STUB_FAIL) { console.log(JSON.stringify({ ok: false, error: { message: "agent_readiness" } })); process.exit(1); }
   out({ dispatchId: "ctx_" + a[a.indexOf("--agent") + 1] });
 } else if (a[1] === "worker-list") out({ workers: [{ dispatchId: "ctx_grok", state: "succeeded" }] });
@@ -155,6 +156,14 @@ test("a start that fails is reported once, never retried", () => {
   assert.equal(r.calls.length, 1);
   assert.match(r.text, /NOT CONFIRMED[\s\S]*Do not rerun/);
 });
+test("an effort Orca lists but refuses at start is lowered one step, and the report shows what ran", () => {
+  const r = team(["start", "--role", "bug-fix", "--brief", BRIEF], { env: { ...inside, STUB_REFUSE_EFFORT: "high" } });
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(r.calls.map((c) => opt(c, "--effort")), ["high", "medium"]);
+  assert.match(r.text, /note: Orca refused grok-4\.7 at high; starting it at medium/);
+  assert.match(team(["report"], { cwd: r.cwd }).text, /bug-fix \| - \| grok \| grok-4\.7 medium \| succeeded/);
+});
+
 test("outside Orca start refuses and doctor says why", () => {
   assert.match(team(["start", "--role", "bug-fix", "--brief", BRIEF], { env: outside }).text, /not inside Orca/);
   const d = team(["doctor"], { env: outside });
