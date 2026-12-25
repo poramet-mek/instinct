@@ -15,7 +15,7 @@ This skill uses neutral capability words (subagent, read-only, background, isola
 3. Unknown harness, or a word with no row → use the fallback rules in `../../docs/harness/README.md`, and say which harness you assumed.
 4. `ORCA_CLI_COMMAND` or `ORCA_TERMINAL_HANDLE` is set in your shell → you run inside Orca. Also read `../../docs/harness/orca.md`. Its rows and rules win over the adapter, the playbooks, and the fallback rules.
 
-5. Run `node scripts/project/project.mjs show`, with the path taken from this file's folder. It prints this project's name, group, and ticket system, where each kind of doc lives, what else to read, and its test commands. Read the places it names before you plan. On `not registered`, use the defaults in `references/docs-map.md`, say so once, and suggest the **setup-project** skill.
+5. Run `node scripts/project/project.mjs show`, with the path taken from this file's folder, unless this session already shows a block that starts `instinct project record` (a hook prints it where the *harness* runs hooks). It prints this project's name, group, and ticket system, where each kind of doc lives, what else to read, and its test commands. Read the places it names before you plan. On `not registered`, use the defaults in `references/docs-map.md`, say so once, and suggest the **setup-project** skill.
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 

@@ -217,3 +217,53 @@ test("a pass is reused only for the same clean tree, and a wider tier covers a n
   assert.match(run("test-runs.mjs", ["stats"], root).stdout, /affected\s+median [\d.]+s over 1 run/);
   assert.equal(git(root, "status", "--porcelain").trim(), "", "the record lives inside .git and never shows as a change");
 });
+
+test("the session hook prints the record and the open tasks, and stays silent for a project nobody recorded", () => {
+  const hook = (cwd, extra = {}) => spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", source: "resume", cwd, ...extra }) });
+  const root = repo("hooked", {
+    "docs/task/pay.md": "---\ntype: task\nstatus: in progress\nticket: PAY-7\n---\n\n# Pay\n\n**Goal:** charge the card once.\n",
+    "docs/task/old.md": "---\ntype: task\nstatus: done\n---\n\n# Old\n\n**Goal:** finished long ago.\n",
+    "docs/task/wait.md": "---\ntype: task\nstatus: blocked\n---\n\n# Wait\n\n**Goal:** needs the client's answer.\n",
+  });
+  const silent = hook(root);
+  assert.equal(silent.status, 0);
+  assert.equal(silent.stdout, "", "nothing recorded, nothing said");
+
+  assert.equal(run("project.mjs", ["set", "--name", "hooked", "--group", "shop", "--tracker", "jira", "--lang", "th", "--test", "full=npm test", "--read", "docs/confirmed=answers the client signed off"], root).status, 0);
+  const wt = path.join(tmp, "hooked wt");
+  git(root, "worktree", "add", "-q", "-b", "side", wt);
+  const said = hook(wt);
+  assert.equal(said.status, 0, said.stderr);
+  const out = JSON.parse(said.stdout).hookSpecificOutput;
+  assert.equal(out.hookEventName, "SessionStart");
+  const text = out.additionalContext;
+  assert.match(text, /^instinct project record: hooked \(group shop, tickets jira, report language th\)/);
+  assert.match(text, /task docs\/task, adr docs\/adr \(none yet\)/);
+  assert.match(text, /also read: docs\/confirmed \(answers the client signed off\)/);
+  assert.match(text, /tests: focused = not recorded, affected = not recorded, full = npm test/);
+  assert.match(text, /- docs\/task\/pay\.md \[in progress, PAY-7\] charge the card once\./);
+  assert.match(text, /- docs\/task\/wait\.md \[blocked, NO-TICKET\]/);
+  assert.ok(!/old\.md/.test(text), "a done task is not open");
+  assert.equal(hook(wt, { agent_id: "a1" }).stdout, "", "a subagent gets nothing");
+  const broken = spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: "not json" });
+  assert.equal(broken.status, 0, "a bad payload never blocks the session");
+  assert.match(broken.stdout, /instinct project hook skipped/);
+});
+
+test("docs-check asks an open task rated M or L for its Stop line", () => {
+  const head = (status) => `---\ntype: task\nstatus: ${status}\n---\n\n# T\n\n**Goal:** g.\n\n`;
+  const table = "| Step | Level | Why | Who | Check | Done by |\n|---|---|---|---|---|---|\n| 1 | M | spans parts | opus | verifier | |\n";
+  const root = repo("stops", {
+    "docs/task/table.md": head("in progress") + table,
+    "docs/task/line.md": head("open") + "**Team:** L, refund code, opus xhigh, checked by the panel, done by\n",
+    "docs/task/small.md": head("open") + "**Team:** S, clear scope, grok, checked by tests, done by\n",
+    "docs/task/has.md": head("open") + "**Stop:** tests green, 3 rounds per step.\n\n" + table,
+    "docs/task/finished.md": head("done") + table,
+  });
+  assert.equal(run("docs-check.mjs", ["index"], root).status, 0);
+  const out = run("docs-check.mjs", [], root).stdout;
+  assert.match(out, /warning: docs\/task\/table\.md: a step is rated M or L but no line starts "\*\*Stop:\*\*"/);
+  assert.match(out, /warning: docs\/task\/line\.md: a step is rated M or L/);
+  assert.ok(!/small\.md|has\.md|finished\.md/.test(out));
+  assert.match(out, /^0 errors, 2 warnings/m);
+});

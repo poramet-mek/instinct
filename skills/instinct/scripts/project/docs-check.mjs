@@ -11,6 +11,8 @@ const TASK_STATUS = ["open", "in progress", "blocked", "done"];
 // Types whose files carry frontmatter. A guide and the architecture doc carry none.
 const TYPED = ["spec", "task", "adr", "brief", "research"];
 const NEEDS_SIGNOFF = ["spec", "adr"];
+// A Team table row, or the one-line Team form, that rates a step M or L.
+const RATED_HIGH = /^\|[^|\n]*\|\s*[ML]\s*\||^\*\*Team:?\*\*:?\s*[ML]\b/m;
 
 const posix = (p) => p.replace(/\\/g, "/");
 function markdownUnder(root, place) {
@@ -54,12 +56,14 @@ export function check(root, project, strict = false) {
 
   for (const type of TYPED) {
     for (const file of markdownUnder(root, map[type]).filter((f) => !isIndex(f))) {
-      const fm = lib.frontmatter(fs.readFileSync(path.join(root, file), "utf8"));
+      const text = fs.readFileSync(path.join(root, file), "utf8");
+      const fm = lib.frontmatter(text);
       if (!fm) { soft.push(`${file}: no frontmatter. Add "type: ${type}" and a status, per docs-map.md.`); continue; }
       if (fm.type !== type) errors.push(`${file}: type is "${fm.type ?? ""}" but the file sits in the ${type} place. Set "type: ${type}" or move the file.`);
       const allowed = type === "task" ? TASK_STATUS : DOC_STATUS;
       if (!allowed.includes(fm.status)) errors.push(`${file}: status "${fm.status ?? ""}" is not one of ${allowed.join(", ")}.`);
       if (NEEDS_SIGNOFF.includes(type) && fm.status === "accepted" && !(fm.accepted_by && fm.accepted_on)) errors.push(`${file}: status is accepted but accepted_by or accepted_on is missing. Only a person accepts a doc: record the name and the date.`);
+      if (type === "task" && fm.status !== "done" && RATED_HIGH.test(text) && !/^\*\*Stop:?\*\*/m.test(text)) warnings.push(`${file}: a step is rated M or L but no line starts "**Stop:**". Name the measure and the budget, per plan-task.md.`);
       if (fm.supersedes && !fs.existsSync(path.resolve(root, path.dirname(file), fm.supersedes)) && !fs.existsSync(path.join(root, fm.supersedes))) errors.push(`${file}: supersedes "${fm.supersedes}", which does not exist.`);
     }
   }

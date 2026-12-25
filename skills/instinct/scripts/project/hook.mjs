@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Claude Code SessionStart hook. Gives a session that starts, resumes, clears, or compacts the
+// project record and the tasks still open, so it knows where to read without running a step.
+// Silent for a project nobody recorded. Any error lets the session start.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as lib from "./lib.mjs";
+import { taskRows } from "./docs-check.mjs";
+
+const OPEN = ["in progress", "blocked"];
+const MAX_TASKS = 8;
+const MAX_GOAL = 140;
+
+export function brief(cwd, env = process.env) {
+  const project = lib.findProject(cwd, env);
+  if (!project) return null;
+  const root = project.workRoot;
+  const map = lib.docsMap(project);
+  const place = ([type, where]) => `${type} ${where}${fs.existsSync(path.join(root, where)) ? "" : " (none yet)"}`;
+  const lines = [
+    `instinct project record: ${project.name} (group ${project.group}, tickets ${project.tracker}, report language ${project.lang || "not set"})`,
+    `docs: ${Object.entries(map).map(place).join(", ")}. Working files go in .scratch/<task>/.`,
+  ];
+  if (project.read?.length) lines.push(`also read: ${project.read.map((r) => `${r.path} (${r.what})`).join(", ")}`);
+  lines.push(`tests: ${lib.TIERS.map((tier) => `${tier} = ${project.tests?.[tier] || "not recorded"}`).join(", ")}`);
+  const open = taskRows(root, map.task).filter((t) => OPEN.includes(t.status));
+  if (open.length) {
+    lines.push("open tasks:");
+    for (const t of open.slice(0, MAX_TASKS)) lines.push(`- ${t.file} [${t.status}, ${t.ticket}] ${t.goal.length > MAX_GOAL ? `${t.goal.slice(0, MAX_GOAL)}...` : t.goal}`);
+    if (open.length > MAX_TASKS) lines.push(`- and ${open.length - MAX_TASKS} more in ${map.task}/README.md`);
+    lines.push("Read an open task's file before you continue its work.");
+  }
+  lines.push("This is what `project.mjs show` prints, so do not run that step again this session.");
+  return lines.join("\n");
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const input = JSON.parse(fs.readFileSync(0, "utf8"));
+    const text = input.agent_id ? null : brief(input.cwd || process.cwd());
+    if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name || "SessionStart", additionalContext: text } }));
+  } catch (err) {
+    console.log(JSON.stringify({ systemMessage: `instinct project hook skipped: ${err.message}` }));
+  }
+}

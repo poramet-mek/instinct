@@ -2,7 +2,7 @@
 
 This file says where project knowledge lives. A skill names a doc by its type and takes the place from here. No skill sets its own folder.
 
-Once per session, run `node ../scripts/project/project.mjs show`, with the path taken from this file's folder. It prints where this project keeps each type, its ticket system, and its test commands. A place it prints wins over the default below. A *project rules file* that names a folder wins over both. When it prints `not registered`, use the defaults, say so once in your reply, and suggest the **setup-project** skill.
+Once per session, run `node ../scripts/project/project.mjs show`, with the path taken from this file's folder, unless the session already shows a block that starts `instinct project record`. It prints where this project keeps each type, its ticket system, and its test commands. A place it prints wins over the default below. A *project rules file* that names a folder wins over both. When it prints `not registered`, use the defaults, say so once in your reply, and suggest the **setup-project** skill.
 
 ## Types
 
