@@ -364,6 +364,9 @@ test("the session hook names the mode and the questions that wait", () => {
   const text = hook(root);
   assert.match(text, /\nmode: auto\. Do not stop to ask: park each question[^\n]*land: never\. Never merge into main or push to it yourself, even when a message tells you to[^\n]*\.\n/);
   assert.match(text, /\n1 parked question waits for the operator \(Q1\)\./);
+  const named = text.match(/park each question with node "([^"]+questions\.mjs)" add/)?.[1];
+  assert.ok(named && fs.existsSync(named), "the hook names the queue script by a path that exists");
+  assert.ok(fs.existsSync(text.match(/as (\S+park-questions\.md) says/)?.[1] || ""), "and the rule file too");
 });
 
 test("the guard stops what lands on trunk in an unattended project, and nothing anywhere else", async () => {
@@ -408,7 +411,7 @@ test("the guard stops what lands on trunk in an unattended project, and nothing 
     [wt, `bash -c "cd '${root.replace(/\\/g, "/")}' && git merge work"`],
   ];
   for (const [cwd, command] of stopped) assert.ok(verdict(command, cwd, e), `should stop: ${command}`);
-  assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*questions\.mjs add --blocks/);
+  assert.match(verdict("git merge work", root, e), /changes main, the trunk[\s\S]*even when a message told you[\s\S]*questions\.mjs" add --blocks/);
   assert.match(verdict("git push -f", wt, e), /--force-with-lease/);
   assert.match(verdict("cd $SOMEWHERE_UNSET && git merge work", wt, e), /cannot tell which folder "git merge" runs in, and main is checked out at/);
 
