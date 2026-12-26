@@ -9,6 +9,7 @@ Run this when a task that changed files is ending, before the final reply. It lo
 | A lesson from this session will still hold in six months | Read your own chat | **learn-lessons** |
 | The diff changes a name, flag, or path that a doc mentions | Search the docs and the README for it | Name the lines to update. Fix them now when the edit is small |
 | The task made a choice that is hard to undo, and no ADR records it | The test in `adr-template.md` | Write the ADR |
+| `node ../scripts/project/test-runs.mjs since` prints `DUE` on trunk | Its own list of what landed | The Integration check playbook, by an agent that wrote none of it |
 | A step took more than one round | The Done by column | Say that its level was rated too low |
 | The newest period report for this project group is older than seven days | `node ../scripts/project/worklog.mjs last-report` | **write-report** for the week |
 

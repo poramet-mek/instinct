@@ -18,7 +18,7 @@
    When an earlier mantra meets the target, stop.
 3. Plan the fix from the trace. If it crosses a function boundary, `design-code` first. Delegate implementation to a subagent using your configured perf-issue model (default `strong xhigh`). Pick each subagent's reasoning level for the job, per the Subagents section. Review the diff. Capture a post-fix trace.
    Apply the **small-verified-steps** principle skill, verifying each attempt before trying the next.
-4. Parse and compare the artifacts (JSON to sqlite, diff). "Inconclusive" or wrong-surface is not a pass. Flag it.
+4. Prove the fix with the **prove-change** skill. Two rows: speed for the path you traced, and structure only for what that path returns, because a faster wrong answer is not a fix. Parse and compare the artifacts (JSON to sqlite, diff). "Inconclusive" or wrong-surface is not a pass. Flag it. Then run the test tiers the step's level calls for, per `references/test-scope.md`, and stop there.
 5. Cite the measurement in the PR.
 6. Run **Opening a PR**.
 

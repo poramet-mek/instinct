@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Find what a change breaks somewhere else, before it ships. Use for "blast radius of X", "what could this break", or reviewing a small diff you don't trust yet.
 
-Companion to `explain-code` and `explain-history`. `explain-code` tells you what the code does. `explain-history` tells you why it's shaped that way. Blast radius tells you what it breaks somewhere else.
+Companion to `explain-code` and `explain-history`. `explain-code` tells you what the code does. `explain-history` tells you why it's shaped that way. Blast radius tells you what it breaks somewhere else. `prove-change` shows that the spot you changed works. A risk you confirm here becomes one more spot on its list.
 
 Listing the callers is not the job. The agent can grep those in a second. The job is the breakage grep won't show you.
 

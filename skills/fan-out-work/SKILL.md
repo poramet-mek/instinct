@@ -28,7 +28,7 @@ Spawn all N workers *in parallel* as *general subagents*, each in the *backgroun
 
 When a worker must start from a non-default pushed branch, name it as the *base branch*.
 
-Every brief stands alone. Include the goal, scope, exact slice or race arm, how to verify, and what to report. Reports use `PASS`, `ISSUES`, or `BLOCKED` with evidence. A worker that can prove a defect reports `ISSUES` and lists every issue it can prove, not only the first.
+Every brief stands alone. Include the goal, scope, exact slice or race arm, how to verify, and what to report. A worker that changes code verifies the spots it changed, per the **prove-change** skill. Checking that all the slices work together is one job for one agent, after they are merged. Reports use `PASS`, `ISSUES`, or `BLOCKED` with evidence. A worker that can prove a defect reports `ISSUES` and lists every issue it can prove, not only the first.
 
 If a worker drops out, proceed with N-1 and note it.
 

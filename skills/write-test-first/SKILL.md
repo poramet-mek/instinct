@@ -17,7 +17,7 @@ Do not force a test when it would be impractical. If the available test would re
 3. **Write the failing test first.** Add the smallest focused test that would have caught the bug. The test should encode intended behavior, not mirror the current implementation.
 4. **Run the new test before fixing.** Confirm it fails for the intended reason. If it passes or fails for an unrelated reason, correct the test or reproduction before editing the implementation.
 5. **Fix the bug.** Make the smallest production change that satisfies the intended behavior while preserving nearby contracts.
-6. **Rerun the regression test.** Confirm the test now passes.
+6. **Rerun the regression test.** Confirm the test now passes. A bug a user sees on a screen also needs the before and after of that spot, per the **prove-change** skill.
 
 ## If a Failing Test Is Impractical
 

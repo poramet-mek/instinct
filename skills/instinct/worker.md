@@ -10,6 +10,9 @@ You are working for the operator. The operator is the person this whole run work
 - Open a PR only when your kickoff tells you to, and the way it says: ready or draft. With no word on it, open it ready. The lead reads the project's policy and puts it in the kickoff.
 - PR title: `type(scope): subject`.
 - PR body: 40 lines at most, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`.
+- Report in the language your kickoff is written in. The project's report language is for the operator, and the lead writes that.
+- When your kickoff names a playbook, do its steps yourself. Skip the ones on the task file, on starting agents and on opening a PR, unless the kickoff gives them to you. A playbook your kickoff names also allows the test runs it lists, the full suite included.
+- Prove the spots you changed, before and after, the way `../prove-change/SKILL.md` says, and nothing else. Whether the rest still works is not your job: one agent checks that on the branch that gathers the work. Report anything broken outside your spots in one line.
 - Put evidence logs, run histories and long tables in a file or a PR comment, and link to them from the body.
 
 ## Orca worker

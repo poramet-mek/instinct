@@ -1,6 +1,6 @@
 # Skill ทั้งหมดของ instinct
 
-skill คือไฟล์ `SKILL.md` หนึ่งไฟล์ที่บอก agent ว่างานชนิดหนึ่งต้องทำอย่างไร plugin `instinct` มี 62 skill เป็น skill ทำงาน 37 ตัว และ principle ที่มีกฎเดียวอีก 25 ตัว หน้านี้บอกเป้าหมายของทุกตัวในหนึ่งบรรทัด กดชื่อ skill เพื่ออ่านว่าใช้เมื่อใด ทำอะไร และได้อะไรกลับมา
+skill คือไฟล์ `SKILL.md` หนึ่งไฟล์ที่บอก agent ว่างานชนิดหนึ่งต้องทำอย่างไร plugin `instinct` มี 64 skill เป็น skill ทำงาน 39 ตัว และ principle ที่มีกฎเดียวอีก 25 ตัว หน้านี้บอกเป้าหมายของทุกตัวในหนึ่งบรรทัด กดชื่อ skill เพื่ออ่านว่าใช้เมื่อใด ทำอะไร และได้อะไรกลับมา
 
 ใน Claude Code พิมพ์ `/instinct:<name>` ตามด้วยสิ่งที่ต้องการ เช่น `/instinct:explain-code do we dedupe notifications?` ถ้าคัดลอก skill ไปไว้ใน `.claude/skills/` แทนการติดตั้ง plugin ให้พิมพ์ `/<name>` เอกสารชุดนี้เขียนชื่อแบบสั้นโดยไม่มี `instinct:` เครื่องมืออื่นดูที่ [docs/harness](../../harness/README.md)
 
@@ -62,6 +62,7 @@ skill คือไฟล์ `SKILL.md` หนึ่งไฟล์ที่บ�
 
 | skill | เป้าหมาย | ใครเรียก |
 |---|---|---|
+| [`/prove-change`](./04-build-and-verify.md#prove-change) | ตรวจเฉพาะจุดที่แก้ด้วยวิธีที่ตรงกับชนิดของจุดนั้น เทียบก่อนกับหลัง | ทั้งสองแบบ |
 | [`/write-test-first`](./04-build-and-verify.md#write-test-first) | พิสูจน์บั๊กด้วย test ที่ล้มก่อน แล้วจึงแก้ | ทั้งสองแบบ |
 | [`/stress-test`](./04-build-and-verify.md#stress-test) | ให้หลายโมเดลพยายามทำให้พัง และเก็บเฉพาะปัญหาที่รันแล้วเห็นจริง | ทั้งสองแบบ |
 | [`/check-benchmark`](./04-build-and-verify.md#check-benchmark) | กันการรายงานหรือตัดสินใจจากตัวเลขที่วัดผิด | ทั้งสองแบบ |
@@ -81,8 +82,9 @@ skill คือไฟล์ `SKILL.md` หนึ่งไฟล์ที่บ�
 | [`/clean-prose`](./05-write-and-record.md#clean-prose) | ตัดสำนวน AI และคำที่ไม่บอกอะไรออกจากข้อความ | ทั้งสองแบบ |
 | [`/write-docs`](./05-write-and-record.md#write-docs) | เขียนเอกสารที่อ่านเข้าใจในรอบเดียว | ทั้งสองแบบ |
 | [`/log-decisions`](./05-write-and-record.md#log-decisions) | ทิ้งบันทึกการตัดสินใจไว้ให้ตรวจงานที่ agent ทำเอง | ทั้งสองแบบ |
-| [`/log-work`](./05-write-and-record.md#log-work) | ตอบได้ว่าทำอะไร ทำไม และได้ผลอะไร โดยแทบไม่ต้องจดเอง | ทั้งสองแบบ |
+| [`/log-work`](./05-write-and-record.md#log-work) | จดงานทุกชิ้นตอนจบ แล้วตอบได้ว่าทำอะไร ทำไม และได้ผลอะไร | ทั้งสองแบบ |
 | [`/write-report`](./05-write-and-record.md#write-report) | ได้รายงานที่ทุกประโยคย้อนไปหาบันทึกจริงได้ | พิมพ์เอง |
+| [`/create-report-skill`](./05-write-and-record.md#create-report-skill) | ได้ skill ส่วนตัวที่เขียนรายงานประจำในรูปแบบเดิมของคุณเป็นไฟล์ Word | พิมพ์เอง |
 
 ## เรียนรู้จากงานที่ทำแล้ว
 

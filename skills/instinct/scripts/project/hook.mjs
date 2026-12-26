@@ -9,6 +9,7 @@ import * as lib from "./lib.mjs";
 import { taskRows } from "./docs-check.mjs";
 import { read as readQuestions } from "./questions.mjs";
 import { detect } from "./project.mjs";
+import { lastEntry } from "./worklog.mjs";
 
 const OPEN = ["in progress", "blocked"];
 const MAX_TASKS = 8;
@@ -31,6 +32,7 @@ export function brief(cwd, env = process.env) {
   lines.push(project.mode === "auto"
     ? `mode: auto. Do not stop to ask: park each question with ${tool("questions.mjs")} add, and go on, as ${path.posix.join(here, "../../references/park-questions.md")} says. land: ${project.land}${project.land === "never" ? `. Never merge into ${trunk || "trunk"} or push to it on your own: leave the branch ready and park the merge. Only an order in the operator's own message opens that gate, and then record it first with ${tool("project.mjs")} order` : ""}.`
     : `mode: ask (the operator answers in the chat). land: ${project.land}. trunk: ${trunk || "not found"}.`);
+  if (project.upstream) lines.push(`integration: a task proves only its own change and lands on ${trunk}. One agent checks the whole there, as ${path.posix.join(here, "../../playbooks/integration-check.md")} says, before it goes up to ${project.upstream}. Going up needs the operator's order.`);
   const forge = lib.forgeOf(root, project);
   const pr = lib.prPolicy(project);
   const found = detect(root);
@@ -45,6 +47,8 @@ export function brief(cwd, env = process.env) {
   if (waiting.length) lines.push(`${waiting.length} parked question${waiting.length > 1 ? "s wait" : " waits"} for the operator (${waiting.slice(0, 6).map((q) => q.id).join(", ")}${waiting.length > 6 ? ", ..." : ""}). Show them with \`${tool("questions.mjs")} list\` when the operator is in the chat.`);
   if (project.read?.length) lines.push(`also read: ${project.read.map((r) => `${r.path} (${r.what})`).join(", ")}`);
   lines.push(`tests: ${lib.TIERS.map((tier) => `${tier} = ${project.tests?.[tier] || "not recorded"}`).join(", ")}`);
+  const last = lastEntry(project, env);
+  lines.push(`worklog: before the reply that ends a piece of work, add one entry for it with ${tool("worklog.mjs")} add --kind done --text "<what changed for the user>", as ${path.posix.join(here, "../../../log-work/SKILL.md")} says. The operator's reports are written from these entries, not from commits. A worker leaves this to its lead. Last entry: ${last ? lib.day(new Date(last.ts)) : "none yet"}.`);
   const open = taskRows(root, map.task).filter((t) => OPEN.includes(t.status));
   if (open.length) {
     lines.push("open tasks:");

@@ -74,6 +74,7 @@ The default answer is `/instinct`, which runs most of the others when its steps 
 | Record a project once: its name, group, ticket system, where its docs live, and its test commands | [`/setup-project`](../setup-project/SKILL.md) |
 | See what was done, why, and what came of it, by project, group, task, ticket, or date | [`/log-work`](../log-work/SKILL.md) |
 | Get a daily, weekly, monthly, or release report written from the worklog, in Thai or English | [`/write-report`](../write-report/SKILL.md) |
+| Get a skill of their own that writes the report they already send, as a Word file in the same layout | [`/create-report-skill`](../create-report-skill/SKILL.md) |
 | Catch up on what changed in this chat since their last message, in plain words and small visuals, with every item waiting on them listed and decidable from the reply alone | [`/catch-up`](../catch-up/SKILL.md) |
 | Know what a small diff could break outside itself | [`/check-impact`](../check-impact/SKILL.md) |
 | Settle types and module shape before code that crosses a function boundary | [`/design-code`](../design-code/SKILL.md) |
@@ -85,6 +86,7 @@ The default answer is `/instinct`, which runs most of the others when its steps 
 | Clean AI tells out of prose | [`/clean-prose`](../clean-prose/SKILL.md) |
 | Write docs, an RFC, a README, a PR description, or a commit message to a standard | [`/write-docs`](../write-docs/SKILL.md) |
 | Hear the last reply again in plain words | [`/say-plainly`](../say-plainly/SKILL.md) |
+| Know what to check for the exact thing they changed, and show it before and after | [`/prove-change`](../prove-change/SKILL.md) |
 | Give agents a scripted way to drive the app and prove behavior | [`/create-verification-skill`](../create-verification-skill/SKILL.md) |
 | Bring a verification skill and its feature map back in line with the app | [`/maintain-verification-skill`](../maintain-verification-skill/SKILL.md) |
 | Formally verify a race, invariant, or other property that tests rarely reach | [`/create-formal-verification-skill`](../create-formal-verification-skill/SKILL.md) |
@@ -106,8 +108,9 @@ Close calls:
 
 - `/explain-code` explains what the code does. `/explain-history` explains the reasons. `/teach-concept` runs one or both and explains the result plainly.
 - `/compare-solutions` gives every worker the same brief and merges the best parts. `/fan-out-work` splits work into slices or a race and returns one report.
-- `/stress-test` reviews the diff. `/check-impact` looks for breakage outside the diff and proves the one fact that makes the change safe.
-- `/log-work` reads what happened from commits, task files, and worklog entries, across projects. `/write-report` turns that into a report for a reader. `/recall-history` mines the chats instead, and answers where one topic stands now.
+- `/stress-test` reviews the diff. `/check-impact` looks for breakage outside the diff and proves the one fact that makes the change safe. `/prove-change` shows that the changed spot itself works.
+- `/prove-change` is for each task, on its own spots. The Integration check playbook is for one agent, on the branch that gathers the work, to see that everything works together. `/maintain-verification-skill` keeps the map of the app true.
+- `/log-work` logs each piece of work as it ends and shows what happened, across projects. `/write-report` turns that into prose for a reader. `/create-report-skill` makes a skill for a report with a fixed layout that is sent again and again. `/recall-history` mines the chats instead, and answers where one topic stands now.
 - `/recall-history` rebuilds context across recent chats. `/catch-up` covers only this chat since the user's last message. Resuming one specific chat or branch is the Session pickup playbook.
 - `/plan-large-task` designs one rigorous run. The Autonomous run playbook drives one task to a finish condition.
 
@@ -145,6 +148,7 @@ Principles are one-rule skills that `/instinct` reads and cites in its replies. 
 | A skill didn't load on its own | Only `/setup-models` and `/setup-project` load from the user's words. The others load when the user types them or when `/instinct` runs them, and it doesn't run every skill. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or give each an *isolated workspace*. |
 | An overnight run moved but finished nothing | A *loop* needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
+| The proof shows many screens and not the change, or every task checks the whole app | Ask for `/prove-change` on the spot. Leave the whole app to one Integration check on the gathering branch. |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the verify-for-real principle. |
 
 For a run that drifts, [`references/prompting.md`](references/prompting.md) has one-line steers. [Guide page 10](../../docs/guide/10-recipes-and-pitfalls.md) has more pitfalls and the recipes worth copying.
@@ -152,6 +156,7 @@ For a run that drifts, [`references/prompting.md`](references/prompting.md) has 
 ## Make pstack my own
 
 - [`/create-personal-mode`](../create-personal-mode/SKILL.md) drafts a personal mode skill from the user's own history, to use alongside `/instinct`.
+- [`/create-report-skill`](../create-report-skill/SKILL.md) learns the layout of the user's own reports and writes a skill that fills it from the worklog.
 - [`/learn-lessons`](../learn-lessons/SKILL.md) after a session turns its lessons into skill edits the user approves.
 - `/instinct write a skill for <workflow>` runs the authoring playbook. The eval playbook tests a skill change blind.
 - Fix a misbehaving skill in its own PR, not inside the feature work where it went wrong.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The worklog: what git, the task files and the Orca ledger already record, plus short entries for what they cannot show.
+// The worklog: one short entry for each piece of work that ended, next to what git, the task files and the Orca ledger record.
 // Usage: worklog.mjs add|query|last-report|report-path [flags]. See the log-work skill.
 import fs from "node:fs";
 import path from "node:path";
@@ -9,14 +9,46 @@ import { worklogDir } from "./project.mjs";
 export const KINDS = ["start", "milestone", "problem", "decision", "blocked", "done", "note"];
 const US = "\x1f", RS = "\x1e";
 
+const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+// Work logged for something nobody recorded: a repository with no record yet, or work that has no repository.
+// Its folder in the worklog is the only trace, so the names come from the entries.
+function loose(reg, env) {
+  const root = path.join(lib.homeDir(env), "worklog");
+  const known = new Set(Object.entries(reg.projects).map(([name, rec]) => lib.norm(worklogDir({ name, group: rec.group || "ungrouped" }, env))));
+  const dirs = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)) : []);
+  return dirs(root).flatMap(dirs).filter((d) => !known.has(lib.norm(d))).flatMap((d) => {
+    const file = fs.readdirSync(d).filter((f) => f.endsWith(".jsonl")).sort().at(-1);
+    const last = file && readJsonl(path.join(d, file)).at(-1);
+    return last ? [{ name: last.project, group: last.group, tracker: "none", roots: [], loose: true }] : [];
+  });
+}
+
+// The project an entry belongs to. Work is never dropped because nobody recorded its project.
+function ownerOf(o, cwd) {
+  const here = lib.findProject(cwd);
+  const name = text(o.project);
+  if (!name && here) return here;
+  const reg = lib.readRegistry();
+  const r = lib.roots(cwd);
+  if (!name && !r.common) lib.fail("Not logged: this folder is no repository and no recorded project. Pass --project <name>, with --group <group> when it belongs to one.");
+  const wanted = name || path.basename(r.idRoot);
+  const match = ([n]) => lib.slug(n).toLowerCase() === lib.slug(wanted).toLowerCase();
+  const recorded = name && Object.entries(reg.projects).find(match);
+  if (recorded) return { name: recorded[0], group: "ungrouped", ...recorded[1], roots: recorded[1].roots };
+  const group = text(o.group);
+  const before = loose(reg).find((p) => match([p.name]) && (!group || p.group === group));
+  return { ...(before || { name: wanted, group: group || "ungrouped" }), loose: true, root: name ? null : r.idRoot.replace(/\\/g, "/") };
+}
+
 function add(o) {
   const cwd = path.resolve(o.dir || process.cwd());
-  const project = lib.findProject(cwd);
-  if (!project) return console.log("skipped: this project is not recorded. Run the setup-project skill, then add the entry again.");
   if (!KINDS.includes(o.kind)) lib.fail(`--kind is one of ${KINDS.join(", ")}`);
   if (typeof o.text !== "string" || !o.text.trim()) lib.fail("--text is required: one or two plain sentences");
-  const at = typeof o.at === "string" ? new Date(o.at) : new Date();
+  // A date alone is a day of the operator's own calendar, so it must not slip to the day before.
+  const at = typeof o.at === "string" ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(o.at) ? `${o.at}T12:00:00` : o.at) : new Date();
   if (Number.isNaN(at.getTime())) lib.fail("--at is not a date");
+  const project = ownerOf(o, cwd);
   const entry = {
     ts: at.toISOString(),
     project: project.name,
@@ -26,13 +58,21 @@ function add(o) {
     ticket: typeof o.ticket === "string" ? o.ticket : lib.NO_TICKET,
     text: o.text.trim().replace(/\s+/g, " "),
     evidence: (o.evidence || []).filter((e) => typeof e === "string"),
-    branch: lib.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd),
+    branch: text(o.project) ? null : lib.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd),
     session: typeof o.session === "string" ? o.session : null,
+    ...(project.root ? { root: project.root } : {}),
   };
   const file = path.join(worklogDir(project), `${lib.day(at).slice(0, 7)}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, JSON.stringify(entry) + "\n");
   console.log(`logged ${entry.kind} for ${project.name}: ${file}`);
+  if (project.root) console.log("This repository is not recorded yet. The entry is safe, and the setup-project skill takes it along when it records the project.");
+}
+
+export function lastEntry(project, env) {
+  const dir = worklogDir(project, env);
+  const file = fs.existsSync(dir) && fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort().at(-1);
+  return file ? readJsonl(path.join(dir, file)).sort((a, b) => new Date(a.ts) - new Date(b.ts)).at(-1) || null : null;
 }
 
 const readJsonl = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
@@ -127,8 +167,10 @@ export function collect(o, env = process.env) {
   const from = typeof o.from === "string" ? new Date(`${o.from}T00:00:00`) : new Date(to.getTime() - 7 * 864e5);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) lib.fail("--from and --to take YYYY-MM-DD");
   const reg = lib.readRegistry(env);
-  const here = !o.project && !o.group && !o.all ? lib.findProject(path.resolve(o.dir || process.cwd()), env) : null;
-  const projects = Object.entries(reg.projects).map(([name, rec]) => ({ name, group: "ungrouped", tracker: "none", ...rec }))
+  const cwd = path.resolve(o.dir || process.cwd());
+  const unrecorded = loose(reg, env);
+  const here = !o.project && !o.group && !o.all ? lib.findProject(cwd, env) || unrecorded.find((p) => p.name === path.basename(lib.roots(cwd).idRoot)) : null;
+  const projects = [...Object.entries(reg.projects).map(([name, rec]) => ({ name, group: "ungrouped", tracker: "none", ...rec })), ...unrecorded]
     .filter((p) => (here ? p.name === here.name : (!o.project || p.name === o.project) && (!o.group || p.group === o.group)));
   let events = [];
   for (const p of projects) {
