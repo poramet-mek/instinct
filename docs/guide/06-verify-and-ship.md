@@ -19,10 +19,12 @@ Now the agent has three checks it can run, not a mood to satisfy. When the reply
 Match the check to the change:
 
 - A CLI change runs the real command.
-- A UI change walks the changed flow in the running app. When it must match a reference pixel for pixel, the [Visual parity playbook](../../skills/instinct/playbooks/visual-parity.md) diffs screenshots against a frozen baseline instead of judging by eye.
+- A UI change walks the changed flow in the running app and shows only the changed spot, before and after. When it must match a reference pixel for pixel, the [Visual parity playbook](../../skills/instinct/playbooks/visual-parity.md) diffs screenshots against a frozen baseline instead of judging by eye.
 - A parser or migration replays a saved input.
 - A perf change compares before and after profiles.
 - A storage change reads back the written value.
+
+[`/prove-change`](../../skills/prove-change/SKILL.md) picks the check for each kind of spot and returns a small before-and-after table. Each task proves its own spots and stops. Whether everything still works together is a separate job: one agent runs the [Integration check playbook](../../skills/instinct/playbooks/integration-check.md) on the branch that gathers the work, not a hundred agents on a hundred branches.
 
 Ask for the proof as an artifact you can inspect yourself: the failing test and then the passing one, a before-and-after video, the trace, the screenshot. If the fix already merged, ask for the same check again on main. An artifact beats a plausible explanation, because you can challenge it without replaying the whole run.
 

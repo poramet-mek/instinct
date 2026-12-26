@@ -1,6 +1,6 @@
 # ส่งงาน
 
-playbook ในหน้านี้พางานจาก diff ไปถึง trunk (branch หลักของโปรเจกต์) และเก็บกวาดหลังงานจบ opening-a-pr เปิด PR, watch-pr ดูแลจนพร้อม merge, shipping เป็นตัวที่ merge และ review-pr ตรวจ PR ของคนอื่น กฎที่ใช้กับทุก playbook อยู่ใน[สารบัญ](./README.md#กฎที่ใช้ร่วมกัน)
+playbook ในหน้านี้พางานจาก diff ไปถึง trunk (branch หลักของโปรเจกต์) และเก็บกวาดหลังงานจบ opening-a-pr เปิด PR, watch-pr ดูแลจนพร้อม merge, shipping เป็นตัวที่ merge, integration-check ตรวจภาพรวมหลังรวมงาน และ review-pr ตรวจ PR ของคนอื่น กฎที่ใช้กับทุก playbook อยู่ใน[สารบัญ](./README.md#กฎที่ใช้ร่วมกัน)
 
 ทุกตัวอ่าน host ของ repo และนโยบาย PR จากบันทึกโปรเจกต์ก่อน ตาม[หน้า GitHub, issue และ pull request](../github-and-pull-requests.md) บน GitHub ใช้ `gh` เป็นค่าเริ่มต้น และใช้ `origin pr` เมื่อ Origin CLI หา repo นี้เจอ
 
@@ -72,6 +72,7 @@ playbook ในหน้านี้พางานจาก diff ไปถึ�
 4. merge ทีละตัวจากล่างขึ้นบน แล้วอ่านสถานะ PR กลับมายืนยันว่า merge เข้า trunk จริง จากนั้นย้าย PR ตัวถัดไปมาอยู่บน trunk
 5. ระหว่างที่ stack กำลังลง ไม่แตะ branch หรือ base อื่น บน GitHub เฝ้าด้วย `watch-pr --queued-stack` ถ้า merge ค้างให้หาสาเหตุก่อนเปลี่ยนอะไร
 6. หยุดที่ PR บนสุดของช่วงที่ผ่าน การลงต่อต้องเริ่มตรวจใหม่จากขั้นที่ 1 เมื่อทุก PR ของงาน merge แล้ว ตั้งสถานะงานเป็น `done`
+7. รัน `test-runs.mjs since` บน trunk ถ้าขึ้น `DUE` ให้รัน integration-check
 
 เมื่อรันใน Orca worker merge ได้เฉพาะ PR ที่อยู่ในบรรทัด `May merge` ของใบงาน
 
@@ -86,6 +87,35 @@ playbook ในหน้านี้พางานจาก diff ไปถึ�
 ```
 
 ไฟล์ต้นทาง: [shipping.md](../../../skills/instinct/playbooks/shipping.md)
+
+## integration-check (ตรวจภาพรวมของงานที่รวมแล้ว)
+
+**เป้าหมาย:** รู้ว่างานทั้งหมดที่ลง branch เดียวกันยังทำงานด้วยกันได้ โดยใช้ agent ตัวเดียวตรวจครั้งเดียว แทนที่จะให้ทุกงานกวาดทั้งแอป
+
+**instinct เลือกเมื่อ:** `test-runs.mjs since` ขึ้น `DUE`, trunk กำลังจะขึ้น upstream หรือ release, การรันที่ลงมากกว่าหนึ่งงานกำลังจบ หรือผู้ใช้สั่ง
+
+**ตัวอย่างโครงสร้าง branch:** งานแต่ละชิ้นแตกจาก `develop-<user>` และกลับมาลงที่นั่น เมื่อตรวจภาพรวมผ่านแล้วผู้ใช้จึงสั่งให้ขึ้น `develop` ตั้งค่าด้วย `project.mjs set --trunk develop-<user> --upstream develop`
+
+**ขั้นตอนโดยย่อ:**
+
+1. ตรึง SHA ของ trunk ใน worktree แยก งานอื่นลงต่อได้ระหว่างตรวจ
+2. ถ้า tree นี้เคยผ่านชั้น `full` แล้ว ให้ใช้ผลเดิม
+3. ดูไฟล์ที่งานสองชิ้นขึ้นไปแก้ร่วมกัน แล้วตรวจจุดของงานเหล่านั้นซ้ำ
+4. รันเทสต์ชั้น `full` หนึ่งครั้ง และใช้ skill `verify-<app>` ขับทุกฟีเจอร์ในแผนที่
+5. ถ้าแดง ให้หางานที่เป็นต้นเหตุด้วยการแบ่งครึ่ง แล้วส่งให้ subagent ตัวใหม่แก้ ผู้ตรวจไม่แก้เอง ระหว่างนั้นไม่มีอะไรขึ้น upstream
+6. รายงานแล้วหยุด **รอผู้ใช้:** การขึ้น upstream ต้องเป็นคำสั่งของผู้ใช้เสมอ ไม่ว่าค่า `land` เป็นอะไร
+
+**skill ที่เรียกใช้:** `prove-change`, `verify-<app>` ของโปรเจกต์ และแนะนำ `create-verification-skill` เมื่อยังไม่มี
+
+**จบเมื่อ และได้อะไรกลับมา:** จบเมื่อได้ผลเขียวหรือแดงที่ SHA เดียว คำตอบบอกสิ่งที่ลงมาตั้งแต่ตรวจครั้งก่อน จุดที่งานสองชิ้นเจอกัน จุดที่พังพร้อมงานที่เป็นต้นเหตุ และสิ่งที่ไม่ได้ตรวจ
+
+**ตัวอย่าง:**
+
+```text
+/instinct run the integration check on develop-mek.
+```
+
+ไฟล์ต้นทาง: [integration-check.md](../../../skills/instinct/playbooks/integration-check.md)
 
 ## review-pr (ตรวจ PR ของคนอื่น)
 

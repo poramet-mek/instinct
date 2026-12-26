@@ -81,11 +81,35 @@ test("set records the project, and every worktree of the repository resolves to 
   assert.match(run("project.mjs", ["list"], root).stdout, /shop\n\s+app-one\s+tickets: jira/);
 });
 
-test("worklog add is skipped, not failed, for a project nobody recorded", () => {
-  const root = repo("unknown");
-  const r = run("worklog.mjs", ["add", "--kind", "note", "--text", "x"], root);
-  assert.equal(r.status, 0);
-  assert.match(r.stdout, /^skipped/);
+test("work is logged for a project nobody recorded, and setup takes the entries along", () => {
+  // Its own home, so the entries stay out of the other tests.
+  const own = { ...env, INSTINCT_HOME: path.join(tmp, "loose home") };
+  const go = (script, args, cwd) => spawnSync(process.execPath, [path.join(here, script), ...args], { cwd, env: own, encoding: "utf8" });
+  const events = (args, cwd) => JSON.parse(go("worklog.mjs", ["query", "--no-derive", "--json", ...args], cwd).stdout).events;
+  const root = repo("unknown"), twin = repo("other place/unknown"), bare = path.join(tmp, "no repository");
+  fs.mkdirSync(bare, { recursive: true });
+  const first = go("worklog.mjs", ["add", "--kind", "done", "--text", "The export opens."], root);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^logged done for unknown[\s\S]*not recorded yet/);
+  assert.equal(go("worklog.mjs", ["add", "--kind", "done", "--text", "From a namesake."], twin).status, 0);
+  assert.equal(events([], root).length, 2, "the folder you stand in finds its entries without a record");
+
+  const lost = go("worklog.mjs", ["add", "--kind", "note", "--text", "x"], bare);
+  assert.equal(lost.status, 1, "an entry nobody can place is refused out loud");
+  assert.match(lost.stderr, /^Not logged[\s\S]*--project/);
+  assert.equal(go("worklog.mjs", ["add", "--project", "User training", "--group", "Bank", "--kind", "done", "--at", "2026-12-21", "--text", "Two sessions held."], bare).status, 0);
+  assert.equal(go("worklog.mjs", ["add", "--project", "user training", "--kind", "note", "--at", "2026-12-22", "--text", "The manual is out."], root).status, 0);
+  const bank = events(["--group", "Bank", "--from", "2026-12-21", "--to", "2026-12-22"], bare);
+  assert.deepEqual(bank.map((e) => [e.project, lib.day(new Date(e.ts)), e.text]), [["User training", "2026-12-21", "Two sessions held."], ["User training", "2026-12-22", "The manual is out."]], "the name finds its group again, and a date stays on its day");
+
+  const set = go("project.mjs", ["set", "--name", "exporter", "--group", "shop"], root);
+  assert.match(set.stdout, /took along 1 worklog entry/, "the namesake keeps its own");
+  assert.deepEqual(events(["--group", "shop"], bare).map((e) => [e.project, e.text]), [["exporter", "The export opens."]]);
+  assert.deepEqual(events(["--project", "unknown"], bare).map((e) => e.text), ["From a namesake."]);
+  assert.equal(go("worklog.mjs", ["add", "--project", "Exporter", "--kind", "note", "--text", "Named from elsewhere."], bare).status, 0);
+  assert.equal(events(["--project", "exporter"], bare).length, 2, "a recorded project is found by its name from any folder");
+  const hook = spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env: own, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) });
+  assert.match(JSON.parse(hook.stdout).hookSpecificOutput.additionalContext, new RegExp(`worklog: before the reply that ends a piece of work[\\s\\S]*Last entry: ${today}\\.`));
 });
 
 test("query merges hand-written entries with commits and task file history, and names the gaps", () => {
@@ -843,8 +867,9 @@ test("the dashboard has a place to answer each question, and a served page saves
   const server = serve({ dir: root }, env);
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const port = server.address().port;
+  // A connection per call: the scripts below block this process for longer than the server keeps an idle one.
   const call = (method, where, headers = {}, body = null) => new Promise((done, fail) => {
-    const req = http.request({ host: "127.0.0.1", port, path: where, method, headers }, (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, text })); });
+    const req = http.request({ host: "127.0.0.1", port, path: where, method, headers, agent: false }, (res) => { let text = ""; res.setEncoding("utf8"); res.on("data", (c) => { text += c; }); res.on("end", () => done({ status: res.statusCode, text })); });
     req.on("error", fail);
     req.end(body);
   });
@@ -923,4 +948,47 @@ test("every script runs when a linked skills folder names it, as an Orca profile
       if (input === merge) assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, "deny");
     }
   }
+});
+
+test("a gathering branch names the branch above it, and since says what landed there after the last full pass", () => {
+  const root = repo("gather", { "src/a.txt": "1\n", "src/b.txt": "1\n" });
+  const hook = () => JSON.parse(spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) }).stdout).hookSpecificOutput.additionalContext;
+  git(root, "branch", "develop");
+  git(root, "switch", "-q", "-c", "develop-ann");
+  assert.equal(run("project.mjs", ["set", "--name", "gather", "--group", "shop", "--trunk", "develop-ann"], root).status, 0);
+  assert.ok(!/upstream|integration:/.test(run("project.mjs", ["show"], root).stdout + hook()), "a project with no upstream hears nothing of it");
+  const self = run("project.mjs", ["set", "--upstream", "develop-ann"], root);
+  assert.equal(self.status, 1);
+  assert.match(self.stderr, /is trunk itself/);
+  assert.match(run("project.mjs", ["set", "--upstream", "develop"], root).stdout, /trunk: develop-ann   upstream: develop   forge/);
+  const line = hook().match(/integration: a task proves only its own change and lands on develop-ann\. One agent checks the whole there, as (\S+integration-check\.md) says, before it goes up to develop\./);
+  assert.ok(line && fs.existsSync(line[1]), "the hook names the playbook by a path that exists");
+
+  const land = (name, files) => {
+    git(root, "switch", "-q", "-c", name);
+    for (const [f, text] of Object.entries(files)) { write(root, f, text); commit(root, `${name}: ${f}`); }
+    git(root, "switch", "-q", "develop-ann");
+    git(root, "merge", "-q", "--no-ff", "-m", `land ${name}`, name);
+  };
+  land("one", { "src/a.txt": "2\n", "src/one.txt": "1\n" });
+  const never = run("test-runs.mjs", ["since"], root).stdout;
+  assert.match(never, /^DUE: no full pass is recorded on this branch\. 1 landed since it left develop\.\n  \w+ land one\n$/, "a merge counts once, however many commits it carries");
+
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "full", "--", "git --version"], root).status, 0);
+  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^NOT DUE: 0 landed/);
+  land("two", { "src/a.txt": "3\n", "docs/task/two.md": "# two\n" });
+  land("three", { "src/a.txt": "4\n", "src/b.txt": "2\n", "docs/task/two.md": "# three\n" });
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "affected", "--", "git --version"], root).status, 0);
+  const two = run("test-runs.mjs", ["since"], root).stdout;
+  assert.match(two, /^NOT DUE: 2 landed since the full pass at \S+ on head \w+\. A full run is due at 10\.\n  \w+ land three\n  \w+ land two\nchanged by two or more of them:\n  src\/a\.txt: \w+, \w+\n$/, "an affected pass does not count, and the task files are left out");
+  assert.match(run("test-runs.mjs", ["since", "--every", "2"], root).stdout, /^DUE: 2 landed/);
+  assert.equal(run("test-runs.mjs", ["since", "--every", "0"], root).status, 1);
+  assert.ok(!/upstream/.test(run("project.mjs", ["set", "--upstream", "none"], root).stdout));
+
+  // The run looked green, and then its captures turned out to show nothing.
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "full", "--", "git --version"], root).status, 0);
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 0);
+  assert.equal(run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "git --version", "--result", "fail"], root).status, 0);
+  assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1, "a later fail of the same command takes the pass back");
+  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^NOT DUE: 2 landed/, "and since counts from the pass before it");
 });

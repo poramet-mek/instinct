@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Turn recorded work into a report a person would have written. The report states only what a record shows. It reports outcomes, not the count of things done.
 
+When the operator has a report skill of their own, such as `create-<name>-report`, use that one for the report it covers. When they send the same report every week and have no such skill, name **create-report-skill** once in the reply.
+
 The humanizer in `references/humanizer.md` is a copy of the `humanizer` skill by blader, version 3.1.0, under the MIT License. See `THIRD_PARTY_NOTICES.md` at the plugin root. Never edit the copy. Replace the whole file to update it.
 
 The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run them with `node`.
@@ -23,7 +25,7 @@ The scripts are in `../instinct/scripts/project/`, from this skill's folder. Run
 
 Run `worklog.mjs query --json` with the period and the scope, per the **log-work** skill. Read the task file of each task the events name, for its status and its open boxes. Read each ADR and spec accepted in the period.
 
-The records are the only source. Do not run the code or search the repositories for news. When you notice something the records do not hold, such as a fault in another project, list it for the operator under the report. It enters the report only when the operator says so.
+The entries and the task files are the source. A commit is not: it shows that something happened on a day, and `gaps` turns it into a question when no entry covers it. Do not run the code or search the repositories for news. When you notice something the records do not hold, such as a fault in another project, list it for the operator under the report. It enters the report only when the operator says so.
 
 ## 3. Close the gaps or name them
 
@@ -37,7 +39,7 @@ Write the table to a working file before any prose. One row is one outcome.
 |---|---|---|---|---|
 
 - State is `done`, `in progress`, or `blocked`.
-- Merge activity into outcomes. Ten commits on one task are one row.
+- Merge activity into outcomes. Ten entries on one task are one row.
 - A row with no evidence is removed.
 - Add the decisions made and the problems solved that the reader would want to know, each as a row with its evidence.
 

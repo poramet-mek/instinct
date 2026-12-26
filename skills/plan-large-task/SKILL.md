@@ -26,7 +26,7 @@ Present the framing and tradeoffs before committing to a long run. Reversible wo
 
 Decompose into atomic, independently-landable units. Sequence riskiest-unknown-first. Scaffold and verification come before features (the **data-shape-first** principle skill).
 
-- Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
+- Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value". Build two commands: one that proves a single spot, for each unit, and one that runs the whole, for Phase E.
 - For one-way-door design decisions, run the **design-code** skill (it runs **compare-solutions**). Skip it for mechanical work whose shape is already concrete. A second arena over a settled design is over-engineering (the **smallest-change** principle skill).
 - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch (the **avoid-shared-writes** principle skill). Don't over-fan. Pick each subagent's reasoning level for the job, per the Subagents section of the **instinct** skill.
 - Write the designed phase list down. That list is what the human reviews.
@@ -37,6 +37,7 @@ Then execute the design. Add its steps to the todolist as concrete items between
 
 Each unit is an experiment. State the hypothesis, make the smallest change, measure against the predicate on the real artifact, keep it if it advanced, revert it if it didn't. Apply the **small-verified-steps** principle skill, verifying each unit before starting the next instead of batching checks at the end.
 
+- A unit proves the spots it changed, per the **prove-change** skill, and does not sweep the whole product.
 - Verify by inspecting the artifact, never a self-report. When something passes too easily, suspect the observation method before the system.
 - Pair delegated work with a judge. If a worker games the gate, reset and harden the contract. If the gate itself is wrong, fix the gate in its own change rather than routing around it.
 - A verdict is VERIFIED, NOT VERIFIED, or INCONCLUSIVE. Inconclusive is not a pass. Don't hide a negative.
@@ -47,6 +48,6 @@ Log the run via the **log-decisions** skill. plan-large-task's work is usually a
 
 ## Phase E: Verify and hand back
 
-Check the whole against the Phase A predicate on the real product, not just the harness. Encode any recurring correction as a gate, a lint rule, a check, or a script (the **automate-lessons** principle skill).
+Check the whole against the Phase A predicate on the real product, not just the harness. One agent that wrote none of the units does it once, per `../instinct/playbooks/integration-check.md`. Encode any recurring correction as a gate, a lint rule, a check, or a script (the **automate-lessons** principle skill).
 
 **Reply:** the playbook you designed, the rigor level and why, the decision-trail path, what's verified against the predicate, and what's still open.

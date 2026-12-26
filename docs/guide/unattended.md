@@ -146,7 +146,7 @@ node skills/instinct/scripts/project/dashboard.mjs serve
 ด่านเปิดได้ด้วยคำสั่งจากข้อความของคุณเอง เช่น "merge branch นี้เข้า main ได้เลย" agent จะ merge ให้ แม้ค่า `land` เป็น `never` และแม้มีบันทึกเก่าที่เขียนว่าให้รอ ลำดับที่ agent ทำ:
 
 1. จดคำสั่งด้วย `project.mjs order --what "<สิ่งที่สั่ง>" --quote "<คำของคุณ>"` บันทึกนี้เปิดตัวกันพลาดไว้ 30 นาที และเป็นหลักฐานว่าใครอนุญาต
-2. รันเทสต์ชั้น `full` กับสิ่งที่จะลง trunk ถ้าไม่ผ่าน agent จะไม่ merge มันรายงานผลและจดคำถามไว้
+2. รันเทสต์ตามชั้นที่ [`test-scope.md`](../../skills/instinct/references/test-scope.md) กำหนดกับสิ่งที่จะลง trunk ถ้าไม่ผ่าน agent จะไม่ merge มันรายงานผลและจดคำถามไว้
 3. merge แล้วรัน `project.mjs order --clear`
 4. แก้เอกสารที่เคยเขียนไว้อีกแบบ ในการแก้ครั้งเดียวกัน ดูหัวข้อถัดไป
 

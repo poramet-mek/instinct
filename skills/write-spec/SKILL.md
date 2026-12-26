@@ -43,7 +43,7 @@ Write the spec to the `spec` place in `../instinct/references/docs-map.md`, by d
 3. **Source of truth.** Code to copy, with paths. Reference-only material, with paths. What has no source and must be written new.
 4. **Scope.** In and out.
 5. **Data shapes.** The core types and states, named before any logic.
-6. **How we verify.** Checks on the real surface: which app, device, account, or data, and what must be seen.
+6. **How we verify.** Checks on the real surface: which app, device, account, or data, and what must be seen. Write one line per spot that will change, in the form step 1 of the **prove-change** skill gives, so each task can prove its own.
 7. **Decisions.** Each answer, with the question it settled, `Decided by:` who and the date, per the Claim labels in the docs map. A choice you made for the user is `agent (<model>)` with `Confirmed by: none yet`.
 8. **Assumptions.** What you inferred and nobody confirmed, each with why you believe it and the check that would confirm it.
 9. **Open questions.** What nobody has settled yet, each with its owner.

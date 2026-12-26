@@ -68,7 +68,7 @@ the project record also says where the repository is hosted, whether tickets are
 - **tests in three scopes.** `focused` after each unit, `affected` once at the head that is ready, `full` only at a checkpoint. a pass on the same tree is reused.
 - **docs have a map.** nine kinds of doc each have a place under `docs/`, and working files go in `.scratch/<task>/`. `docs-check.mjs` checks links, status and sign-off.
 - **a team across vendors.** inside [Orca](./docs/harness/orca.md), a role set to `<agent>:<model>` goes to that agent as a worker in its own worktree. `team.mjs doctor` checks the team, `team.mjs cleanup` removes the worker worktrees that hold nothing more, and `team.mjs report` says who did what.
-- **a record to report from.** [`/log-work`](./skills/log-work/SKILL.md) reads commits, task files and the Orca ledger, and [`/write-report`](./skills/write-report/SKILL.md) writes a daily, weekly, monthly or release report from them in Thai or English.
+- **a record to report from.** the lead logs each piece of work as it ends, code or not, with [`/log-work`](./skills/log-work/SKILL.md). [`/write-report`](./skills/write-report/SKILL.md) writes a daily, weekly, monthly or release report from those entries in Thai or English, and [`/create-report-skill`](./skills/create-report-skill/SKILL.md) makes a skill that writes your own fixed report as a Word file.
 - **a closing check.** when a task ends, the lead gives at most three suggestions the work revealed, such as a file fixed three times in 90 days. advice, never a gate.
 
 ## usage
@@ -110,6 +110,7 @@ morning.
 | [eval](./skills/instinct/playbooks/eval.md) | test how a skill or prompt change affects agent behavior, blinded. |
 | [babysit](./skills/instinct/playbooks/watch-pr.md) | drive a pr or a stack to merge-ready: conflicts, review threads, ci. |
 | [shipping](./skills/instinct/playbooks/shipping.md) | independently verify a green stack, then land the contiguous verified run bottom-up through github by default or origin when available. |
+| [integration check](./skills/instinct/playbooks/integration-check.md) | one agent checks that everything still works together, on the branch that gathers the work, after each task proved its own change. |
 | [autonomous run](./skills/instinct/playbooks/autonomous-run.md) | drive a long task to completion without stopping. |
 | [autopilot](./skills/instinct/playbooks/autopilot.md) | run independent prs to merged with one owner per pr. a swarm verifies each code-ready head, and every later change to the patch gets a fresh check. |
 | [autopilot-stack](./skills/instinct/playbooks/autopilot-stack.md) | autopilot without the merge. build and verify prs for the operator to review and land, stacking a pr only on a pr it builds on. |
@@ -164,6 +165,7 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | [`/catch-up`](./skills/catch-up/SKILL.md) | you want what changed in this chat since your last message, in plain words and small visuals, with every item waiting on you listed and decidable from the reply alone, even when that makes the reply long. |
 | [`/find-better-architecture`](./skills/find-better-architecture/SKILL.md) | you want to know what to refactor first. surveys the codebase for architecture that makes change hard, ranks the candidates by evidence from history, and turns the chosen one into a spec and a refactoring task. |
 | [`/check-impact`](./skills/check-impact/SKILL.md) | you have a small-looking change and want to know what else it could break, with the one fact it's safe because of proven by running code, not asserted. |
+| [`/prove-change`](./skills/prove-change/SKILL.md) | you changed something and want it checked at the exact spot, the right way for that kind of change, before and after, without sweeping the whole app. |
 | [`/design-code`](./skills/design-code/SKILL.md) | you're about to write code that crosses a function boundary and want the caller's usage, types, and module shape settled first. |
 | [`/compare-solutions`](./skills/compare-solutions/SKILL.md) | you want N parallel attempts at the same thing, then to grab the best parts of each. |
 | [`/fan-out-work`](./skills/fan-out-work/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
@@ -179,8 +181,9 @@ the full rules and playbooks live in [`skills/instinct/SKILL.md`](./skills/insti
 | [`/remove-comments`](./skills/remove-comments/SKILL.md) | strip comments before review; spawns Comment Sicko, fixes accepted findings, offers encodings for claimed constraints. |
 | [`/plan-large-task`](./skills/plan-large-task/SKILL.md) | no bundled playbook fits. designs a rigorous, auditable playbook for the task. |
 | [`/log-decisions`](./skills/log-decisions/SKILL.md) | you want a reviewable decision trail. logs decisions to a tsv you can commit. |
-| [`/log-work`](./skills/log-work/SKILL.md) | you want what was done, why, and what came of it, by project, group, task, ticket, or date. reads commits, task files, and the Orca ledger, plus short entries for what those cannot show. |
+| [`/log-work`](./skills/log-work/SKILL.md) | you want what was done, why, and what came of it, by project, group, task, ticket, or date. one entry for each piece of work that ended, checked against commits, task files, and the Orca ledger. |
 | [`/write-report`](./skills/write-report/SKILL.md) | you need a daily, weekly, monthly, or release report. written from the worklog in Thai or English, every sentence traced to a record, humanized with a bundled copy of [humanizer](https://github.com/blader/humanizer), saved after you edit it. |
+| [`/create-report-skill`](./skills/create-report-skill/SKILL.md) | you send the same report every week. learns its layout from the reports you have, or starts from a five-section weekly layout, and generates your own skill that fills it from the worklog as a Word file. |
 | [`/create-verification-skill`](./skills/create-verification-skill/SKILL.md) | your project has no scripted way to prove app behavior. generates a project-local verify skill with a feature map, for any language or platform. |
 | [`/maintain-verification-skill`](./skills/maintain-verification-skill/SKILL.md) | your verify skill's feature map has drifted from the app. source wave + one live pass, at most one PR of proven corrections. |
 | [`/create-formal-verification-skill`](./skills/create-formal-verification-skill/SKILL.md) | tests can't reach the case that breaks a race, retry, state machine, parser, or unsafe code. verifies one property with the tool that fits and generates a project-local skill to recheck it on every change. |
@@ -236,6 +239,7 @@ reflect:           /learn-lessons that took too long. capture what we learned so
 correct:           /prevent-mistakes
 log-decisions: /log-decisions keep a decision trail i can review when i'm back.
 create-personal-mode:       /create-personal-mode
+create-report-skill:        /create-report-skill my weekly reports are in <folder>
 help:              /instinct-help which skill should i use to review this branch?
 ```
 

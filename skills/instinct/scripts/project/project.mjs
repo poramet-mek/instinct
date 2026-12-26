@@ -114,7 +114,7 @@ function show(o) {
   }
   console.log(`project: ${project.name}   group: ${project.group}   tickets: ${project.tracker}   report language: ${project.lang || "not set"}`);
   const forge = lib.forgeOf(workRoot, project);
-  console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}   forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}`);
+  console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}${project.upstream ? `   upstream: ${project.upstream}` : ""}   forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}`);
   console.log(`pull requests: ${lib.prPolicy(project)}${project.pr ? "" : " (default)"}   merge: ${project.mergeMethod || "squash (default)"}   reviewers: ${project.reviewers?.length ? project.reviewers.join(", ") : "none recorded"}${found.prTemplate ? `   template: ${found.prTemplate}` : ""}${found.codeowners ? `   owners: ${found.codeowners}` : ""}`);
   console.log(`root: ${workRoot}`);
   console.log("docs:");
@@ -144,6 +144,30 @@ const pairs = (list, flag) => (list || []).map((item) => {
   return [String(item).slice(0, at).trim(), String(item).slice(at + 1).trim()];
 });
 
+// Entries logged before anybody recorded the project: by its folder, or by its name for work with no folder.
+function adoptEntries(name, rec, root) {
+  const own = worklogDir({ name, group: rec.group }), top = path.join(lib.homeDir(), "worklog");
+  if (!fs.existsSync(top)) return 0;
+  let count = 0;
+  for (const rel of fs.readdirSync(top, { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl"))) {
+    const file = path.join(top, rel);
+    if (lib.norm(path.dirname(file)) === lib.norm(own)) continue;
+    const mine = [], rest = [];
+    for (const line of fs.readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+      let e = null;
+      try { e = JSON.parse(line); } catch { /* a line nobody can read stays where it is */ }
+      const hit = e && (e.root ? lib.norm(e.root) === lib.norm(root) : lib.slug(e.project).toLowerCase() === lib.slug(name).toLowerCase());
+      if (hit) { delete e.root; mine.push(JSON.stringify({ ...e, project: name, group: rec.group })); } else rest.push(line);
+    }
+    if (!mine.length) continue;
+    fs.mkdirSync(own, { recursive: true });
+    fs.appendFileSync(path.join(own, path.basename(file)), mine.join("\n") + "\n");
+    if (rest.length) fs.writeFileSync(file, rest.join("\n") + "\n"); else fs.rmSync(file);
+    count += mine.length;
+  }
+  return count;
+}
+
 function set(o) {
   const cwd = path.resolve(o.dir || process.cwd());
   const r = lib.roots(cwd);
@@ -152,6 +176,7 @@ function set(o) {
   const name = typeof o.name === "string" ? o.name.trim() : current?.name;
   if (!name) lib.fail("This folder has no project yet. Pass --name <project>.");
   if (current && current.name !== name) lib.fail(`This folder already belongs to "${current.name}". Remove its root from ${lib.registryPath()} first.`);
+  const isNew = !reg.projects[name];
   const rec = reg.projects[name] || { group: "ungrouped", tracker: "none", roots: [] };
   if (!rec.roots.some((root) => lib.norm(root) === lib.norm(r.idRoot))) rec.roots.push(r.idRoot.replace(/\\/g, "/"));
   if (typeof o.group === "string" && o.group.trim() !== rec.group) {
@@ -183,6 +208,11 @@ function set(o) {
     rec.land = o.land;
   }
   if (typeof o.trunk === "string") rec.trunk = o.trunk.trim();
+  if (typeof o.upstream === "string") {
+    const upstream = o.upstream.trim();
+    if (!upstream || upstream === "none") delete rec.upstream; else rec.upstream = upstream;
+  }
+  if (rec.upstream && rec.upstream === lib.trunkOf(r.workRoot, rec)) lib.fail(`--upstream is the branch above trunk, and ${rec.upstream} is trunk itself. Pass --trunk <the branch that gathers the work> too.`);
   if (typeof o.forge === "string") {
     if (o.forge === "auto") delete rec.forge;
     else if (!lib.FORGES.includes(o.forge)) lib.fail(`--forge is one of ${lib.FORGES.join(", ")}, or auto to read it from the remote`);
@@ -216,6 +246,8 @@ function set(o) {
   reg.projects[name] = rec;
   lib.writeRegistry(reg);
   console.log(`recorded "${name}" in ${lib.registryPath()}`);
+  const adopted = isNew ? adoptEntries(name, rec, r.idRoot) : 0;
+  if (adopted) console.log(`took along ${adopted} worklog entr${adopted > 1 ? "ies" : "y"} logged before the project was recorded`);
   show({ dir: cwd });
 }
 
@@ -260,5 +292,5 @@ if (lib.isMain(import.meta.url)) {
   else if (command === "set") set(o);
   else if (command === "list") list();
   else if (command === "order") order(o);
-  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--upstream <branch>|none] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
 }
