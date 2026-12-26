@@ -10,7 +10,7 @@ Write one skill that turns a period of logged work into the report this operator
 
 The generated skill holds a name, a folder and other private details. Write it in the operator's *user skill folder*, never in a repository, and send none of it anywhere.
 
-The helper `scripts/report-docx.mjs` needs only `node`. `read` turns a Word report into a Markdown draft. `fill` turns a draft into a Word file that looks like an earlier report. `period` prints the dates to write. `fill` refuses to overwrite a file, and refuses a draft that leaves out a field of the template, so last week's date cannot stay in.
+The helper `scripts/report-docx.mjs` needs only `node`. `read` turns a Word report into a Markdown draft. `fill` turns a draft into a Word file that looks like an earlier report. `update` writes a draft into a report that exists: it keeps each paragraph that did not change, and every picture, and saves a backup first. Both can add tables of screenshots. `period` prints the dates to write. `fill` refuses to overwrite a file, and refuses a draft that leaves out a field of the template, so last week's date cannot stay in. `update` refuses a draft when the report changed after it was read, so an edit by the operator is never lost.
 
 ## 1. Look for one that exists
 
@@ -26,6 +26,8 @@ Ask for the folder when it was not given. Run `read` on the ten newest reports, 
 - the language of the headings and of the items, how long an item is, how it starts, when sub-items or ticket prefixes appear
 - what an empty section holds: a blank, `-`, or `None`
 - which projects appear, and which kinds of work outside the code
+- whether the operator prepares the file of the week, empty or half filled, or expects a new one
+- where screenshots go, how they are grouped, and what their captions say
 
 What differs between reports is not a rule. Follow the newest filled ones. List mistakes you find, such as a date in the file that disagrees with its name, for the operator. Do not fix an old report.
 
@@ -35,7 +37,7 @@ When `read` fails or loses text, the reports have another shape. Change the copy
 
 The source is the worklog, per the **log-work** skill: the entries written as work ended, and the task files. Match each project heading to the worklog projects or groups that feed it. One heading can take several repositories. A heading with no repository, such as training or an on-site visit, is a worklog project by name, logged with `--project`.
 
-Ask in one round, only for what the reports and `project.mjs list` do not show: headings you could not match, and work that no agent sees and so must be asked for each time.
+Ask in one round, only for what the reports and `project.mjs list` do not show: headings you could not match, and work that no agent sees and so must be asked for each time. Ask too whether the history of a repository may count as a source where the log has nothing. Without a yes it may not.
 
 ## 4. Write the skill
 
@@ -48,18 +50,19 @@ Write `<user skill folder>/create-<name>-report/` with these files.
 The outline of the generated `SKILL.md`:
 
 1. **Period.** The default period, `period --from --to`, and the rule for a short week.
-2. **Collect.** The exact `worklog.mjs query --from <date> --to <date> --json` commands for the mapped projects, with the script's full path. `journal` events and `task` events are the content. A `commit` event is never content: it only shows a day when work happened and nobody logged it. Then `read` the newest report that ends before the period, and take its plan section.
+2. **Collect.** The exact `worklog.mjs query --from <date> --to <date> --json` commands for the mapped projects, with the script's full path. `journal` events and `task` events are the content. A `commit` event is not content: it only shows a day when work happened and nobody logged it. The exception is a repository whose history the operator named as a source. Then read the diff and the branch, not only the subject. Then `read` the newest report that ends before the period, and take its plan section.
 3. **Ask, in one round.** Each day or project with nothing logged, each item of the last plan that no entry mentions, and the work no agent sees. Log each answer with `worklog.mjs add --at <date>`, so the next report has it. What stays unanswered stays out of the report and is named in the reply.
-4. **Draft.** A Markdown draft in the operator's layout: the section rules, the voice with three of their own items as examples, and what an empty section holds. Every item traces to an entry, a task file or an answer.
-5. **Review.** Show the draft and what was left out. Apply the operator's edits to the draft.
-6. **Save.** `fill <draft> --template <skill folder>/template.docx --out <folder and file name>`. When a report for the same period exists, there or in the folder of the earlier ones, `read` it, tell the operator how it differs, and save beside it under another name. Never overwrite, send, post or email a report.
+4. **Draft.** A Markdown draft in the operator's layout: the section rules, the voice with three of their own items as examples, and what an empty section holds. The rules in the default layout on how far work got, on blockers and on work by others hold unless the operator's own rules differ. Every item traces to an entry, a task file or an answer.
+5. **Review.** Show the draft in the operator's language, with a code on each item (`S1`, `T3`, `W2`, `B1`, `P4`), so they can say which one to drop or reword. List what was left out, estimated or uncertain. Apply their edits to the draft.
+6. **Save.** When the operator prepared the file, `read` it again just before writing, put the changes into that text, and run `update <draft> --file <report>`. With no file yet, `fill <draft> --template <skill folder>/template.docx --out <folder and file name>`. Then open the result in Word and look at the pages. Never replace a report with an older draft, and never send, post or email one.
 
 ## 5. Prove it
 
 Work in a scratch folder.
 
-1. Rebuild a real report: `read` a filled one, `fill` the draft with the template, and open both. When Word or LibreOffice is there, export both to PDF and look at the pages side by side. Every paragraph of the original must be in the rebuilt one, in order and in the same look. Links and pictures do not carry over, and the space between two projects follows the template. Say so in the generated skill when the operator's reports use them.
-2. Run the generated skill for the newest period, up to the draft, even when a report for it exists: that report is then the one to compare with, never a source. Then `fill` it in the scratch folder. Check each item against its source.
-3. When the worklog holds nothing for the period, say that the first full report needs a week of entries. Never build one from commits.
+1. Rebuild a real report: `read` a filled one, `fill` the draft with the template, and open both. When Word or LibreOffice is there, export both to PDF and look at the pages side by side. Every paragraph of the original must be in the rebuilt one, in order and in the same look. Links do not carry over into a new file, nor do pictures, and the space between two projects follows the template. Say so in the generated skill when the operator's reports use them.
+2. `update` a copy of a filled report with one item changed. Only that item may differ, and every picture must still be there.
+3. Run the generated skill for the newest period, up to the draft, even when a report for it exists: that report is then the one to compare with, never a source. Then `fill` it in the scratch folder. Check each item against its source.
+4. When the worklog holds nothing for the period, say that the first full report needs a week of entries.
 
-**Reply:** where the skill is, how to start it, the layout it learned, the heading map, the two proofs, mistakes found in old reports, and what is still missing from the worklog.
+**Reply:** where the skill is, how to start it, the layout it learned, the heading map, the proofs, mistakes found in old reports, and what is still missing from the worklog.
