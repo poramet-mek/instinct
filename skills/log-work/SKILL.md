@@ -33,8 +33,11 @@ Rules for an entry.
 
 - Only the lead writes entries. A subagent or a worker reports, and the lead writes one entry that covers the reports. Two entries never describe the same result.
 - Write the outcome, not the activity. "Refunds now round like charges do" is an entry. "Edited three files" is not.
+- Say how far the work got, in the same text. Name each of these that holds: one side is built and the other is not, it was tested with a mock or with simulated hardware only, it is on a branch and not merged. "Refunds round like charges do (app side only, tested with the mock server, on `fix/refund`)" is an entry. Without the level, a report reads it as ready for use.
+- What someone else did is its own result: give it its own entry, and name them in the text.
+- Leave out `--task` when the work has no task file.
 - Write it so that a report can use it in a month: name the feature, not "the bug from before".
-- Give evidence as a pointer: a commit, a PR number, or a path. Repeat `--evidence` for each one.
+- Give evidence as a pointer: a commit, a PR number, or a path. Repeat `--evidence` for each one. When the work changed a screen and a screenshot exists, give its full path too.
 - Never put a secret, a credential, or customer data in an entry.
 - An entry is never edited. A wrong one gets a new entry that corrects it.
 

@@ -32,6 +32,7 @@ Ask in one round. Number each question, give the choices, and give your recommen
 - **Land.** Only when the mode is `auto`. `never`: no run merges into trunk, and the merge waits for the operator. `verified`: a run may merge what the Shipping playbook verified. Recommend `never`.
 - **Trunk.** Show the branch `detect` found. Ask only when it found none, or when the project lands on another branch.
 - **Upstream.** The branch above trunk, when work gathers on one branch first, such as `develop-<user>` going up to `develop`. Tasks then prove only their own change, and one agent checks the whole on trunk before it goes up. Leave it out when trunk is the last stop.
+- **Period report.** Ask only when the *user skill folder* holds a skill that writes this operator's report, or the operator names one. Record that skill and the folder the reports are in. Without it, **write-report** is suggested for a report that exists elsewhere.
 - **Doc places.** For each type, the folder found, or the default that gets created on first need.
 - **Other folders.** For each folder with no type, what it holds and when an agent should read it.
 - **Test commands.** The command for `focused`, `affected`, and `full`, per `../instinct/references/test-scope.md`. Leave a tier unrecorded when nobody knows its command. Never guess one.
@@ -46,6 +47,7 @@ Run one command with every answer.
 node project.mjs set --name <name> --group <group> --tracker <jira|lark|github|none> --lang <th|en> \
   --mode <ask|auto> --land <never|verified> [--trunk <branch>] [--upstream <branch|none>] \
   [--forge <github|gitlab|bitbucket|other|none>] --pr <ready|draft|none> --merge-method <squash|merge|rebase> [--reviewers <a,b>] \
+  [--report-skill <skill|none>] [--report-dir <folder|none>] \
   --docs <type>=<place> --read "<place>=<what it holds and when to read it>" --test <tier>=<command>
 ```
 

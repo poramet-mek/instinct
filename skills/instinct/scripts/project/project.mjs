@@ -133,6 +133,7 @@ function show(o) {
   for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}`);
   const live = lib.liveOrder(project);
   if (live) console.log(`operator's order: ${live.what}, until ${new Date(live.until).toTimeString().slice(0, 5)}: "${live.quote}"`);
+  if (project.report) console.log(`period report: ${project.report.skill ? `written by /${project.report.skill}` : "write-report"}${project.report.dir ? `, kept in ${project.report.dir}` : ""}`);
   console.log(`worklog: ${worklogDir(project)}`);
 }
 const questionsOf = (project, env) => path.join(lib.homeDir(env), "questions", lib.slug(project.group), `${lib.slug(project.name)}.jsonl`);
@@ -230,6 +231,16 @@ function set(o) {
     const names = o.reviewers === true ? [] : String(o.reviewers).split(",").map((n) => n.trim().replace(/^@/, "")).filter(Boolean);
     if (names.length) rec.reviewers = names; else delete rec.reviewers;
   }
+  if (typeof o["report-skill"] === "string") {
+    const skill = o["report-skill"].trim().replace(/^\//, "");
+    rec.report = { ...rec.report, skill: skill === "none" ? undefined : skill || undefined };
+  }
+  if (typeof o["report-dir"] === "string") {
+    const dir = o["report-dir"].trim();
+    if (dir && dir !== "none" && !fs.existsSync(dir)) lib.fail(`--report-dir is a folder that exists, or none. Not found: ${dir}`);
+    rec.report = { ...rec.report, dir: !dir || dir === "none" ? undefined : path.resolve(dir).replace(/\\/g, "/") };
+  }
+  if (rec.report && !rec.report.skill && !rec.report.dir) delete rec.report;
   for (const [type, place] of pairs(o.docs, "docs")) {
     rec.docs ||= {};
     if (place) rec.docs[type] = place.replace(/\\/g, "/"); else delete rec.docs[type];
@@ -292,5 +303,5 @@ if (lib.isMain(import.meta.url)) {
   else if (command === "set") set(o);
   else if (command === "list") list();
   else if (command === "order") order(o);
-  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--upstream <branch>|none] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--upstream <branch>|none] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
 }

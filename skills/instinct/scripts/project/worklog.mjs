@@ -211,10 +211,19 @@ function groupOf(o) {
 function lastReport(o) {
   const group = groupOf(o);
   if (!group) return console.log("none: this project is not recorded");
-  const dir = reportsDir(group);
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t) : [];
-  if (!files.length) return console.log(`none for group ${group}`);
-  console.log(`${path.join(dir, files[0].f)}   ${Math.floor((Date.now() - files[0].t) / 864e5)} days old`);
+  // One report covers a group, so what any of its projects records about the report holds for all of them.
+  const own = Object.values(lib.readRegistry().projects).filter((p) => (p.group || "ungrouped") === group && p.report).map((p) => p.report);
+  const skill = own.find((r) => r.skill)?.skill;
+  const by = skill ? `   written by: /${skill}` : "";
+  const places = [reportsDir(group), ...own.map((r) => r.dir).filter(Boolean)];
+  const gone = places.slice(1).find((dir) => !fs.existsSync(dir));
+  if (gone) return console.log(`unknown for group ${group}: ${gone} is not on this computer${by}`);
+  // "~$" is the lock Word keeps beside an open file.
+  const files = places.filter((dir) => fs.existsSync(dir)).flatMap((dir) => fs.readdirSync(dir, { recursive: true }).map(String)
+    .filter((f) => /\.(md|docx)$/i.test(f) && !path.basename(f).startsWith("~$"))
+    .map((f) => ({ f: path.join(dir, f), t: fs.statSync(path.join(dir, f)).mtimeMs }))).sort((a, b) => b.t - a.t);
+  if (!files.length) return console.log(`none for group ${group}${by}`);
+  console.log(`${files[0].f}   ${Math.floor((Date.now() - files[0].t) / 864e5)} days old${by}`);
 }
 function reportPath(o) {
   const group = groupOf(o);

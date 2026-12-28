@@ -47,6 +47,8 @@ Write `<user skill folder>/create-<name>-report/` with these files.
 - `report-docx.mjs`, a copy of the helper.
 - `template.docx`, a copy of the newest filled report that has the usual layout. Without reports, leave it out: `fill` without `--template` builds the default look.
 
+Then record the skill for each project it covers, from that project's folder: `node ../instinct/scripts/project/project.mjs set --report-skill create-<name>-report --report-dir "<folder of the reports>"`, with the script's full path. The closing check then points to this skill and sees the reports.
+
 The outline of the generated `SKILL.md`:
 
 1. **Period.** The default period, `period --from --to`, and the rule for a short week.

@@ -11,7 +11,7 @@ Run this when a task that changed files is ending, before the final reply. It lo
 | The task made a choice that is hard to undo, and no ADR records it | The test in `adr-template.md` | Write the ADR |
 | `node ../scripts/project/test-runs.mjs since` prints `DUE` on trunk | Its own list of what landed | The Integration check playbook, by an agent that wrote none of it |
 | A step took more than one round | The Done by column | Say that its level was rated too low |
-| The newest period report for this project group is older than seven days | `node ../scripts/project/worklog.mjs last-report` | **write-report** for the week |
+| The newest period report for this project group is older than seven days | `node ../scripts/project/worklog.mjs last-report` | The skill after `written by:` for the period, or **write-report** when the line names none. `unknown` is no signal |
 
 Rules.
 

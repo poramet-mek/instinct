@@ -48,7 +48,7 @@ export function brief(cwd, env = process.env) {
   if (project.read?.length) lines.push(`also read: ${project.read.map((r) => `${r.path} (${r.what})`).join(", ")}`);
   lines.push(`tests: ${lib.TIERS.map((tier) => `${tier} = ${project.tests?.[tier] || "not recorded"}`).join(", ")}`);
   const last = lastEntry(project, env);
-  lines.push(`worklog: before the reply that ends a piece of work, add one entry for it with ${tool("worklog.mjs")} add --kind done --text "<what changed for the user>", as ${path.posix.join(here, "../../../log-work/SKILL.md")} says. The operator's reports are written from these entries, not from commits. A worker leaves this to its lead. Last entry: ${last ? lib.day(new Date(last.ts)) : "none yet"}.`);
+  lines.push(`worklog: before the reply that ends a piece of work, add one entry for it with ${tool("worklog.mjs")} add --kind done --text "<what changed for the user, and how far it got>", as ${path.posix.join(here, "../../../log-work/SKILL.md")} says. The operator's reports are written from these entries, not from commits. A worker leaves this to its lead. Last entry: ${last ? lib.day(new Date(last.ts)) : "none yet"}.`);
   const open = taskRows(root, map.task).filter((t) => OPEN.includes(t.status));
   if (open.length) {
     lines.push("open tasks:");

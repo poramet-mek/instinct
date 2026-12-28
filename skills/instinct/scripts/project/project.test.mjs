@@ -176,7 +176,31 @@ test("report-path and last-report use the project's group", () => {
   const p = run("worklog.mjs", ["report-path", "--name", "2026-W52"], root).stdout.trim();
   assert.equal(p, path.join(HOME, "reports", "shop", "2026-W52.md"));
   fs.writeFileSync(p, "# report\n");
-  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /2026-W52\.md\s+0 days old/);
+  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /2026-W52\.md\s+0 days old\s*$/);
+});
+
+test("last-report finds a report the operator keeps elsewhere, and names the skill that writes it", () => {
+  const root = repo("sent weekly", { "README.md": "# x\n" });
+  const sibling = repo("sent weekly too", { "README.md": "# x\n" });
+  const dir = path.join(tmp, "sent reports");
+  fs.mkdirSync(path.join(dir, "2026", "12"), { recursive: true });
+  assert.equal(run("project.mjs", ["set", "--name", "sent", "--group", "weekly", "--report-dir", path.join(tmp, "nowhere")], root).status, 1);
+  const set = run("project.mjs", ["set", "--name", "sent", "--group", "weekly", "--report-skill", "/create-x-report", "--report-dir", dir], root);
+  assert.match(set.stdout, /period report: written by \/create-x-report, kept in .*sent reports/);
+  run("project.mjs", ["set", "--name", "sent-too", "--group", "weekly"], sibling);
+  assert.match(run("worklog.mjs", ["last-report"], sibling).stdout, /^none for group weekly\s+written by: \/create-x-report/);
+
+  const report = path.join(dir, "2026", "12", "week 52.docx");
+  fs.writeFileSync(report, "x");
+  fs.writeFileSync(path.join(dir, "2026", "12", "~$ek 52.docx"), "lock");
+  const old = new Date(Date.now() - 9 * 864e5);
+  fs.utimesSync(report, old, old);
+  assert.match(run("worklog.mjs", ["last-report"], sibling).stdout, /week 52\.docx\s+9 days old\s+written by: \/create-x-report/);
+
+  fs.renameSync(dir, `${dir} moved`);
+  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /^unknown for group weekly/);
+  assert.doesNotMatch(run("project.mjs", ["set", "--report-skill", "none", "--report-dir", "none"], root).stdout, /period report/);
+  assert.match(run("worklog.mjs", ["last-report"], root).stdout, /^none for group weekly\s*$/);
 });
 
 test("docs-check names each defect and how to fix it", () => {
