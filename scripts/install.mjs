@@ -243,8 +243,8 @@ function plan(t, record, harness, skills, uninstall) {
     const s = lstat(t.at(rel));
     if (!s) continue;
     const now = s.isFile() && shaAt(t.at(rel));
-    if (now && was && now === was) step(rel, now);
-    else if (now && was === null && !want.has(slot)) step(rel, now, null, source.get(slot)?.get(rel)?.sha !== now);
+    const ours = now && now === (was ?? source.get(slot)?.get(rel)?.sha);
+    if (ours || (now && !want.has(slot))) step(rel, now, null, !ours);
     else p.left.push(rel);
   }
   const going = new Set(p.steps.map((s) => s.rel));
@@ -252,7 +252,8 @@ function plan(t, record, harness, skills, uninstall) {
     t.noLink(slot);
     const there = t.scan(slot);
     if (gone.includes(slot)) { for (const rel of there.made) p.steps.push({ rel, had: true, put: null }); p.slots.remove.push(slot); }
-    for (const rel of [...there.files, ...there.other]) if (!going.has(rel) && !Object.hasOwn(files, rel) && !p.left.includes(rel)) p.left.push(rel);
+    const theirs = [...there.files, ...there.other].filter((rel) => !going.has(rel) && !Object.hasOwn(files, rel) && !p.left.includes(rel));
+    for (const rel of theirs) if (gone.includes(slot) && there.files.includes(rel)) step(rel, true, null, true); else p.left.push(rel);
   }
 
   const installs = { ...record.installs, [harness]: [...want.keys()] };
@@ -410,8 +411,8 @@ function main() {
 
   for (const [what, slots] of Object.entries(p.slots)) for (const s of slots) say(`${what} ${t.at(s)}`);
   for (const f of p.kept) say(`keep your edit of ${t.at(f)}: this version did not change that file`);
-  for (const s of p.steps.filter((x) => x.save)) say(`back up ${t.at(s.rel)}: ${record.old ? "the old record cannot tell whether you changed it" : "you changed it"}`);
-  for (const f of p.left) say(`leave ${t.at(f)}: ${o.uninstall ? "it is yours, or you changed it. Delete it yourself if you do not need it" : "this script did not write it, or you changed it"}`);
+  for (const s of p.steps.filter((x) => x.save)) say(`back up ${t.at(s.rel)}: ${record.old ? "the old record cannot tell whether it is yours" : "it is yours, or you changed it"}`);
+  for (const f of p.left) say(`leave ${t.at(f)}: this script did not write it, or you changed it`);
   const saved = p.steps.length && !o.dryRun ? apply(t, p) : null;
   if (saved) console.log(`Your copies are in ${saved}`);
   const where = `${o.harness} (${o.scope}) at ${root}`;

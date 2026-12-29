@@ -207,14 +207,15 @@ test("what the user changed or added is never lost", () => {
   assert.match(out, /instinct-backup/);
   assert.match(read(one, "run.sh"), /mine/);
   assert.equal(read(one, "notes.md"), "notes");
-  // Uninstall takes what the script wrote, and says what it left.
+  // Uninstall takes everything away, and keeps a copy of what the user made. So a new install finds nothing in its way.
   put(path.join(one, "SKILL.md"), "mine again");
   const last = ok(next, ["claude", "--uninstall"], { dir });
-  assert.deepEqual(fs.readdirSync(one).sort(), ["SKILL.md", "notes.md", "run.sh"]);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".claude")), ["instinct-backup"]);
+  assert.deepEqual(backups(dir).sort(), ["SKILL.md", "SKILL.md", "new.md", "notes.md", "run.sh"].map((f) => `claude/skills/one/${f}`));
   for (const f of ["SKILL.md", "notes.md", "run.sh"]) assert.ok(last.includes(f), f);
-  assert.ok(!has(dir, ".claude/skills/two") && !has(dir, ".claude/instinct-install.json") && !has(dir, ".claude/docs"));
   const files = Object.values(tree(dir)).join("|");
-  for (const mine of ["mine again", "my new", "notes"]) assert.ok(files.includes(mine), mine);
+  for (const mine of ["mine again", "my new", "notes", "echo 1\nmine"]) assert.ok(files.includes(mine), mine);
+  ok(next, ["claude"], { dir });
 });
 
 test("line endings that git changed are not an edit", () => {
