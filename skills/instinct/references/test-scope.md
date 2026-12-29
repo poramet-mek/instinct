@@ -15,7 +15,7 @@ This file says which tests to run, who runs them, and when. The task file's Team
 One command decides how much to run at each step. Every agent asks it, and no other file sets a rule of its own.
 
 ```
-node ../scripts/project/test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--json]
+node ../scripts/project/test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json]
 ```
 
 | Event | When |
@@ -38,6 +38,8 @@ Do what the first line says:
 
 Put the `not checked:` lines in your reply.
 
+When you chose the test targets yourself, pass the exact command with `--cmd`, from the folder it runs in. Without it, only the project's recorded command counts as `affected`. `full` is always the recorded command.
+
 `full` comes from two places only: a step the operator listed in `full_on`, or the operator's own request. These never start one: a missing setting, the level of a task, the files it touches, the number of tasks that landed, the end of a run, and a shared trunk such as `main`.
 
 ## By level
@@ -48,7 +50,7 @@ A change to shared ground (build config, a lockfile, a shared type, a schema, ac
 
 ## Parallel work
 
-A worker runs `focused` for its own slice and nothing wider. The lead, or one verifier, runs the wider tiers once on the head that holds every slice. A kickoff names the test command the worker runs.
+A worker runs `focused` for its own slice and nothing wider. The lead, or one verifier, runs the wider tiers once on the head that holds every slice. A kickoff names the test command the worker runs, written as a `test-runs.mjs run` line.
 
 ## When the choice is in doubt
 
@@ -62,7 +64,7 @@ The result of the **check-impact** skill names the modules for `affected`.
 
 ## Reuse a result
 
-Run a wide tier through `node ../scripts/project/test-runs.mjs run --tier <tier> -- <command>`. It times the run and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` reads those results. A pass counts again only when the files, the command and the environment are the same, and no later run of it failed. It survives a squash, because the files are the same. A tree with uncommitted changes never reuses one. Record what CI passed with `test-runs.mjs record --tier <tier> --cmd <command> --result pass --ci <url>`, on the head CI ran. When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
+Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> -- "<command>"`, or leave out the `--` part to run the recorded command. It runs the command unchanged, times it, and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` reads those results. A pass counts again only when `run` made it, no file changed while it ran, the files, the command, the folder and the environment are the same, and no later run of it failed. A tool whose version cannot be read counts as unknown, and unknown is never the same. It survives a squash, because the files are the same. A tree with uncommitted changes never reuses one. A pass written with `record`, a CI address included, is a note and is never reused: the script did not see which commit, job and tests it covers. When CI runs the tier on this head, open its run yourself, check the commit, the job, the command and the result, and cite it in the reply in place of a local run. When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes, and how many runs repeated a command on the same files. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
 
 ## Flaky tests
 

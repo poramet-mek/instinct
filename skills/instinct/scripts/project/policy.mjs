@@ -3,6 +3,7 @@
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 
 export const EVENTS = ["task-start", "task-complete", "task-merge", "integration", "promote", "pr-create", "pr-update", "release", "deploy", "explicit-request"];
@@ -10,7 +11,8 @@ const RULE_EVENTS = ["release", "deploy"];
 const RECORD = "project record";
 
 const plain = (name) => name.trim().replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "");
-const refOf = (root, name, order = ["refs/heads/", "refs/remotes/origin/"]) => order.map((at) => at + name).find((ref) => lib.git(["rev-parse", "--verify", "-q", `${ref}^{commit}`], root) !== null) || null;
+// HEAD is the caller's own checkout, for a worktree that sits on a commit and not on a branch.
+const refOf = (root, name, order = ["refs/heads/", "refs/remotes/origin/"]) => (name === "HEAD" ? [""] : order).map((at) => at + name).find((ref) => lib.git(["rev-parse", "--verify", "-q", `${ref}^{commit}`], root) !== null) || null;
 export const branchExists = (root, name) => refOf(root, name) !== null;
 const wild = (pattern, name) => new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(name);
 
@@ -66,41 +68,63 @@ export function summary(root, project) {
 export const runsFile = (common) => path.join(common, "instinct", "test-runs.jsonl");
 export const readRuns = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
 // A later fail of the same command on the same tree takes a pass back, for a run that only looked green.
-export const standing = (rows) => rows.filter((x, i) => x.result === "pass" && !x.dirty && !rows.slice(i + 1).some((y) => y.result === "fail" && !y.dirty && y.tree === x.tree && y.tier === x.tier && y.cmd === x.cmd));
+// A fail typed in with "record" names no folder, so it counts for every folder.
+export const standing = (rows) => rows.filter((x, i) => x.result === "pass" && !x.dirty && !rows.slice(i + 1).some((y) => y.result === "fail" && !y.dirty && y.tree === x.tree && y.tier === x.tier && y.cmd === x.cmd && (y.cwd === x.cwd || y.steady === undefined)));
 
 // What a tree hash cannot see: the machine, and the tools the project named with --test-env.
+// A probe that fails or says nothing is null: unknown, which is never the same as another unknown.
 export function environment(root, project) {
   const env = { os: `${process.platform}-${process.arch}` };
   if (fs.existsSync(path.join(root, "package.json"))) env.node = process.version.split(".")[0];
   for (const command of project?.testEnv || []) {
-    try { env[command] = execSync(command, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000, windowsHide: true }).trim(); } catch { env[command] = "failed"; }
+    try { env[command] = execSync(command, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 15000, windowsHide: true }).trim() || null; } catch { env[command] = null; }
   }
   return env;
 }
 
-// A pass counts again when the files, the command and the environment are the same. The tree hash covers every
-// file in git, lockfiles and test config included, and stays the same when a squash or a cherry-pick changes the commit.
-export function findPass({ rows, tree, tier, project, cmd, env }) {
+// A pass counts again only when this script ran it and the files, the command, the folder and the environment are
+// the same. The tree hash covers every file in git, lockfiles and test config included, and stays the same when a
+// squash or a cherry-pick changes the commit. cmd and cwd name the tests the caller needs. Without them the
+// project's recorded command is what counts, and full always means that one.
+export function findPass({ rows, tree, tier, project, cmd, cwd = ".", env }) {
   const covers = lib.TIERS.slice(lib.TIERS.indexOf(tier));
-  const same = standing(rows).filter((x) => x.tree === tree && covers.includes(x.tier)).reverse();
+  const same = tree ? standing(rows).filter((x) => x.tree === tree && covers.includes(x.tier)).reverse() : [];
   if (!same.length) return { hit: null, why: `no recorded pass of ${covers.join(" or ")} for tree ${tree?.slice(0, 10)}` };
+  const refuse = (x) => {
+    const pass = `the pass of ${x.tier} at ${x.at}`;
+    if (x.ci) return `${pass} is a note about CI (${x.ci}). Nothing here checked its job, its commit or which tests it ran`;
+    if (x.steady === false) return `files changed while ${pass} ran, so nothing shows which files it tested`;
+    if (x.steady !== true) return `${pass} was typed in, not run by test-runs.mjs run`;
+    const want = cmd && x.tier === tier && tier !== "full" ? { cmd, cwd } : { cmd: project?.tests?.[x.tier], cwd: "." };
+    if (!want.cmd) return `no ${x.tier} command is recorded, so nothing shows that ${pass} ran the right tests`;
+    if (x.cmd !== want.cmd) return `${pass} ran another command: ${x.cmd}`;
+    if (x.cwd !== want.cwd) return `${pass} ran in another folder: ${x.cwd}`;
+    const unknown = Object.keys({ ...env, ...x.env }).filter((k) => env[k] === null || x.env?.[k] === null);
+    if (unknown.length) return `the environment could not be read, now or at ${pass}: ${unknown.join(", ")}`;
+    const changed = Object.keys({ ...env, ...x.env }).filter((k) => env[k] !== x.env?.[k]);
+    return changed.length ? `the environment changed since ${pass}: ${changed.map((k) => `${k} ${x.env?.[k] ?? "absent"} -> ${env[k] ?? "absent"}`).join(", ")}` : null;
+  };
   let why = null;
   for (const x of same) {
-    if (x.ci) return { hit: x, why: `CI passed it on the same files: ${x.ci}` };
-    const wanted = cmd || project?.tests?.[x.tier];
-    if (wanted && x.cmd !== wanted) { why ||= `the pass at ${x.at} ran another command: ${x.cmd}`; continue; }
-    if (!x.env) { why ||= `the pass at ${x.at} did not record its environment`; continue; }
-    const changed = [...new Set([...Object.keys(env), ...Object.keys(x.env)])].filter((k) => env[k] !== x.env[k]);
-    if (changed.length) { why ||= `the environment changed since the pass at ${x.at}: ${changed.map((k) => `${k} ${x.env[k] ?? "absent"} -> ${env[k] ?? "absent"}`).join(", ")}`; continue; }
-    return { hit: x, why: "the files, the command and the environment are the same" };
+    const no = refuse(x);
+    if (!no) return { hit: x, why: "the files, the command, the folder and the environment are the same" };
+    why ||= no;
   }
   return { hit: null, why };
 }
 
+// How to run a tier so that the result is recorded. The path is full, because the reader may be in any folder.
+export const TEST_RUNS = `node "${fileURLToPath(new URL("./test-runs.mjs", import.meta.url)).replace(/\\/g, "/")}"`;
+export const hasBlank = (command) => /<[^<>|&]+>/.test(command); // such as --test <name>, which someone has to fill in
+const quoted = (command) => (command.includes('"') ? `'${command}'` : `"${command}"`);
+
+// The folder a command runs in, from the top of the repository.
+export const folderOf = (cwd) => (lib.git(["rev-parse", "--show-prefix"], cwd) || "").replace(/\/$/, "") || ".";
+
 // The files that will exist after the merge, which is what a test has to cover, not the branch alone.
 export function treeToShip(root, from, to) {
-  const ours = refOf(root, from);
-  const alone = ours && lib.git(["rev-parse", `${ours}^{tree}`], root);
+  const ours = from && refOf(root, from);
+  const alone = ours ? lib.git(["rev-parse", `${ours}^{tree}`], root) : null;
   const theirs = to && to !== from ? refOf(root, to, ["refs/remotes/origin/", "refs/heads/"]) : null;
   if (!ours || !theirs) return { tree: alone, moved: false };
   if (lib.git(["merge-base", "--is-ancestor", theirs, ours], root) !== null) return { tree: alone, moved: false };
@@ -110,12 +134,12 @@ export function treeToShip(root, from, to) {
   return { tree, moved: tree !== alone, target: theirs };
 }
 
-export function decide({ cwd, event, from, to, scope, env = process.env }) {
+export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) {
   const { workRoot: root, common } = lib.roots(cwd);
   const project = lib.findProject(cwd, env);
   const c = config(root, project);
   const { trunk, upstream, release, fullOn } = c;
-  const current = lib.git(["symbolic-ref", "--short", "-q", "HEAD"], root);
+  const current = lib.git(["symbolic-ref", "--short", "-q", "HEAD"], root) || "HEAD";
   const goesUp = ["promote", "pr-create", "pr-update"].includes(event);
   from = from ? plain(from) : event === "task-start" ? trunk.value : event === "integration" ? trunk.value || current : event === "release" ? upstream.value || trunk.value || current : current;
   to = to ? plain(to) : event === "release" ? release.value
@@ -126,6 +150,12 @@ export function decide({ cwd, event, from, to, scope, env = process.env }) {
   const need = (...settings) => out.missing.push(...settings.filter(unsettled).map(gapOf));
   const ask = (why, ...settings) => { out.decision = "ask"; out.why = why; need(...settings); return out; };
   if (!project) out.missing.push({ setting: "project", state: "missing", why: "this repository is not recorded", fix: "run the setup-project skill" });
+
+  // A name that is no branch proves nothing about any files, so no pass and no scope can come from it.
+  const unreal = [from, event === "deploy" ? null : to].filter((name) => name && !refOf(root, name));
+  if (event !== "task-start" && unreal.length) {
+    return ask(`There is no branch ${unreal.join(" and no branch ")} here. Check the name, or run git fetch.`, ...[trunk, upstream, release].filter((c) => unreal.includes(c.value)));
+  }
 
   if (event === "task-start") {
     if (trunk.state !== "configured") return ask("The branch a task starts from is not settled, and guessing it puts work on the wrong base.", trunk);
@@ -151,8 +181,8 @@ export function decide({ cwd, event, from, to, scope, env = process.env }) {
     if (above && !["task-complete", "integration"].includes(event) && !settled) {
       return ask(`Nobody has said what ${event}${to ? ` from ${from} to ${to}` : ""} needs, and this step is not a task landing. Ask the operator. Do not pick full or affected for them.`, ...(event === "release" ? [release] : event === "deploy" ? [] : [upstream]), fullOn.state === "default" ? { key: "full_on", state: "missing", why: `it covers only ${fullOn.value.join(", ")}` } : fullOn);
     }
-    if (goesUp && !to) return ask("The branch this goes to is not settled.", trunk, upstream);
-    if (event === "release" && !to) return ask("The release branch is not settled.", release);
+    if ((goesUp || event === "task-merge") && !to) return ask("The branch this goes to is not settled.", trunk, upstream);
+    if (event === "release" && !to && release.state !== "none") return ask("The release branch is not settled.", release);
     tier = "affected";
     out.why = event === "integration" ? "Landing more tasks starts no full test. Check the spots where two changes met." : `No rule in full_on names this step, so it proves what it changed and what that affects.`;
     if (["task-complete", "task-merge", "pr-create", "pr-update"].includes(event)) need(trunk);
@@ -160,21 +190,22 @@ export function decide({ cwd, event, from, to, scope, env = process.env }) {
   out.scopes.functional = tier;
 
   const ship = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event) ? treeToShip(root, from, to) : treeToShip(root, from || current, null);
-  const command = project?.tests?.[tier] || null;
+  const recorded = project?.tests?.[tier] || null;
+  const command = (tier !== "full" && cmd) || recorded;
   if (!command) out.missing.push({ setting: `tests.${tier}`, state: "missing", why: "no command is recorded", fix: `project.mjs set --test ${tier}=<command>` });
   const dirty = from === current && Boolean(lib.git(["status", "--porcelain"], root));
   if (dirty) out.reuse = { valid: false, why: "the tree has uncommitted changes, so no recorded run describes it" };
-  else if (ship.conflict) out.reuse = { valid: false, why: `${from} conflicts with ${to}` };
+  else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${from} conflicts with ${to}` : `the files of ${from} could not be read` };
   else {
-    const { hit, why } = findPass({ rows: readRuns(runsFile(common)), tree: ship.tree || lib.git(["rev-parse", "HEAD^{tree}"], root), tier, project, env: environment(root, project) });
-    out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, ci: hit.ci } }) };
+    const { hit, why } = findPass({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project) });
+    out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd } }) };
   }
   if (out.reuse.valid) {
     out.decision = "reuse";
     out.not_checked.push("what git does not hold, such as ignored files, services and shared data");
   } else {
     if (ship.moved) out.next.push(`Bring ${to} into ${from} first${ship.conflict ? " and settle the conflict" : ""}: ${to} has changes the branch does not, so a run on the branch alone does not cover what will ship.`);
-    out.next.push(`test-runs.mjs run --tier ${tier} -- ${command || `<the ${tier} command>`}`);
+    out.next.push(`${TEST_RUNS} run --tier ${tier}${command === recorded && command && !hasBlank(command) ? "" : ` -- ${quoted(command || `<the ${tier} command>`)}`}`);
   }
   if (tier !== "full") out.not_checked.push(`everything outside the change and what it affects${fullOn.value.length ? `. The full test at ${fullOn.value.map((r) => r.replace(":", " -> ")).join(", ")} covers it` : ""}`);
   if (ship.target?.startsWith("refs/remotes/")) out.not_checked.push(`changes to ${to} on the server since the last git fetch`);

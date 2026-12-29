@@ -121,6 +121,19 @@ function main() {
     fs.writeFileSync(manifestPath, JSON.stringify({ version, harness: o.harness, paths: written }, null, 2) + "\n");
   });
   console.log(`installed ${skills.length} skills for ${o.harness} (${o.scope}) at ${root}`);
+  if (o.harness === "claude") reportHooks(path.join(root, "settings.json"));
+}
+
+// A copied install brings the hook scripts and wires none of them. Say which ones settings.json does not run.
+function reportHooks(settings) {
+  const wanted = JSON.parse(fs.readFileSync(path.join(repo, "hooks", "claude-code.json"), "utf8")).hooks;
+  let have = {};
+  try { have = JSON.parse(fs.readFileSync(settings, "utf8")).hooks || {}; } catch { /* no settings yet, or not readable: nothing is wired */ }
+  const missing = Object.entries(wanted).flatMap(([event, list]) => list.map((e) => ({ event, matcher: e.matcher, script: e.hooks[0].args[0].split("/skills/")[1] })))
+    .filter((w) => !(have[w.event] || []).some((e) => (e.matcher || "") === (w.matcher || "") && JSON.stringify(e.hooks || []).replace(/\\\\/g, "/").includes(w.script)));
+  if (!missing.length) return console.log("hooks: all wired");
+  console.log(`hooks: ${missing.length} not wired in ${settings}. A copy never edits that file. Install as a plugin to get them all, or add:`);
+  for (const m of missing) console.log(`  ${m.event}${m.matcher ? ` (${m.matcher})` : ""}: node "${path.join(path.dirname(settings), "skills", m.script).replace(/\\/g, "/")}"`);
 }
 
 function rewriteLinks(dir, re, to) {

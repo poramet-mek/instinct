@@ -47,6 +47,8 @@ node scripts/install.mjs <harness> --uninstall
 
 script เขียน `instinct-install.json` ไว้ข้างโฟลเดอร์ skill แทนที่เฉพาะสิ่งที่มันติดตั้งไว้เอง และไม่เขียนทับ skill ที่มันไม่ได้ติดตั้ง
 
+การติดตั้งด้วย script คัดลอกไฟล์ของ hook มาแต่ไม่ได้เปิดใช้ สำหรับ Claude Code script จะบอกว่า hook ตัวใดยังไม่ได้ต่อใน `settings.json` และต้องเพิ่มบรรทัดใด การติดตั้งเป็น plugin ได้ hook ครบเอง
+
 รายละเอียดของแต่ละเครื่องมืออยู่ใน [adapter](../harness/README.md) Grok และ Pi ยังไม่มีรูปแบบการติดตั้งใน script นี้ เมื่อเป็น worker ใน Orca ทั้งสองไม่ต้องติดตั้ง เพราะใบงานสั่งให้อ่าน `worker.md` จาก path ของ plugin โดยตรง
 
 ## 2. เลือกโมเดล

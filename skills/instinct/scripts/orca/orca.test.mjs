@@ -99,7 +99,7 @@ test("start launches the configured agent and model from the current branch", ()
   assert.equal(r.calls.length, 1);
   const [c] = r.calls;
   assert.deepEqual(["--agent", "--model", "--effort", "--worktree", "--base-branch", "--environment"].map((o) => opt(c, o)), ["grok", "grok-4.7", "high", "new-child", "work", "local"]);
-  assert.match(fs.readFileSync(opt(c, "--spec-file"), "utf8"), /^Read .*worker\.md before anything else\.\n\nGoal: g/);
+  assert.match(fs.readFileSync(opt(c, "--spec-file"), "utf8"), /^Read .*worker\.md before anything else\.\n\nGoal: g[\s\S]*\n\nTest runner: run each test command as `node "[^"]+test-runs\.mjs" run --tier focused -- "<command>"`/);
   const rep = team(["report"], { cwd: r.cwd });
   assert.match(rep.text, /bug-fix \| - \| grok \| grok-4\.7 high \| succeeded/);
 });
@@ -138,6 +138,7 @@ test("a panel starts every Orca seat, lowers effort, and names the native seat",
 });
 test("default sends neither model nor effort", () => {
   const [c] = team(["start", "--role", "swarm workers", "--brief", READ_ONLY, "--here"]).calls;
+  assert.ok(!/Test runner/.test(fs.readFileSync(opt(c, "--spec-file"), "utf8")), "a worker that only reads runs no test");
   assert.deepEqual([opt(c, "--agent"), opt(c, "--model"), opt(c, "--worktree"), opt(c, "--name")], ["antigravity", undefined, "current", undefined]);
 });
 test("bad input starts nothing", () => {

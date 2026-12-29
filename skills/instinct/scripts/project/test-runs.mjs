@@ -4,10 +4,11 @@
 // reads to say when a task was coded and when it was tested.
 // Usage: test-runs.mjs policy|run|record|check|since|stats [flags]. See references/test-scope.md.
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
-import { decide, environment, EVENTS, explain, findPass, readRuns, runsFile, standing } from "./policy.mjs";
+import { decide, environment, EVENTS, explain, findPass, folderOf, hasBlank, readRuns, runsFile, standing } from "./policy.mjs";
 
 const o = lib.parseArgs(process.argv.slice(3));
 const cwd = path.resolve(o.dir || process.cwd());
@@ -15,15 +16,26 @@ const { common } = lib.roots(cwd);
 if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is the key of a run.");
 // Inside .git, so it is never committed and every worktree of the repository shares it.
 const file = runsFile(common);
+const where = lib.roots(cwd).workRoot;
 const rows = () => readRuns(file);
 const passed = () => standing(rows());
-const where = lib.roots(cwd).workRoot;
 const tier = () => (lib.TIERS.includes(o.tier) ? o.tier : lib.fail(`--tier is one of ${lib.TIERS.join(", ")}`));
-const state = () => ({
-  tree: lib.git(["rev-parse", "HEAD^{tree}"], cwd),
-  head: lib.git(["rev-parse", "--short=10", "HEAD"], cwd),
-  dirty: Boolean(lib.git(["status", "--porcelain"], cwd)),
-});
+// input names the exact files: the tree when it is clean, else a hash of the tree and what differs from it.
+// Two runs with the same input tested the same files, which is how stats tells a repeat from a run after a change.
+function state() {
+  const tree = lib.git(["rev-parse", "HEAD^{tree}"], where);
+  const status = lib.git(["status", "--porcelain", "--untracked-files=all"], where);
+  let input = tree;
+  if (status !== "") {
+    const added = (lib.git(["ls-files", "-z", "--others", "--exclude-standard"], where) || "").split("\0").filter(Boolean)
+      .map((f) => { try { const s = fs.statSync(path.join(where, f)); return `${f} ${s.size} ${s.mtimeMs}`; } catch { return f; } });
+    input = `dirty:${crypto.createHash("sha256").update([tree, lib.git(["diff", "HEAD", "--binary"], where), ...added].join("\n")).digest("hex").slice(0, 16)}`;
+  }
+  return { tree, head: lib.git(["rev-parse", "--short=10", "HEAD"], where), dirty: status !== "", input };
+}
+// One argument is a whole shell command and runs as it is. Several are words the caller's shell already split,
+// so a word with a space or a sign in it needs its quotes back.
+const word = (w) => (/^[\w@%+=:,./\\-]+$/.test(w) ? w : process.platform === "win32" ? `"${w.replace(/"/g, '\\"')}"` : `'${w.replace(/'/g, "'\\''")}'`);
 // The branch, the task, and the first and last commit that changed code on this branch. A squash merge later
 // replaces those commits with one, so this row is then the only record of when the coding happened.
 // The task is --task, else the one task file this branch adds or changes.
@@ -50,7 +62,7 @@ function record(entry) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const at = new Date();
   const started = typeof entry.seconds === "number" ? new Date(at.getTime() - entry.seconds * 1000).toISOString() : null;
-  fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, env: environment(where, lib.findProject(cwd)), ...context() }) + "\n");
+  fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, ...context() }) + "\n");
 }
 
 const command = process.argv[2];
@@ -58,31 +70,39 @@ if (command === "policy") {
   if (!EVENTS.includes(o.event)) lib.fail(`--event is one of ${EVENTS.join(", ")}`);
   if (o.scope !== undefined && !lib.TIERS.includes(o.scope)) lib.fail(`--scope is one of ${lib.TIERS.join(", ")}`);
   const text = (v) => (typeof v === "string" ? v : undefined);
-  const d = decide({ cwd, event: o.event, from: text(o.from), to: text(o.to), scope: text(o.scope) });
+  const d = decide({ cwd, event: o.event, from: text(o.from), to: text(o.to), scope: text(o.scope), cmd: text(o.cmd) });
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
   const t = tier();
-  if (!o.rest.length) lib.fail("Put the test command after --, such as: test-runs.mjs run --tier full -- npm test");
-  const cmd = o.rest.join(" ");
+  const project = lib.findProject(cwd);
+  const own = project?.tests?.[t];
+  if (!o.rest.length && (!own || hasBlank(own))) lib.fail(own ? `The recorded ${t} command has a blank to fill in: ${own}\nPut the whole command after --.` : `No ${t} command is recorded. Put it after --, such as: test-runs.mjs run --tier ${t} -- "npm test"`);
+  // The recorded command runs at the top of the repository, and one you give runs where you are.
+  const at = o.rest.length ? cwd : where;
+  const cmd = !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
   const before = state();
+  const env = environment(where, project);
   const start = Date.now();
-  const r = spawnSync(cmd, { cwd, shell: true, stdio: "inherit" });
+  const r = spawnSync(cmd, { cwd: at, shell: true, stdio: "inherit" });
   const seconds = Math.round((Date.now() - start) / 100) / 10;
   const result = r.status === 0 ? "pass" : "fail";
-  record({ tier: t, cmd, ...before, result, seconds, who: typeof o.who === "string" ? o.who : null });
-  console.log(`\n${result.toUpperCase()} ${t} in ${seconds}s at ${before.head}${before.dirty ? " (dirty tree, not reusable)" : ""}: ${cmd}`);
+  const after = state();
+  const steady = after.input === before.input && after.head === before.head;
+  record({ tier: t, cmd, cwd: folderOf(at), ...before, steady, result, seconds, who: typeof o.who === "string" ? o.who : null, env });
+  console.log(`\n${result.toUpperCase()} ${t} in ${seconds}s at ${before.head}${before.dirty ? " (dirty tree, not reusable)" : steady ? "" : " (files changed during the run, not reusable)"}: ${cmd}`);
+  if (!steady && !before.dirty) console.log(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || `HEAD moved to ${after.head}`).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
   process.exit(r.status ?? 1);
 } else if (command === "record") {
   const t = tier();
   if (!["pass", "fail"].includes(o.result)) lib.fail("--result is pass or fail");
   if (typeof o.cmd !== "string") lib.fail("--cmd is required: the command that ran");
-  record({ tier: t, cmd: o.cmd, ...state(), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(typeof o.ci === "string" && { ci: o.ci }) });
-  console.log(`recorded ${o.result} ${t}`);
+  record({ tier: t, cmd: o.cmd, ...state(), env: environment(where, lib.findProject(cwd)), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(typeof o.ci === "string" && { ci: o.ci }) });
+  console.log(`recorded ${o.result} ${t}${o.result === "pass" ? ". It is a note: only a pass from test-runs.mjs run is reused" : ""}`);
 } else if (command === "check") {
   const t = tier();
   const now = state();
   if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
-  const { hit, why } = findPass({ rows: rows(), tree: now.tree, tier: t, project: lib.findProject(cwd), cmd: typeof o.cmd === "string" ? o.cmd : null, env: environment(where, lib.findProject(cwd)) });
+  const { hit, why } = findPass({ rows: rows(), tree: now.tree, tier: t, project: lib.findProject(cwd), cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, lib.findProject(cwd)) });
   if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
 } else if (command === "since") {
@@ -118,6 +138,19 @@ if (command === "policy") {
     const [t, cmd] = key.split("\t");
     console.log(`${t.padEnd(9)} median ${s[Math.floor(s.length / 2)]}s over ${s.length} run${s.length > 1 ? "s" : ""}: ${cmd}`);
   }
+  // Why the same command ran again. A count is a fact about the runs, and does not say that any was wasted.
+  const why = new Map(), before = new Map();
+  for (const x of rows().filter((x) => x.input)) {
+    const key = JSON.stringify([x.tier, x.cmd, x.cwd]);
+    const past = before.get(key) || [];
+    const same = past.filter((y) => y.input === x.input).at(-1);
+    const reason = !past.length ? "first run of its command" : !same ? "again, on other files" : same.result === "fail" ? "again on the same files, after a fail" : JSON.stringify(same.env) !== JSON.stringify(x.env) ? "again on the same files, in another environment" : "again on the same files, after a pass";
+    before.set(key, [...past, x]);
+    const sum = why.get(reason) || { runs: 0, seconds: 0 };
+    why.set(reason, { runs: sum.runs + 1, seconds: sum.seconds + (x.seconds || 0) });
+  }
+  if (why.size) console.log("why they ran:");
+  for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
 } else {
-  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--json] | run --tier <tier> [--task <name>] -- <command> | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
+  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
 }

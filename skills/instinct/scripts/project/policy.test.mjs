@@ -79,11 +79,14 @@ test("a repository with one branch uses affected, and a missing answer never mea
   assert.deepEqual([d.decision, d.scopes.functional, d.to], ["run", "affected", "main"]);
   git(root, "switch", "-q", "main");
   for (const event of ["promote", "release", "deploy"]) assert.equal(policy(root, event).decision, "ask", `${event} asks while nobody has said`);
+  set(root, "--upstream", "none", "--release", "none", "--full-on", "none");
+  assert.equal(policy(root, "release").scopes.functional, "affected", "a project with no release branch still releases");
 });
 
 test("missing, none and invalid are three answers", () => {
   const root = repo("states", ["develop-ann", "develop"]);
   assert.equal(policy(root, "task-start").decision, "ask", "a base branch is never guessed");
+  assert.equal(policy(root, "task-merge").decision, "ask", "a merge into nobody knows what is not checked against anything");
   set(root, "--trunk", "develop-ann");
   assert.ok(policy(root, "task-start").missing.some((m) => m.setting === "upstream" && m.state === "missing"));
   set(root, "--upstream", "none", "--release", "none", "--full-on", "none");
@@ -147,17 +150,117 @@ test("a pass is reused after a squash, and not after a change of files, command 
   assert.equal(policy(root, "promote").decision, "run");
 });
 
-test("a pass recorded before the environment was noted is not reused, and one from CI is", () => {
-  const root = repo("older", ["develop", "develop-ann"], GATHER);
+test("a branch name that is no branch never borrows another branch's result", () => {
+  const root = repo("unreal", ["develop", "develop-ann"], GATHER);
   git(root, "switch", "-q", "develop-ann");
   write(root, "a.txt", "2\n");
   commit(root, "x");
-  const file = path.join(root, ".git", "instinct", "test-runs.jsonl");
-  write(root, ".git/instinct/test-runs.jsonl", JSON.stringify({ at: "2026-01-01T00:00:00Z", tier: "full", cmd: "git status", tree: git(root, "rev-parse", "HEAD^{tree}"), head: "x", dirty: false, result: "pass" }) + "\n");
-  assert.match(policy(root, "promote").reuse.why, /did not record its environment/);
-  assert.ok(fs.existsSync(file));
-  assert.equal(run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "ci", "--result", "pass", "--ci", "https://ci.example/1"], root).status, 0);
+  pass(root, "full", "git status");
   assert.equal(policy(root, "promote").decision, "reuse");
+  for (const args of [["--to", "develpo"], ["--from", "missing", "--to", "develop"], ["--from", "missing", "--to", "develpo"]]) {
+    for (const event of ["promote", "pr-create", "pr-update", "task-merge", "release"]) {
+      const d = policy(root, event, ...args);
+      assert.deepEqual([d.decision, d.reuse, d.scopes], ["ask", null, {}], `${event} ${args}`);
+      assert.match(d.why, /There is no branch (missing|develpo)/);
+    }
+  }
+  for (const event of ["task-complete", "integration", "deploy", "explicit-request"]) assert.equal(policy(root, event, "--from", "missing").decision, "ask", event);
+  git(root, "switch", "-q", "--detach", "develop-ann");
+  assert.equal(policy(root, "promote", "--from", "develop-ann").decision, "reuse", "a worktree on the pinned commit still finds the pass");
+  assert.equal(policy(root, "task-complete").from, "HEAD");
+});
+
+test("with no recorded command nothing says which tests a pass ran", () => {
+  const root = repo("nocmd", ["develop", "develop-ann"], GATHER);
+  task(root, "feat", "develop-ann");
+  set(root, "--test", "affected=", "--test", "full=");
+  pass(root, "affected", "git --version");
+  const d = policy(root, "task-complete");
+  assert.equal(d.decision, "run");
+  assert.match(d.reuse.why, /no affected command is recorded/);
+  assert.equal(policy(root, "task-complete", "--cmd", "git --version").decision, "reuse", "the caller names the tests it needs");
+  pass(root, "full", "git status");
+  assert.equal(policy(root, "explicit-request", "--cmd", "git status").decision, "run", "a caller cannot say what full is");
+});
+
+test("a pass of other targets or in another folder is another check", () => {
+  const root = repo("targets", ["develop", "develop-ann"], GATHER);
+  task(root, "feat", "develop-ann", { "shop/a.txt": "1\n", "bank/a.txt": "1\n" });
+  pass(root, "affected", "git log shop");
+  assert.match(policy(root, "task-complete").reuse.why, /ran another command: git log shop/);
+  assert.match(policy(root, "task-complete", "--cmd", "git log bank").reuse.why, /ran another command/);
+  assert.equal(policy(root, "task-complete", "--cmd", "git log shop").decision, "reuse");
+  pass(path.join(root, "shop"), "affected", "git --version");
+  assert.match(policy(root, "task-complete").reuse.why, /ran in another folder: shop/);
+  assert.match(policy(path.join(root, "bank"), "task-complete", "--cmd", "git --version").reuse.why, /another folder: shop/);
+  assert.equal(policy(path.join(root, "shop"), "task-complete", "--cmd", "git --version").decision, "reuse");
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "affected"], path.join(root, "shop")).status, 0);
+  assert.equal(policy(root, "task-complete").decision, "reuse", "the recorded command runs at the top, wherever it is started");
+});
+
+test("a probe that fails twice has not shown the same environment", () => {
+  const root = repo("probe", ["develop", "develop-ann"], [...GATHER, "--test-env", "no-such-tool-here --version"]);
+  task(root, "feat", "develop-ann");
+  pass(root, "affected", "git --version");
+  const d = policy(root, "task-complete");
+  assert.equal(d.decision, "run");
+  assert.match(d.reuse.why, /could not be read.*no-such-tool-here/);
+  set(root, "--test-env", "git --version");
+  pass(root, "affected", "git --version");
+  assert.equal(policy(root, "task-complete").decision, "reuse");
+});
+
+test("a pass someone typed in, a CI address included, is a note and not a proof", () => {
+  const root = repo("typed", ["develop", "develop-ann"], GATHER);
+  git(root, "switch", "-q", "develop-ann");
+  write(root, "a.txt", "2\n");
+  commit(root, "x");
+  const typed = (...args) => assert.equal(run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "git status", "--result", "pass", ...args], root).status, 0);
+  typed();
+  assert.match(policy(root, "promote").reuse.why, /was typed in/);
+  typed("--ci", "https://ci.example/1");
+  const d = policy(root, "promote");
+  assert.deepEqual([d.decision, d.scopes.functional], ["run", "full"]);
+  assert.match(d.reuse.why, /note about CI \(https:\/\/ci\.example\/1\)/);
+  const file = path.join(root, ".git", "instinct", "test-runs.jsonl");
+  fs.writeFileSync(file, JSON.stringify({ at: "2026-01-01T00:00:00Z", tier: "full", cmd: "git status", tree: git(root, "rev-parse", "HEAD^{tree}"), head: "x", dirty: false, result: "pass" }) + "\n");
+  assert.equal(policy(root, "promote").decision, "run", "a row from before these fields existed is not reused");
+});
+
+test("a run whose files changed under it proves nothing about either version", () => {
+  const root = repo("moving", ["develop", "develop-ann"], GATHER);
+  task(root, "feat", "develop-ann", { "edit.mjs": 'import fs from "node:fs"; fs.writeFileSync("a.txt", "9\\n");\n', "commit.mjs": 'import { execSync } from "node:child_process"; execSync("git commit -q --allow-empty -m during");\n', "calm.mjs": "\n" });
+  const during = (script) => { set(root, "--test", `affected=node ${script}`); const r = run("test-runs.mjs", ["run", "--tier", "affected"], root); assert.equal(r.status, 0, r.stderr); git(root, "checkout", "-q", "--", "."); return [r.stdout, policy(root, "task-complete")]; };
+  const [said, d] = during("edit.mjs");
+  assert.match(said, /files changed during the run, not reusable[\s\S]*Changed since it started: M a\.txt/);
+  assert.equal(d.decision, "run");
+  assert.match(d.reuse.why, /files changed while/);
+  assert.equal(during("commit.mjs")[1].decision, "run", "a commit during the run counts too");
+  assert.equal(during("calm.mjs")[1].decision, "reuse");
+});
+
+test("the runner keeps the caller's words and refuses a command with a blank", () => {
+  const root = repo("words", [], ["--trunk", "main"]);
+  const r = run("test-runs.mjs", ["run", "--tier", "focused", "--", "node", "-e", "console.log(process.argv.slice(1).join('|'))", "a b", "c"], root);
+  assert.match(r.stdout, /a b\|c/);
+  set(root, "--test", "focused=git log <name>");
+  const blank = run("test-runs.mjs", ["run", "--tier", "focused"], root);
+  assert.equal(blank.status, 1);
+  assert.match(blank.stderr, /has a blank to fill in/);
+});
+
+test("stats says why a command ran again, and calls none of it waste", () => {
+  const root = repo("why", ["develop", "develop-ann"], GATHER);
+  task(root, "feat", "develop-ann");
+  pass(root, "affected", "git --version");
+  pass(root, "affected", "git --version");
+  write(root, "a.txt", "dirty\n");
+  pass(root, "affected", "git --version");
+  pass(root, "affected", "git --version");
+  const out = run("test-runs.mjs", ["stats"], root).stdout;
+  assert.match(out, /1 +\d+s +first run of its command/);
+  assert.match(out, /1 +\d+s +again, on other files/);
+  assert.match(out, /2 +\d+s +again on the same files, after a pass/, "an uncommitted tree is told apart too");
 });
 
 test("a pass on the branch alone does not cover a target that moved or conflicts", () => {

@@ -7,6 +7,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import * as lib from "./lib.mjs";
 import { findProject, longBranches } from "../project/lib.mjs";
+import { TEST_RUNS } from "../project/policy.mjs";
 
 const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
   doctor                                    check Orca, the project, and every Orca seat
@@ -119,7 +120,9 @@ async function start(roles, o) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instinct-orca-"));
   const spec = path.join(dir, "brief.md");
   const kickoff = `Read ${lib.WORKER_MD} before anything else.`;
-  fs.writeFileSync(spec, brief.includes(kickoff) ? brief : `${kickoff}\n\n${brief}`);
+  // The worker sees no hook of this harness, so the brief itself says how a test leaves a record.
+  const runner = isReadOnly(brief) || brief.includes("test-runs.mjs") ? "" : `\n\nTest runner: run each test command as \`${TEST_RUNS} run --tier focused -- "<command>"\`, with another tier only when this brief names it. It runs the command unchanged and records the result.`;
+  fs.writeFileSync(spec, `${brief.includes(kickoff) ? brief : `${kickoff}\n\n${brief}`}${runner}`);
   const slug = o.role.toLowerCase().split(",")[0].trim().replace(/[^a-z0-9]+/g, "-");
   const jobs = checks.map(({ seat, args, note }) => {
     const title = `${o.title || named} (${seat.agent})`;

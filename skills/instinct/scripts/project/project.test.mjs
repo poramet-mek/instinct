@@ -245,6 +245,7 @@ test("a recorded docs place moves what docs-check reads", () => {
 test("a pass is reused only for the same clean tree, and a wider tier covers a narrower one", () => {
   const root = repo("runs", { "a.txt": "1\n" });
   const ok = 'node -e "process.exit(0)"', bad = 'node -e "process.exit(3)"';
+  assert.equal(run("project.mjs", ["set", "--name", "runs", "--group", "g", ...lib.TIERS.flatMap((t) => ["--test", `${t}=${ok}`])], root).status, 0);
   assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1);
   assert.equal(run("test-runs.mjs", ["run", "--tier", "bogus", "--", ok], root).status, 1);
   const failed = run("test-runs.mjs", ["run", "--tier", "full", "--", bad], root);
@@ -289,11 +290,18 @@ test("the session hook prints the record and the open tasks, and stays silent fo
   assert.match(text, /^instinct project record: hooked \(group shop, tickets jira, report language th\)/);
   assert.match(text, /task docs\/task, adr docs\/adr \(none yet\)/);
   assert.match(text, /also read: docs\/confirmed \(answers the client signed off\)/);
-  assert.match(text, /tests: focused = not recorded, affected = not recorded, full = npm test/);
+  assert.match(text, /tests: focused = not recorded, affected = not recorded, full = npm test\. Run every one through node "[^"]+test-runs\.mjs" run --tier <tier>/);
   assert.match(text, /- docs\/task\/pay\.md \[in progress, PAY-7\] charge the card once\./);
   assert.match(text, /- docs\/task\/wait\.md \[blocked, NO-TICKET\]/);
   assert.ok(!/old\.md/.test(text), "a done task is not open");
-  assert.equal(hook(wt, { agent_id: "a1" }).stdout, "", "a subagent gets nothing");
+  assert.equal(hook(wt, { agent_id: "a1" }).stdout, "", "a subagent gets no project record");
+  const sub = (type, cwd = wt) => hook(cwd, { hook_event_name: "SubagentStart", agent_id: "a1", agent_type: type }).stdout;
+  const told = JSON.parse(sub("general-purpose")).hookSpecificOutput;
+  assert.equal(told.hookEventName, "SubagentStart");
+  assert.ok(fs.existsSync(told.additionalContext.match(/node "([^"]+)" run/)[1]), "a subagent is told how to run a test, by a path that exists");
+  assert.ok(told.additionalContext.length < 600, "and not much more");
+  assert.equal(sub("Explore"), "", "an agent that only reads needs no line");
+  assert.equal(sub("general-purpose", tmp), "", "nor does one in a project nobody recorded");
   const broken = spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: "not json" });
   assert.equal(broken.status, 0, "a bad payload never blocks the session");
   assert.match(broken.stdout, /instinct project hook skipped/);
@@ -945,6 +953,17 @@ test("the dashboard has a place to answer each question, and a served page saves
   }
 });
 
+test("a copied install says which hooks nobody wired, and stays quiet about the ones that are", () => {
+  const dir = path.join(tmp, "copied");
+  const install = () => spawnSync(process.execPath, [path.join(here, "../../../../scripts/install.mjs"), "claude", "--dir", dir, "--skills", "instinct"], { env, encoding: "utf8" }).stdout;
+  assert.match(install(), /hooks: 6 not wired in .*settings\.json/);
+  const hook = (script) => ({ hooks: [{ type: "command", command: `node "${dir.replace(/\\/g, "/")}/.claude/skills/instinct/scripts/${script}"` }] });
+  write(dir, ".claude/settings.json", JSON.stringify({ hooks: { SubagentStart: [hook("project/hook.mjs")] } }));
+  const out = install();
+  assert.match(out, /hooks: 5 not wired/);
+  assert.ok(!/SubagentStart/.test(out));
+});
+
 test("every script runs when a linked skills folder names it, as an Orca profile does", () => {
   const link = path.join(tmp, "linked scripts");
   fs.symlinkSync(here, link, "junction");
@@ -1001,6 +1020,7 @@ test("a gathering branch names the branch above it, and since says what landed t
     git(root, "merge", "-q", "--no-ff", "-m", `land ${name}`, name);
   };
   land("one", { "src/a.txt": "2\n", "src/one.txt": "1\n" });
+  assert.equal(run("project.mjs", ["set", "--test", "full=git --version"], root).status, 0);
   const never = run("test-runs.mjs", ["since"], root).stdout;
   assert.match(never, /^1 landed since it left develop, with no full pass recorded\. A full run belongs before this branch goes up to develop\.\n  \w+ land one\n$/, "a merge counts once, however many commits it carries");
 
