@@ -72,13 +72,15 @@ if (command === "policy") {
   const d = decide({ cwd, event: o.event, from: text(o.from), to: text(o.to), scope: text(o.scope), cmd: text(o.cmd) });
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
-  const t = tier();
+  // --again takes a failed run by its id, so its words, quotes and folder come from the record and not from a shell.
+  const again = o.again === undefined ? null : rows().find((x) => x.result === "fail" && !x.ci && runId(x) === o.again) || lib.fail(`There is no failed run ${o.again} here to run again. Its id is on the "open failure" line of policy.`);
+  const t = again ? again.tier : tier();
   const project = lib.findProject(cwd);
   const own = project?.tests?.[t];
-  if (!o.rest.length && (!own || hasBlank(own))) lib.fail(own ? `The recorded ${t} command has a blank to fill in: ${own}\nPut the whole command after --.` : `No ${t} command is recorded. Put it after --, such as: test-runs.mjs run --tier ${t} -- "npm test"`);
+  if (!again && !o.rest.length && (!own || hasBlank(own))) lib.fail(own ? `The recorded ${t} command has a blank to fill in: ${own}\nPut the whole command after --.` : `No ${t} command is recorded. Put it after --, such as: test-runs.mjs run --tier ${t} -- "npm test"`);
   // The recorded command runs at the top of the repository, and one you give runs where you are.
-  const at = o.rest.length ? cwd : where;
-  const cmd = !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
+  const at = again ? path.join(where, again.cwd || ".") : o.rest.length ? cwd : where;
+  const cmd = again ? again.cmd : !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
   const before = state();
   const env = environment(where, project);
   const start = Date.now(), started = new Date(start).toISOString();
@@ -95,7 +97,10 @@ if (command === "policy") {
   const t = tier();
   if (!["pass", "fail"].includes(o.result)) lib.fail("--result is pass or fail");
   if (typeof o.cmd !== "string") lib.fail("--cmd is required: the command that ran");
-  record({ tier: t, cmd: o.cmd, ...state(), env: environment(where, lib.findProject(cwd)), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(typeof o.ci === "string" && { ci: o.ci }) });
+  // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
+  const ci = typeof o.ci === "string", s = state();
+  record({ tier: t, cmd: o.cmd, ...s, ...(ci ? { dirty: false, input: s.tree } : { cwd: folderOf(cwd), env: environment(where, lib.findProject(cwd)) }), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(ci && { ci: o.ci }) });
+  if (!ci && s.dirty) console.log("The tree has uncommitted changes, so this says nothing about the commit.");
   console.log(`recorded ${o.result} ${t}${o.result === "pass" ? ". It is a note: only a pass from test-runs.mjs run is reused" : ""}`);
 } else if (command === "void") {
   // Sets one failure aside, for a run that failed for a reason outside the code. It adds a line and changes none.
@@ -121,6 +126,7 @@ if (command === "policy") {
   const red = failures.filter((f) => f.blocks);
   if (red.length) { console.log(`MISS: ${hit.tier} passed at ${hit.at}, but ${red.map((f) => f.cmd).join(" and ")} failed on the same files. Run only what failed, then check again:\n${red.map((f) => `  ${rerun(where, project, f)}`).join("\n")}`); process.exit(1); }
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
+  for (const f of failures) if (f.state === "open") console.log(`still red: ${f.cmd} (${f.tier}, failed at ${f.at}). This answer does not cover it.`);
 } else if (command === "since") {
   // What landed on this branch since the nearest full pass, which is what an integration check has to cover.
   const every = o.every === undefined ? null : Number(o.every);
@@ -171,5 +177,5 @@ if (command === "policy") {
   if (why.size) console.log("why they ran:");
   for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
 } else {
-  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | void --run <id> --why <reason> | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
+  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | run --again <id> | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | void --run <id> --why <reason> | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
 }

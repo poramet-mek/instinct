@@ -96,29 +96,37 @@ function envGap(then = {}, now) {
 }
 
 // Every failure recorded on these files, and what became of it. A failure stays open until the same check passes in a
-// run that began after the failure ended. The time decides and not the line in the file, because a slow run that began
+// run that began after the failure ended, on the same system. The time decides and not the line in the file, because a slow run that began
 // first is written last. Nothing else closes one: not another check, not a wider one, not a pass somebody typed.
 // Without env, a pass in any environment closes it.
 export function failuresOn(rows, tree, env) {
   const aside = new Map(rows.filter((x) => x.kind === "void").map((x) => [x.voids, x]));
   const on = rows.filter((x) => x.tree === tree && !x.dirty);
-  const closes = (p, f) => p.result === "pass" && (p.steady === true
-    ? sameCheck(p, f) && p.started >= f.at && !(env && envGap(p.env, env))
-    : Boolean(p.ci && f.ci) && p.cmd === f.cmd && p.at > f.at); // two notes about one CI job: the later one is its answer
+  // A CI failure is answered by a later note about the same CI run, never by a run here.
+  const job = (x) => x.ci?.replace(/\/attempts\/\d+$/, "");
+  const closes = (p, f) => p.result === "pass" && p.cmd === f.cmd && (f.ci
+    ? job(p) === job(f) && p.at > f.at
+    : p.steady === true && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && !(env && envGap(p.env, env)));
   return on.filter((x) => x.result === "fail").map((f) => {
     const id = runId(f), by = aside.get(id);
-    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, ...(f.ci && { ci: f.ci }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
+    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
   });
 }
 
+// Only programs known to test, lint or build, because each runs in a process of its own and cannot change what the next
+// step does. A word of the shell can, and so can git, and no list of those is ever complete.
+const RUNNERS = /^(npm|npx|pnpm|yarn|bun|bunx|node|deno|nx|turbo|tsc|eslint|prettier|biome|jest|vitest|mocha|playwright|cypress|python3?|py|pytest|tox|uv|poetry|ruff|mypy|go|cargo|dotnet|mvn|gradle|\.\/gradlew|\.\/mvnw|make|just|flutter|dart|swift|php|composer|phpunit|ruby|bundle|rake|mix)(\s|$)/;
 // The steps of "a && b && c". When the whole passed, each step ran and passed, which is the one proof a command line
-// gives by itself. A line with any other shell sign, or a step that changes what the next ones do, proves nothing.
+// gives by itself. A line with any other shell sign, or a step that is not a known program, proves nothing.
 export function steps(command) {
-  if (/[|;()<>^#`\r\n]|\\["']|(^|[^&])&([^&]|$)/.test(command)) return [];
+  if (/[|;()<>^#`'$%!\r\n]|\\"|(^|[^&])&([^&]|$)/.test(command)) return [];
   const parts = command.split("&&").map((s) => s.trim());
-  const odd = (s) => (s.match(/"/g) || []).length % 2 || (s.match(/'/g) || []).length % 2;
-  return parts.some((s) => !s || odd(s) || /^\w+=\S*$/.test(s) || /^(cd|chdir|pushd|popd|set|setlocal|export|unset|source|\.|alias|exit|exec|eval|call|return|trap|if|for|while|rem|:)(\s|$)/i.test(s)) ? [] : parts;
+  return parts.every((s) => RUNNERS.test(s) && (s.match(/"/g) || []).length % 2 === 0) ? parts : [];
 }
+const ranIn = (whole, wanted) => { const all = steps(whole), part = steps(wanted); return part.length > 0 && all.some((_, i) => part.every((s, j) => s === all[i + j])); };
+
+// A failure that no run on this machine can answer.
+const elsewhere = (f) => f.ci || f.os;
 
 // Whether an earlier result answers for the check the caller needs. A pass counts again only when this script ran it,
 // the files, the folder and the environment are the same, and its command is the one needed or has it as a step. That a
@@ -137,12 +145,12 @@ export function judge({ rows, tree, tier, project, cmd, cwd = ".", env, ships = 
     if (x.steady === false) return `files changed while ${pass} ran, so nothing shows which files it tested`;
     if (x.steady !== true) return `${pass} was typed in, not run by test-runs.mjs run`;
     if (!want.cmd) return `no ${tier} command is recorded, so nothing shows that ${pass} ran the right tests`;
-    if (x.cmd !== want.cmd && !steps(x.cmd).includes(want.cmd)) return `${pass} ran another command: ${x.cmd}. Nothing shows that it ran ${want.cmd}`;
+    if (x.cmd !== want.cmd && !ranIn(x.cmd, want.cmd)) return `${pass} ran another command: ${x.cmd}. Nothing shows that it ran ${want.cmd}`;
     if (x.cwd !== want.cwd) return `${pass} ran in another folder: ${x.cwd}`;
     const gap = env && envGap(x.env, env);
     if (gap?.unknown) return `the environment could not be read, now or at ${pass}: ${gap.unknown.join(", ")}`;
     if (gap) return `the environment changed since ${pass}: ${gap.changed.map((k) => `${k} ${x.env?.[k] ?? "absent"} -> ${env[k] ?? "absent"}`).join(", ")}`;
-    return failures.some((f) => f.state === "open" && sameCheck(f, x)) ? `${x.cmd} failed on the same files, and has not passed in a run that began after that` : null;
+    return failures.some((f) => f.state === "open" && !elsewhere(f) && sameCheck(f, x)) ? `${x.cmd} failed on the same files, and has not passed in a run that began after that` : null;
   };
   const same = rows.filter((x) => x.result === "pass" && !x.dirty && x.tree === tree && rank(x.tier) >= rank(tier)).reverse();
   let why = null;
@@ -157,12 +165,15 @@ export function judge({ rows, tree, tier, project, cmd, cwd = ".", env, ships = 
 // How to run a tier so that the result is recorded. The path is full, because the reader may be in any folder.
 export const TEST_RUNS = `node "${fileURLToPath(new URL("./test-runs.mjs", import.meta.url)).replace(/\\/g, "/")}"`;
 export const hasBlank = (command) => /<[^<>|&]+>/.test(command); // such as --test <name>, which someone has to fill in
-const quoted = (command) => (command.includes('"') ? `'${command}'` : `"${command}"`);
+// PowerShell drops quotes inside quotes, so on Windows a command with its own quotes gets none around it.
+const quoted = (command) => (process.platform === "win32" ? (command.includes('"') ? command : `"${command}"`) : /["$`\\!]/.test(command) ? `'${command}'` : `"${command}"`);
+const slash = (dir) => dir.replace(/\\/g, "/").replace(/\/$/, "");
 // How to run a failed check again, and nothing wider, in the folder where it failed.
 export function rerun(root, project, f) {
-  if (f.ci) return `Run the CI job again (${f.ci}), read its result, and record it with test-runs.mjs record --ci. It failed as ${f.cmd}`;
+  if (f.ci) return `Run the CI job again (${f.ci}), read its result, and record it with test-runs.mjs record --tier ${f.tier} --result <pass|fail> --ci "${f.ci}" --cmd ${quoted(f.cmd)}`;
   const own = project?.tests?.[f.tier] === f.cmd && (f.cwd || ".") === "." && !hasBlank(f.cmd);
-  return `${TEST_RUNS} run --tier ${f.tier}${own ? "" : ` --dir "${path.join(root, f.cwd || ".").replace(/\\/g, "/").replace(/\/$/, "")}" -- ${quoted(f.cmd)}`}`;
+  // By its name and not by its words, because each shell drops other quotes.
+  return `${f.os ? `On ${f.os}, where it failed: ` : ""}${own ? `${TEST_RUNS} run --tier ${f.tier}` : `Run again what failed, ${f.cmd}${(f.cwd || ".") === "." ? "" : ` in ${f.cwd}`}: ${TEST_RUNS} run --again ${f.id} --dir "${slash(root)}"`}`;
 }
 
 // The folder a command runs in, from the top of the repository.
@@ -170,16 +181,21 @@ export const folderOf = (cwd) => (lib.git(["rev-parse", "--show-prefix"], cwd) |
 
 // The files that will exist after the merge, which is what a test has to cover, not the branch alone.
 export function treeToShip(root, from, to) {
-  const ours = from && refOf(root, from);
+  let ours = from && refOf(root, from);
+  // A step on the server takes the server's branch, so a local copy that is only behind it is not what ships.
+  const server = to && to !== from && ours?.startsWith("refs/heads/") ? refOf(root, from, ["refs/remotes/origin/"]) : null;
+  const at = (ref) => lib.git(["rev-parse", ref], root);
+  const behind = Boolean(server) && at(server) !== at(ours) && lib.git(["merge-base", "--is-ancestor", ours, server], root) !== null;
+  if (behind) ours = server;
   const alone = ours ? lib.git(["rev-parse", `${ours}^{tree}`], root) : null;
   // Work made on a shared branch itself goes to that branch on the server.
   const theirs = to ? refOf(root, to, to === from ? ["refs/remotes/origin/"] : ["refs/remotes/origin/", "refs/heads/"]) : null;
-  if (!ours || !theirs) return { tree: alone, moved: false };
-  if (lib.git(["merge-base", "--is-ancestor", theirs, ours], root) !== null) return { tree: alone, moved: false };
+  if (!ours || !theirs) return { tree: alone, moved: false, behind };
+  if (lib.git(["merge-base", "--is-ancestor", theirs, ours], root) !== null) return { tree: alone, moved: false, behind };
   const merged = lib.git(["merge-tree", "--write-tree", theirs, ours], root);
-  if (!merged) return { tree: null, moved: true, conflict: true, target: theirs };
+  if (!merged) return { tree: null, moved: true, conflict: true, target: theirs, behind };
   const tree = merged.split("\n")[0];
-  return { tree, moved: tree !== alone, target: theirs };
+  return { tree, moved: tree !== alone, target: theirs, behind };
 }
 
 export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) {
@@ -232,7 +248,7 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     if (above && !settled) {
       return ask(`Nobody has said what ${event}${to ? ` from ${from} to ${to}` : ""} needs, and this step is not a task landing. Ask the operator. Do not pick full or affected for them.`, ...(event === "release" ? [release] : event === "deploy" ? [] : [upstream]), fullOn.state === "default" ? { key: "full_on", state: "missing", why: `it covers only ${fullOn.value.join(", ")}` } : fullOn);
     }
-    if ((goesUp || event === "task-merge") && !to) return ask("The branch this goes to is not settled.", trunk, upstream);
+    if ((goesUp || event === "task-merge") && !to) return ask(event !== "task-merge" && from === trunk.value && upstream.state === "none" ? `The record says there is no branch above ${from}, so this step goes nowhere. Name the branch with --to, or ask for the step you mean, such as release or task-merge.` : "The branch this goes to is not settled.", trunk, upstream);
     if (event === "release" && !to && release.state !== "none") return ask("The release branch is not settled.", release);
     tier = "affected";
     out.why = event === "integration" ? "Landing more tasks starts no full test. Check the spots where two changes met." : `No rule in full_on names this step, so it proves what it changed and what that affects.`;
@@ -256,15 +272,19 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   }
   const red = out.failures.filter((f) => f.blocks);
   if (out.reuse.valid) out.not_checked.push("what git does not hold, such as ignored files, services and shared data");
+  if (!out.reuse.valid || red.length) {
+    if (ship.behind) out.next.push(`Bring your copy of ${from} up to date first: it is behind the server, and the server's files are what ships.`);
+    if (from && from !== current && ship.tree !== lib.git(["rev-parse", "HEAD^{tree}"], root)) out.next.push(`Switch to ${from}, or do this in a worktree of it: this checkout holds other files.`);
+  }
   if (out.reuse.valid && !red.length) out.decision = "reuse";
   else if (out.reuse.valid) out.decision = "recheck";
   else {
     if (ship.moved) out.next.push(`Bring ${to} into ${from} first${ship.conflict ? " and settle the conflict" : ""}: ${to} has changes the branch does not, so a run on the branch alone does not cover what will ship.`);
-    out.next.push(`${TEST_RUNS} run --tier ${tier}${command === recorded && command && !hasBlank(command) ? "" : ` -- ${quoted(command || `<the ${tier} command>`)}`}`);
+    out.next.push(`${TEST_RUNS} run --tier ${tier}${command === recorded && command && !hasBlank(command) ? "" : `${tier !== "full" && cmd && folderOf(cwd) !== "." ? ` --dir "${slash(cwd)}"` : ""} -- ${quoted(command || `<the ${tier} command>`)}`}`);
   }
   // The run above settles its own check. Each other red check needs a run of its own, and only of that check.
   const settles = out.decision === "run" ? { cmd: command, cwd: tier !== "full" && cmd ? folderOf(cwd) : "." } : {};
-  for (const [i, f] of red.entries()) if (!sameCheck(f, settles) && red.findIndex((g) => sameCheck(f, g)) === i) out.next.push(rerun(root, project, f));
+  for (const [i, f] of red.entries()) if ((elsewhere(f) || !sameCheck(f, settles)) && red.findIndex((g) => sameCheck(f, g) && elsewhere(f) === elsewhere(g)) === i) out.next.push(rerun(root, project, f));
   if (red.length) out.next.push("Then ask again. A check that passes now is flaky: report it. One that fails again is a defect: fix it, and do not run it until it is green.");
   if (tier !== "full") out.not_checked.push(`everything outside the change and what it affects${fullOn.value.length ? `. The full test at ${fullOn.value.map((r) => r.replace(":", " -> ")).join(", ")} covers it` : ""}`);
   if (ship.target?.startsWith("refs/remotes/")) out.not_checked.push(`changes to ${to} on the server since the last git fetch`);
@@ -311,10 +331,9 @@ export function suggest(root) {
   for (const [branch, files] of seen) out.push({ setting: "release", value: branch, why: `a push to it starts ${files.slice(0, 3).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}` });
   // Everything that enters the main branch, a release or a deploy. A pass carries over between them while the files stay the same.
   const up = out.find((s) => s.setting === "upstream")?.value;
-  const top = [...seen.keys()][0] || ["main", "master"].find((b) => branches.includes(b));
+  const top = ["main", "master"].find((b) => branches.includes(b)) || [...seen.keys()].find((b) => b !== trunk);
   if (trunk) {
-    const last = up || trunk;
-    const rules = [...(up ? [`${trunk}:${up}`] : []), ...(!top ? [] : last === top ? [`*:${top}`] : [`${last}:${top}`]), "release", "deploy"];
+    const rules = [...(up && up !== top ? [`${trunk}:${up}`] : []), ...(top ? [`*:${top}`] : []), "release", "deploy"];
     out.push({ setting: "full_on", value: rules.join(","), why: `${up ? "the work of many tasks leaves the gathering branch, and " : ""}what enters ${top || "a release"}, a release or a deploy reaches everyone. One full pass serves all of them while the files stay the same` });
   }
   return out;

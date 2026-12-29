@@ -99,7 +99,7 @@ test("a pass of something else closes no failure: another command, another folde
   seed(root, ["affected", "pass"], ["affected", "fail", { cwd: "sub" }]);
   const sub = policy(root, "task-complete");
   assert.equal(answer(sub), "recheck affected");
-  assert.match(sub.next[0], /--dir "[^"]*\/sub"/, "it runs again where it failed");
+  assert.match(sub.next[0], /in sub.*run --again /, "it runs again where it failed");
   seed(root, ["affected", "fail"], ["affected", "pass", { cwd: "sub" }]);
   assert.equal(answer(policy(root, "task-complete")), "run affected");
 
@@ -122,16 +122,19 @@ test("a full pass stands in for other tests only when its own command shows that
   assert.equal(answer(policy(root, "promote")), "reuse full");
 
   // A && chain that passed ran each of its steps, and each passed.
-  const chain = "lint && test part && test ui";
+  const chain = "npm run lint && test part && test ui".replaceAll("test ", "npm run ");
+  set(root, "--test", "affected=npm run part");
   set(root, "--test", `full=${chain}`);
   seed(root, ["full", "pass", { cmd: chain }]);
   const proven = policy(root, "task-complete");
   assert.equal(answer(proven), "reuse affected");
   assert.match(proven.reuse.why, /a step of/);
-  assert.equal(answer(policy(root, "task-complete", "--cmd", "test ui")), "reuse affected");
-  assert.equal(answer(policy(root, "task-complete", "--cmd", "test u")), "run affected", "part of a step is not a step");
-  assert.equal(answer(policy(path.join(root, "sub"), "task-complete", "--cmd", "test ui")), "run affected", "nor is a step in another folder");
-  for (const loose of ["lint && test part || true", "lint; test part", "test part | tail", "cd sub && test part", "exit 0 && test part", "MODE=quick && test part", "echo 'x && test part && y'", "(lint && test part)", "lint & test part && test ui", "test part && lint ; true"]) {
+  assert.equal(answer(policy(root, "task-complete", "--cmd", "npm run ui")), "reuse affected");
+  assert.equal(answer(policy(root, "task-complete", "--cmd", "npm run lint && npm run part")), "reuse affected", "several steps in a row are proven too");
+  assert.equal(answer(policy(root, "task-complete", "--cmd", "npm run lint && npm run ui")), "run affected");
+  assert.equal(answer(policy(root, "task-complete", "--cmd", "npm run u")), "run affected", "part of a step is not a step");
+  assert.equal(answer(policy(path.join(root, "sub"), "task-complete", "--cmd", "npm run ui")), "run affected", "nor is a step in another folder");
+  for (const loose of ["lint && test part || true", "lint; test part", "test part | tail", "cd sub && test part", "exit 0 && test part", "MODE=quick && test part", "echo 'x && test part && y'", "(lint && test part)", "lint & test part && test ui", "test part && lint ; true", "cd.\\sub && test part", "cd.. && test part", "D: && test part", "@cd sub && test part", "A=1 B=2 && test part", "command cd sub && test part", "git switch -q main && test part && git switch -q develop-ann"].map((l) => l.replace("test part", "npm run part"))) {
     set(root, "--test", `full=${loose}`);
     seed(root, ["full", "pass", { cmd: loose }]);
     assert.equal(answer(policy(root, "task-complete")), "run affected", loose);
@@ -181,8 +184,13 @@ test("a failure counts for its own files, and only a pass in the environment ask
   const there = { env: { os: "other-os" } };
   seed(root, ["full", "pass"], ["affected", "fail"], ["affected", "pass", there]);
   assert.equal(answer(policy(root, "promote")), "recheck full");
-  seed(root, ["full", "pass"], ["affected", "fail", there], ["affected", "pass"]);
-  assert.equal(answer(policy(root, "promote")), "reuse full");
+  const older = { env: { os: `${process.platform}-${process.arch}`, tool: "1" } };
+  seed(root, ["full", "pass"], ["affected", "fail", older], ["affected", "pass"]);
+  assert.equal(answer(policy(root, "promote")), "reuse full", "the tools of today decide");
+  seed(root, ["full", "fail", there], ["full", "pass"]);
+  const far = policy(root, "promote");
+  assert.equal(answer(far), "recheck full", "a pass here says nothing about another system");
+  assert.match(far.next[0], /other-os/);
   seed(root, ["full", "pass"], ["affected", "fail"], ["affected", "pass", { steady: false }]);
   assert.equal(answer(policy(root, "promote")), "recheck full", "files moved under that pass");
 });
@@ -193,8 +201,14 @@ test("a typed failure counts, and a typed pass closes none but a CI's own", () =
   const d = policy(root, "promote");
   assert.equal(answer(d), "recheck full");
   assert.match(d.next[0], /https:\/\/ci\.example\/2/);
-  seed(root, ["full", "pass"], ["full", "fail", { ...NOTE, cmd: "ci job", ci: "https://ci.example/2" }], ["full", "pass", { ...NOTE, cmd: "ci job", ci: "https://ci.example/3" }]);
+  seed(root, ["full", "pass"], ["full", "fail", { ...NOTE, cmd: "ci job", ci: "https://ci.example/2" }], ["full", "pass", { ...NOTE, cmd: "ci job", ci: "https://ci.example/2/attempts/2" }]);
   assert.equal(answer(policy(root, "promote")), "reuse full", "the CI's later answer replaces its earlier one");
+  seed(root, ["full", "pass"], ["full", "fail", { ...NOTE, cmd: "ci job", ci: "https://ci.example/2" }], ["full", "pass", { ...NOTE, cmd: "ci job", ci: "https://ci.example/3" }]);
+  assert.equal(answer(policy(root, "promote")), "recheck full", "another CI run is not its answer");
+  seed(root, ["full", "fail", { ...NOTE, ci: "https://ci.example/2" }], ["full", "pass"]);
+  const ours = policy(root, "promote");
+  assert.equal(answer(ours), "recheck full", "nor is a pass here, under the same command");
+  assert.match(ours.next[0], /ci\.example\/2/);
   seed(root, ["full", "pass"], ["affected", "fail"], ["affected", "pass", NOTE]);
   assert.equal(answer(policy(root, "promote")), "recheck full");
   seed(root, ["full", "pass"], ["full", "fail", NOTE]);
@@ -248,6 +262,8 @@ test("since counts from a full pass that policy would trust, and check gives the
   seed(root, ["full", "pass"], ["affected", "fail"]);
   assert.equal(check("full").status, 1);
   assert.match(check("full").stdout, /test part/);
+  seed(root, ["affected", "pass"], ["full", "fail"]);
+  assert.match(check("affected").stdout, /^HIT[\s\S]*still red: test all/);
 });
 
 test("an integration with no trunk asks, and goes on when the caller names the branch", () => {
@@ -259,7 +275,7 @@ test("an integration with no trunk asks, and goes on when the caller names the b
 });
 
 test("one full pass carries through merge, release and deploy, and a project can ask for it before main", () => {
-  const root = repo("ship", CMD, ["--trunk", "develop-ann", "--upstream", "develop", "--release", "main", "--full-on", "develop-ann:develop,develop:main,release,deploy"]);
+  const root = repo("ship", CMD, ["--trunk", "develop-ann", "--upstream", "develop", "--release", "main", "--full-on", "develop-ann:develop,*:main,release,deploy"]);
   seed(root, ["full", "pass"]);
   assert.equal(answer(policy(root, "promote")), "reuse full");
   git(root, "branch", "-f", "develop", "develop-ann");
@@ -289,11 +305,69 @@ test("one full pass carries through merge, release and deploy, and a project can
 
 test("setup suggests the full test before main, a release and a deploy", () => {
   const found = (root) => Object.fromEntries(suggest(root).map((s) => [s.setting, s.value]));
-  assert.equal(found(repo("suggest")).full_on, "develop-ann:develop,develop:main,release,deploy");
+  assert.equal(found(repo("suggest")).full_on, "develop-ann:develop,*:main,release,deploy");
   const one = path.join(tmp, "one");
   fs.mkdirSync(one);
   git(one, "init", "-q", "-b", "main");
   write(one, "a.txt", "1\n");
   commit(one, "init");
   assert.equal(found(one).full_on, "*:main,release,deploy");
+});
+
+test("each next line leads to an answer", () => {
+  const root = repo("next");
+  write(root, "q.mjs", "process.exit(process.argv[2] === 'a b' && process.cwd().endsWith('sub') ? 0 : 1);\n");
+  commit(root, "q");
+  seed(root, ["affected", "pass"], ["focused", "fail", { cmd: 'node ../q.mjs "a b"', cwd: "sub" }]);
+  const id = policy(root, "task-complete").next[0].match(/run --again (\w+)/)[1];
+  assert.equal(run("test-runs.mjs", ["run", "--again", id], root).status, 0, "the same command in the same folder, with its quotes");
+  assert.equal(answer(policy(root, "task-complete")), "reuse affected");
+  assert.notEqual(run("test-runs.mjs", ["run", "--again", "nosuch"], root).status, 0);
+  assert.match(policy(path.join(root, "sub"), "task-complete", "--cmd", "npm run x").next[0], /--dir "[^"]*\/sub" -- /);
+  git(root, "switch", "-q", "main");
+  assert.match(policy(root, "promote", "--from", "develop-ann").next[0], /develop-ann.*worktree/, "a run on other files would settle nothing");
+  set(root, "--trunk", "main", "--upstream", "none", "--full-on", "none");
+  assert.match(policy(root, "promote").why, /no branch above/);
+});
+
+test("a release takes what the server holds when the local branch is behind", () => {
+  const root = repo("stale", CMD, ["--trunk", "develop-ann", "--upstream", "develop", "--release", "main", "--full-on", "release"]);
+  git(root, "switch", "-q", "develop");
+  write(root, "b.txt", "1\n");
+  commit(root, "tested");
+  seed(root, ["full", "pass"]);
+  assert.equal(answer(policy(root, "release")), "reuse full");
+  git(root, "switch", "-q", "-c", "other");
+  write(root, "b.txt", "2\n");
+  commit(root, "landed by a colleague");
+  git(root, "update-ref", "refs/remotes/origin/develop", "other");
+  git(root, "switch", "-q", "develop");
+  const d = policy(root, "release");
+  assert.equal(answer(d), "run full");
+  assert.match(d.next[0], /behind/);
+});
+
+test("a typed failure keeps its folder, and a CI failure belongs to the commit and not to local edits", () => {
+  const root = repo("typed", { ...CMD, full: "git --version" });
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "full"], root).status, 0);
+  write(root, "a.txt", "edited\n");
+  assert.equal(run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "job", "--result", "fail", "--ci", "https://ci.example/1"], root).status, 0);
+  git(root, "checkout", "-q", "a.txt");
+  assert.equal(answer(policy(root, "promote")), "recheck full");
+  fs.rmSync(log(root));
+  run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "git --version", "--result", "fail"], path.join(root, "sub"));
+  run("test-runs.mjs", ["run", "--tier", "full"], root);
+  const d = policy(root, "promote");
+  assert.equal(answer(d), "recheck full");
+  assert.equal(d.failures[0].cwd, "sub");
+});
+
+test("setup asks for the full test before main whatever the workflows deploy, and never at each landing", () => {
+  const root = repo("flows");
+  write(root, ".github/workflows/deploy.yml", "name: deploy\non:\n  push:\n    branches: [develop, main]\n");
+  const at = () => Object.fromEntries(suggest(root).map((s) => [s.setting, s.value])).full_on;
+  assert.equal(at(), "develop-ann:develop,*:main,release,deploy");
+  git(root, "switch", "-q", "develop");
+  git(root, "branch", "-q", "-D", "develop-ann");
+  assert.equal(at(), "*:main,release,deploy");
 });

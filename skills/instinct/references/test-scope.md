@@ -33,7 +33,7 @@ Do what the first line says:
 
 - `RUN <tier>`: do each `next:` line in order.
 - `REUSE <tier>`: a recorded pass still holds. Cite its line and run nothing.
-- `RECHECK <tier>`: a pass of that tier holds, but a check failed on the same files. Run only the `next:` lines, which name what failed, then ask again. Do not run the whole tier.
+- `RECHECK <tier>`: a pass of that tier holds, but a check failed on the same files. Run only the `next:` lines, which name what failed, then ask again. `run --again <id>` repeats one failed run exactly. Do not run the whole tier.
 - `ASK the operator`: the record lacks an answer only they can give. Ask once, and record it with the command on the `missing:` line. In `mode: auto`, park it as a gate per `park-questions.md`.
 - `NOTHING to run`: go on.
 
@@ -73,7 +73,8 @@ A pass counts again only when all of these hold:
 
 - `run` made it, and no file changed while it ran.
 - The files, the folder and the environment are the same. A tool whose version cannot be read counts as unknown, and unknown is never the same. A squash keeps a pass, because the files are the same. A tree with uncommitted changes never reuses one.
-- It ran the command you need: the same command, or one that has it as a step, as `npm run lint && npm test` has `npm test`. The name of a tier proves nothing. A full pass whose command does not show the `affected` command in it does not stand in for `affected`, so `policy` answers `RUN affected`. To let one full run serve both, record `full` as a chain that names the `affected` command.
+- Its tier is the one needed or a wider one. A narrower run never stands in for a wider one, even with the same command.
+- It ran the command you need: the same command, or a `&&` chain that has it as a step, as `npm run lint && npm test` has `npm test`. Each step has to start with a known test, lint or build program, such as `npm` or `pytest`. Any other shell sign makes the chain prove nothing. The name of a tier proves nothing. A full pass whose command does not show the `affected` command in it does not stand in for `affected`, so `policy` answers `RUN affected`. To let one full run serve both, record `full` as a chain that names the `affected` command.
 - The same check has no open failure on these files.
 
 A pass written with `record`, a CI address included, is a note and is never reused: the script did not see which commit, job and tests it covers. When CI runs the tier on this head, open its run yourself, check the commit, the job, the command and the result, and cite it in the reply in place of a local run.
@@ -82,7 +83,7 @@ When a result depends on a tool's version, the project records the command that 
 
 ## Open failures
 
-A recorded failure stays open for its files until the same command, in the same folder and environment, passes in a run that began after the failure. No other pass closes it: not a wider one, not another command, not one that was already running, not a typed one. Changed files are a new state and need their own run.
+A recorded failure stays open for its files until the same command passes in a run that began after the failure, in the same folder, on the same kind of system, and with the tools you have now. No other pass closes it: not a wider one, not another command, not one that was already running, not a typed one. A failure noted from CI is closed only by a later note about the same CI run: `record` with the same `--ci` address and `--cmd`. Changed files are a new state and need their own run.
 
 `policy` lists each one on an `open failure:` line and says whether it blocks this step. A step that ships, and every `full`, is blocked by any open failure on its files. A task that lands on the gathering branch is blocked by its own check and by any `focused` or `affected` failure. A red `full` does not stop it, and the line still says so: copy that line into your reply. Never report work as ready to merge, release or deploy while a failure that blocks the step is open.
 

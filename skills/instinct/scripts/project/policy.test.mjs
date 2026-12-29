@@ -310,7 +310,7 @@ test("setup suggests from the repository and records nothing", () => {
   const root = repo("suggest", ["develop", "develop-ann"]);
   write(root, ".github/workflows/deploy.yml", "name: deploy\non:\n  push:\n    branches: [main]\njobs: {}\n");
   const found = Object.fromEntries(suggest(root).map((s) => [s.setting, s]));
-  assert.deepEqual([found.trunk.value, found.upstream.value, found.release.value, found.full_on.value], ["develop-ann", "develop", "main", "develop-ann:develop,develop:main,release,deploy"]);
+  assert.deepEqual([found.trunk.value, found.upstream.value, found.release.value, found.full_on.value], ["develop-ann", "develop", "main", "develop-ann:develop,*:main,release,deploy"]);
   assert.ok(Object.values(found).every((s) => s.why));
   assert.ok(!("trunk" in JSON.parse(fs.readFileSync(registry, "utf8")).projects.suggest));
   git(root, "branch", "develop-bob");

@@ -82,7 +82,7 @@ test ที่ล้มจะค้างอยู่จนกว่าคำส
 
 | แบบ | รันชุดเต็มเมื่อใด | `full_on` |
 |---|---|---|
-| A. รวมงานบน branch พัฒนา | ก่อนขึ้น branch ข้างบนและ `main`, release, deploy | `develop-<user>:develop,develop:main,release,deploy` |
+| A. รวมงานบน branch พัฒนา | ก่อนขึ้น branch ข้างบนและ `main`, release, deploy | `develop-<user>:develop,*:main,release,deploy` |
 | B. commit ลง `main` ตรง | ก่อน push ขึ้น `main`, release, deploy | `*:main,release,deploy` |
 | C. ผ่อนปรน | ก่อน release และ deploy เท่านั้น | `release,deploy` |
 
