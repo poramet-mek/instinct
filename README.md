@@ -79,7 +79,7 @@ pick `/instinct` from the `/` menu before you type your task, so the harness att
 
 ### just use [`/instinct`](./skills/instinct/SKILL.md)
 
-this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-four playbooks:
+this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-eight playbooks:
 
 ```
 /instinct this pr has a subtle bug where the scroll drifts every 750ms even when idle. repro
@@ -92,7 +92,7 @@ morning.
 ```
 
 <details>
-<summary>the twenty-four playbooks</summary>
+<summary>the twenty-eight playbooks</summary>
 
 | playbook | for |
 |---|---|
@@ -105,6 +105,9 @@ morning.
 | [feature](./skills/instinct/playbooks/feature.md) | new or changed behavior, built from a named data shape. |
 | [refactoring](./skills/instinct/playbooks/refactoring.md) | a behavior-preserving change to structure or shape. |
 | [prototype](./skills/instinct/playbooks/prototype.md) | a throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it. |
+| [interface design](./skills/instinct/playbooks/interface-design.md) | the flow, look and motion of a screen, when they are still to be decided. two or three directions, you pick, then it gets built and checked in every state. |
+| [game design](./skills/instinct/playbooks/game-design.md) | a mechanic, balance, economy, progression or level. rules in a spec, numbers simulated, feel prototyped, and you play it before it ships. |
+| [art asset](./skills/instinct/playbooks/art-asset.md) | a 3d model, sprite, icon, texture or character animation, matched to the assets you ship and proven in the running app or game. |
 | [visual parity](./skills/instinct/playbooks/visual-parity.md) | pixel-exact ui equivalence between two implementations. |
 | [authoring a skill](./skills/instinct/playbooks/authoring-a-skill.md) | writing or editing a SKILL.md. |
 | [eval](./skills/instinct/playbooks/eval.md) | test how a skill or prompt change affects agent behavior, blinded. |

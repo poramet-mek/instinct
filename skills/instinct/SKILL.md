@@ -33,6 +33,7 @@ The remaining triggers live only here:
 - Any piece of work ended, with or without a task file or a commit → one worklog entry per the **log-work** skill, before the reply that says so. Work blocked, or a problem that cost time → one too. The operator's reports are written from these. Only you write them, never a subagent.
 - A task that changed files is ending → the closing check in `references/closing-check.md`. Put at most three suggestions in the reply, each with its evidence.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+- The look, the flow or the motion of a screen is still to be decided, a dashboard or a backoffice included → the Interface design playbook. A game's rules, numbers or feel → Game design. A 3D model, a sprite, an icon or a character's animation → Art asset. Work that needs several of them runs them in that order of need: the game's rules, then the screens, then the art, each under its own checklist.
 - Code → name the data shape first. Across a function boundary → **design-code**. Fan-out → **fan-out-work**. Bakeoff → **compare-solutions**. Contested design → **stress-test**.
 - Prose, your reply included → **clean-prose**. Docs, PR descriptions, commit messages → **write-docs**.
 - Before commit → a *code cleanup pass*. Before review → **remove-comments**.
@@ -133,4 +134,4 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the *todo list* first. Large or cross-cutting work, or a task no playbook fits, routes to the **plan-large-task** skill. Unattended work on a task a playbook fits runs that playbook inside Autonomous run, as Plan task step 8 says.
 
-Investigation, Bug fix, Perf issue, Optimize Metric, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Watch PR, Shipping, Integration check, Autonomous run, Autopilot, Autopilot-stack, Session pickup, Pause safely, Plan task, Worktree cleanup, Opening a PR, Review PR, Bug factory.
+Investigation, Bug fix, Perf issue, Optimize Metric, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Interface design, Game design, Art asset, Visual parity, Authoring a skill, Eval, Watch PR, Shipping, Integration check, Autonomous run, Autopilot, Autopilot-stack, Session pickup, Pause safely, Plan task, Worktree cleanup, Opening a PR, Review PR, Bug factory.
