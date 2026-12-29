@@ -307,11 +307,11 @@ test("a dry run says what would happen and changes nothing", () => {
   });
 });
 
-// Breaks the run at one rename, by an error or by killing the process, and leaves every other rename alone.
+// Breaks the run at one rename or link, by an error or by killing the process, and leaves every other one alone.
 const breaker = path.join(tmp, "breaker.cjs");
-fs.writeFileSync(breaker, `const fs = require("node:fs"); const real = fs.renameSync; let n = 0;
-fs.renameSync = (...a) => { n += 1; if (n === Number(process.env.BREAK_AT) || (process.env.BREAK_HOW === "stay" && n > Number(process.env.BREAK_AT))) { if (process.env.BREAK_HOW === "kill") process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("EPERM: broken for the test"), { code: "EPERM" }); }
-  const r = real(...a); if (process.env.BREAK_COUNT) fs.writeFileSync(process.env.BREAK_COUNT, String(n)); return r; };`);
+fs.writeFileSync(breaker, `const fs = require("node:fs"); let n = 0;
+for (const [name, code] of [["renameSync", "EPERM"], ["linkSync", "EIO"]]) { const real = fs[name]; fs[name] = (...a) => { n += 1; if (n === Number(process.env.BREAK_AT) || (process.env.BREAK_HOW === "stay" && n > Number(process.env.BREAK_AT))) { if (process.env.BREAK_HOW === "kill") process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("EPERM: broken for the test"), { code }); }
+  const r = real(...a); if (process.env.BREAK_COUNT) fs.writeFileSync(process.env.BREAK_COUNT, String(n)); return r; }; }`);
 const node = ["--require", breaker];
 
 test("a failure at any step puts everything back, and a killed run is undone by the next one", () => {
@@ -404,4 +404,133 @@ test("packages that the installed scripts fetched for themselves go with them", 
   assert.ok(has(s, "commander/index.js"), "an update leaves them");
   ok(next, ["claude", "--uninstall"], { dir });
   assert.ok(!has(dir, ".claude"));
+});
+
+// The user saves a file while the script runs: right before its step AT (a rename, link, copy or delete), as an editor
+// does it, by writing in place or by putting a new file there. WHEN=after does it after the step.
+const saver = path.join(tmp, "saver.cjs");
+fs.writeFileSync(saver, `const fs = require("node:fs"), path = require("node:path"); let n = 0, busy = false; const e = process.env, w = fs.writeFileSync, x = fs.existsSync, m = fs.mkdirSync, rn = fs.renameSync;
+const save = () => { if (e.SAVE_HOW === "edit" && !x(e.SAVE_TO)) return; m(path.dirname(e.SAVE_TO), { recursive: true }); if (e.SAVE_HOW === "replace") { w(e.SAVE_TO + ".tmp", "USER-SAVE"); rn(e.SAVE_TO + ".tmp", e.SAVE_TO); } else w(e.SAVE_TO, "USER-SAVE"); w(e.SAVE_LOG, "saved"); };
+for (const name of ["renameSync", "linkSync", "copyFileSync", "rmSync", "rmdirSync", "unlinkSync"]) { const real = fs[name]; fs[name] = (...a) => { if (busy) return real(...a); busy = true; n += 1; try { if (n === Number(e.SAVE_AT) && e.SAVE_WHEN !== "after") save(); const r = real(...a); if (n === Number(e.SAVE_AT) && e.SAVE_WHEN === "after") save(); return r; } finally { busy = false; if (e.SAVE_COUNT) w(e.SAVE_COUNT, String(n)); if (n === Number(e.KILL_AT)) process.kill(process.pid, "SIGKILL"); } }; }`);
+const keeps = (dir, text, why) => assert.ok(Object.values(tree(dir)).some((t) => t.includes(text)), `${why}: the user's text is gone`);
+
+// One save at every step of a run, for each way to save.
+function saveAnywhere(label, start, from, args, files) {
+  const count = path.join(tmp, "save count"), log = path.join(tmp, "save log"), whole = place(`save ${label}`);
+  const go = (dir, env) => run(from, args, { dir, node: ["--require", saver], env: { SAVE_TO: path.join(tmp, "nowhere/x"), SAVE_LOG: log, SAVE_HOW: "edit", ...env } });
+  fs.cpSync(start, whole, { recursive: true });
+  assert.equal(go(whole, { SAVE_COUNT: count }).code, 0);
+  const steps = Number(read(count));
+  let saves = 0;
+  for (const [file, how] of files) for (let at = 1; at <= steps; at++) {
+    const dir = place(`save ${label} now`), why = `${label}, ${how} ${file} at ${at} of ${steps}`;
+    fs.cpSync(start, dir, { recursive: true });
+    fs.rmSync(log, { force: true });
+    const r = go(dir, { SAVE_TO: path.join(dir, file), SAVE_HOW: how, SAVE_AT: at });
+    if (has(log)) { saves++; keeps(dir, "USER-SAVE", why); }
+    if (r.code) assert.match(r.out, /while this ran/, `${why}\n${r.out}`);
+    // Whatever happened, the script can go on from here, and the text is still there after it.
+    let next = run(small, ["claude"], { dir });
+    const inTheWay = next.out.match(/^(.*) is in the way/m)?.[1];
+    if (inTheWay) { fs.renameSync(inTheWay, path.join(dir, "moved away")); next = run(small, ["claude"], { dir }); }
+    assert.equal(next.code, 0, `${why}\n${next.out}`);
+    if (has(log)) keeps(dir, "USER-SAVE", `${why}, and install again`);
+    fs.rmSync(dir, { recursive: true });
+  }
+  assert.ok(saves >= files.length, `${label}: ${saves} saves`);
+}
+const saved = () => { const d = place("save start"); if (!has(d)) ok(small, ["claude"], { dir: d }); return d; };
+// One skill, one doc and no agent keep these runs short.
+const small = source("small", { "skills/two/SKILL.md": null, "agents/helper.md": null, "agents/a.md": "a\n" });
+const small2 = source("small2", { "skills/two/SKILL.md": null, "agents/helper.md": null, "agents/a.md": "a\n", "skills/one/SKILL.md": "one, second version\n", "skills/one/run.sh": null, "skills/one/new.md": "new\n" });
+const skill = ".claude/skills/one/SKILL.md";
+
+test("a file the user saves while the script uninstalls is never lost", () => saveAnywhere("uninstall", saved(), small, ["claude", "--uninstall"], [[skill, "edit"], [skill, "replace"]]));
+
+test("a file the user saves while the script updates is never lost", () => saveAnywhere("update", saved(), small2, ["claude"], [[skill, "edit"], [skill, "replace"], [".claude/skills/one/new.md", "replace"]]));
+
+test("a file the user saves while the script installs is never lost", () => {
+  const empty = place("save empty");
+  fs.mkdirSync(empty);
+  saveAnywhere("install", empty, small, ["claude"], [[skill, "replace"]]);
+});
+
+test("a file the user saves while a killed run is put back is never lost", () => {
+  const start = place("save killed");
+  fs.cpSync(saved(), start, { recursive: true });
+  run(small2, ["claude"], { dir: start, node, env: { BREAK_AT: 5, BREAK_HOW: "kill" } });
+  assert.ok(has(start, ".claude/instinct-install.work"));
+  saveAnywhere("recovery", start, small, ["claude"], [[skill, "edit"], [skill, "replace"], [".claude/skills/one/new.md", "replace"]]);
+});
+
+test("a work folder proves nothing about the files in it", () => {
+  const work = ".claude/instinct-install.work", start = saved();
+  const at = (name, files) => { const dir = place(`work ${name}`); fs.cpSync(start, dir, { recursive: true }); for (const [f, text] of Object.entries(files)) put(path.join(dir, work, f), text); return dir; };
+  // No journal, or one that is broken: nothing is touched, and the message says what to do.
+  const cases = { "no journal": { "old/notes.txt": "USER" }, "no journal, a known name": { "old/.claude/skills/one/SKILL.md": "USER" }, "new only": { "new/notes.txt": "USER" }, "with a dead lock": { "old/notes.txt": "USER", lock: "999999999" },
+    "half a journal": { "old/notes.txt": "USER", "journal.json": '{"steps":[{"rel":' }, "an empty journal": { "old/notes.txt": "USER", "journal.json": "" }, "a part that is not ours": { "journal.part": "USER" }, "a lock that is not ours": { lock: "USER" }, "a done file that is not ours": { "done.json": "USER" } };
+  for (const [name, files] of Object.entries(cases)) for (const args of [["claude"], ["claude", "--uninstall"], ["claude", "--dry-run"]]) {
+    const dir = at(name, files);
+    untouched(dir, () => assert.match(stops(small, args, { dir }), /instinct-install\.work[\s\S]*(move|look)/i, name));
+    // Doing what the message says is enough.
+    fs.renameSync(path.join(dir, work), path.join(dir, "moved away"));
+    ok(small, args, { dir });
+    fs.rmSync(dir, { recursive: true });
+  }
+  // What a run leaves when it is killed before it wrote its journal holds nothing, and goes.
+  for (const [name, files] of Object.entries({ "just made": { lock: "" }, "only a lock": { lock: "999999999" } })) { const dir = at(name, files); ok(small, ["claude"], { dir }); assert.ok(!has(dir, work), name); }
+  // A real journal, and a file the user put beside its files: put back, and the user's file kept.
+  for (const extra of ["old/notes.txt", "new/notes.txt", "old/.claude/skills/one/notes.txt"]) {
+    const dir = place("work extra");
+    fs.cpSync(start, dir, { recursive: true });
+    run(small2, ["claude"], { dir, node, env: { BREAK_AT: 5, BREAK_HOW: "kill" } });
+    put(path.join(dir, work, extra), "USER");
+    ok(small, ["claude"], { dir });
+    keeps(dir, "USER", extra);
+    assert.ok(!has(dir, work), extra);
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test("a run killed at any step, the clean-up too, is finished by the next one and leaves no copy of our own files", () => {
+  const start = saved(), count = path.join(tmp, "kill count"), log = path.join(tmp, "kill log");
+  const env = { SAVE_TO: path.join(tmp, "nowhere/x"), SAVE_LOG: log, SAVE_HOW: "edit" };
+  for (const [label, from, args] of [["update", small2, ["claude"]], ["uninstall", small, ["claude", "--uninstall"]]]) {
+    const whole = place(`kill ${label}`);
+    fs.cpSync(start, whole, { recursive: true });
+    ok(from, args, { dir: whole, node: ["--require", saver], env: { ...env, SAVE_COUNT: count } });
+    for (let at = 1; at <= Number(read(count)); at++) {
+      const dir = place(`kill ${label} now`);
+      fs.cpSync(start, dir, { recursive: true });
+      run(from, args, { dir, node: ["--require", saver], env: { ...env, KILL_AT: at } });
+      ok(from, args, { dir });
+      // Killed after its very last file: an empty .claude stays, and nothing says any more who made it.
+      const now = tree(dir);
+      assert.deepEqual(Object.keys(now).join() === ".claude/" ? {} : now, tree(whole), `${label}, killed at ${at}`);
+      fs.rmSync(dir, { recursive: true });
+    }
+  }
+});
+
+test("a disk without hard links works too, and still writes over nothing", () => {
+  const off = path.join(tmp, "nolink.cjs"), dir = place("no hard links");
+  fs.writeFileSync(off, `require("node:fs").linkSync = () => { throw Object.assign(new Error("EPERM: no hard links here"), { code: "EPERM" }); };`);
+  const o = { dir, node: ["--require", off] };
+  ok(src, ["claude"], o);
+  fs.appendFileSync(path.join(dir, skill), "mine\n");
+  ok(next, ["claude"], o);
+  assert.equal(read(dir, skill), "one, second version\n");
+  keeps(dir, "mine\n", "update");
+  ok(next, ["claude", "--uninstall"], o);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".claude")), ["instinct-backup"]);
+});
+
+test("a run whose plan is out of date stops", () => {
+  const dir = place("stale plan"), other = path.join(tmp, "stale.cjs"), record = path.join(dir, ".agents/instinct-install.json");
+  ok(src, ["antigravity"], { dir });
+  // Another install ends between the plan of this one and its first step.
+  fs.writeFileSync(other, `const fs = require("node:fs"); const real = fs.mkdirSync; let once = false;
+fs.mkdirSync = (p, ...a) => { if (!once && String(p).endsWith("instinct-install.work")) { once = true; fs.appendFileSync(process.env.RECORD, " "); } return real(p, ...a); };`);
+  assert.match(stops(src, ["codex"], { dir, node: ["--require", other], env: { RECORD: record } }), /while this ran/);
+  assert.ok(!has(dir, ".codex") && !has(dir, ".agents/instinct-install.work"));
 });

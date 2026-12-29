@@ -210,7 +210,8 @@ function plan(t, record, harness, skills, uninstall) {
   const p = { steps: [], kept: [], left: [], slots: { add: [], update: [], remove: [] }, record: null };
   const files = { ...record.files };
   const blocked = [];
-  const step = (rel, now, file, save) => p.steps.push({ rel, had: Boolean(now), put: file?.sha ?? null, data: file?.data, mode: file?.mode, save: Boolean(save) });
+  // was: the hash of what is there, when it is provably ours. Anything else that turns up there goes to the backup.
+  const step = (rel, now, file, save) => p.steps.push({ rel, had: Boolean(now), was: now && !save ? now : null, put: file?.sha ?? null, data: file?.data, mode: file?.mode, save: Boolean(save) });
 
   for (const [slot, list] of want) {
     t.noLink(slot);
@@ -251,20 +252,20 @@ function plan(t, record, harness, skills, uninstall) {
   for (const slot of [...want.keys(), ...gone]) {
     t.noLink(slot);
     const there = t.scan(slot);
-    if (gone.includes(slot)) { for (const rel of there.made) p.steps.push({ rel, had: true, put: null }); p.slots.remove.push(slot); }
+    if (gone.includes(slot)) { for (const rel of there.made) p.steps.push({ rel, had: true, made: true, was: null, put: null }); p.slots.remove.push(slot); }
     const theirs = [...there.files, ...there.other].filter((rel) => !going.has(rel) && !Object.hasOwn(files, rel) && !p.left.includes(rel));
     for (const rel of theirs) if (gone.includes(slot) && there.files.includes(rel)) step(rel, true, null, true); else p.left.push(rel);
   }
 
   const installs = { ...record.installs, [harness]: [...want.keys()] };
   if (uninstall) delete installs[harness];
-  const at = `${t.root}/${RECORD}`, exists = Boolean(lstat(t.at(at)));
+  const at = `${t.root}/${RECORD}`, exists = record.sha !== null;
   if (Object.keys(installs).length) {
     const from = uninstall ? { version: record.version, commit: record.commit } : { version: JSON.parse(fs.readFileSync(path.join(repo, ".claude-plugin", "plugin.json"), "utf8")).version, commit: commitOf() };
     const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
     const data = Buffer.from(JSON.stringify({ format: FORMAT, ...from, installs: sorted(installs), files: sorted(files) }, null, 2) + "\n");
-    if (!exists || shaAt(t.at(at)) !== shaOf(data)) p.record = { rel: at, had: exists, put: shaOf(data), data, mode: 0o644 };
-  } else if (exists) p.record = { rel: at, had: true, put: null };
+    if (record.sha !== shaOf(data)) p.record = { rel: at, had: exists, was: record.sha, put: shaOf(data), data, mode: 0o644 };
+  } else if (exists) p.record = { rel: at, had: true, was: record.sha, put: null };
   // The record goes last. Until it is in place, the journal knows the way back.
   if (p.record) p.steps.push(p.record);
   return p;
@@ -282,112 +283,191 @@ function commitOf() {
 const allSkills = () => fs.readdirSync(path.join(repo, "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
 const parents = (rel) => rel.split("/").slice(1).map((_, i, a) => rel.split("/").slice(0, a.length - i).join("/")); // nearest first
 const prune = (t, list) => { for (const d of list) { if (lstat(t.at(d))?.isDirectory()) try { fs.rmdirSync(t.at(d)); } catch { /* not empty, or gone already */ } } };
-const move = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(from, to); };
+const pruneGone = (t, steps) => prune(t, [...new Set(steps.filter((s) => !s.put).flatMap((s) => parents(s.rel)))].sort((a, b) => b.length - a.length));
 
-// The work folder: new/ holds the files to put in place, old/ the ones taken away, and journal.json what the run does with
-// them. The journal is there from just before the first change until just after the last one, and never otherwise.
+// Puts a file where nothing is, and fails when something is there, also when it came a moment ago. A rename would write
+// over it. A file keeps its identity, so what an editor still writes to it goes along.
+function place(from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  if (!lstat(from).isFile()) {
+    if (lstat(to)) throw Object.assign(new Error(`EEXIST: ${to}`), { code: "EEXIST" });
+    return fs.renameSync(from, to);
+  }
+  try { fs.linkSync(from, to); } catch (error) {
+    if (!["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EISDIR"].includes(error.code)) throw error;
+    fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL); // a disk without hard links
+  }
+  fs.rmSync(from);
+}
+const isFile = (p) => Boolean(lstat(p)?.isFile());
+const recordSha = (t) => { const f = t.at(`${t.root}/${RECORD}`); return isFile(f) ? shaAt(f) : null; };
+const recordChanged = (t) => new Stop(`${t.at(`${t.root}/${RECORD}`)} changed while this ran, so the plan is out of date. Run this again.`);
+
+// The work folder: new/ holds the files to put in place, old/ the ones taken away, aside/ what an undo took away, and
+// journal.json what the run does with them. The journal is there before any of them. It is done.json from the moment that
+// the run counts as finished, and it goes last. So a file here is ours when the journal knows its place and its hash, and
+// never because of where it lies.
 const workOf = (t) => t.at(`${t.root}/${WORK}`);
+const PARTS = ["new", "old", "aside"];
+const JOURNAL = '{"instinctJournal":1,';
 
-function apply(t, p) {
-  const work = workOf(t);
+// A folder below instinct-backup/ that is made with its first file. Nothing in it is ever written over.
+const plain = (rel) => rel.replace(/^\./, ""); // without the dot of .claude, no harness takes the copy for a skills folder
+function newBackup(t, not) {
+  const name = new Date().toISOString().replace(/[:.]/g, "-");
+  for (let i = 0; ; i++) { const rel = `${t.root}/${BACKUP}/${name}${i ? `-${i}` : ""}`; if (rel !== not && !lstat(t.at(rel))) return rel; }
+}
+function keeper(t, not) {
+  const kept = [];
+  return { kept, keep(file, rel) {
+    kept.folder ||= newBackup(t, not);
+    for (let i = 0; ; i++) {
+      const to = path.join(t.at(kept.folder), ...plain(rel).split("/")) + (i ? `.${i}` : "");
+      if (lstat(to)) continue;
+      place(file, to);
+      return kept.push(to);
+    }
+  } };
+}
+
+function apply(t, p, known) {
+  const work = workOf(t), backup = newBackup(t);
   const dirs = [...new Set(p.steps.filter((s) => s.put).flatMap((s) => parents(s.rel)))].filter((d) => !lstat(t.at(d))).sort((a, b) => b.length - a.length);
   fs.mkdirSync(t.at(t.root), { recursive: true });
-  let saved = null;
   fs.mkdirSync(work); // fails when another run made it a moment ago, and then it is not ours to undo
+  const changed = [];
+  let late;
   try {
     fs.writeFileSync(path.join(work, "lock"), String(process.pid));
+    if (recordSha(t) !== known) throw recordChanged(t); // another run ended after this one read the record
+    const draft = path.join(work, "journal.part");
+    fs.writeFileSync(draft, JOURNAL + JSON.stringify({ steps: p.steps.map(({ rel, had, made, was, put }) => ({ rel, had, made, was, put })), dirs, backup }).slice(1), { flush: true });
+    fs.renameSync(draft, path.join(work, "journal.json"));
     for (const s of p.steps) if (s.put) {
       const f = path.join(work, "new", s.rel);
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, s.data, { mode: s.mode });
     }
-    const draft = path.join(work, "journal.part");
-    fs.writeFileSync(draft, JSON.stringify({ steps: p.steps.map(({ rel, had, put }) => ({ rel, had, put })), dirs }), { flush: true });
-    fs.renameSync(draft, path.join(work, "journal.json"));
     for (const s of p.steps) {
-      if (s.had) move(t.at(s.rel), path.join(work, "old", s.rel));
-      if (s.put) move(path.join(work, "new", s.rel), t.at(s.rel));
+      const here = t.at(s.rel), old = path.join(work, "old", s.rel);
+      if (s.had) {
+        fs.mkdirSync(path.dirname(old), { recursive: true });
+        try { fs.renameSync(here, old); } catch (error) { throw error.code === "ENOENT" ? new Error(`${here} was taken away while this ran. Run this again.`) : error; }
+        // The plan saw this file some time ago. What counts is what was taken away, and nobody can save to it by its name now.
+        if (!s.made && !(isFile(old) && s.was && shaAt(old) === s.was)) {
+          if (s === p.record) throw recordChanged(t);
+          place(old, path.join(t.at(backup), ...plain(s.rel).split("/")));
+          if (!s.save) changed.push(here);
+        }
+      }
+      if (s.put) try { place(path.join(work, "new", s.rel), here); } catch (error) { throw error.code === "EEXIST" ? new Error(`${here} was written while this ran. Run this again.`) : error; }
     }
-    const save = p.steps.filter((s) => s.save);
-    if (save.length) { saved = backupFolder(t); for (const s of save) keepCopy(saved, path.join(work, "old", s.rel), s.rel); }
-    fs.rmSync(path.join(work, "journal.json"));
+    fs.renameSync(path.join(work, "journal.json"), path.join(work, "done.json"));
   } catch (error) {
-    goBack(t, error);
-    if (saved) fs.rmSync(saved, { recursive: true, force: true });
+    const kept = goBack(t, error);
     prune(t, [`${t.root}/${BACKUP}`, ...dirs]);
-    throw new Stop(error.message, "Everything is as it was.");
+    throw new Stop(error.message, kept.length ? `Everything else is as it was. What was written while this ran is in ${t.at(kept.folder)}.` : "Everything is as it was.");
   }
-  prune(t, [...new Set(p.steps.filter((s) => !s.put).flatMap((s) => parents(s.rel)))].sort((a, b) => b.length - a.length));
-  try { fs.rmSync(work, { recursive: true, force: true }); prune(t, [t.root]); } catch (error) { console.log(`note: ${work} could not be removed (${error.message}). The next run removes it.`); }
-  return saved;
+  pruneGone(t, p.steps);
+  try { late = discard(t, { ...p, backup }); } catch (error) { console.log(`note: ${work} could not be removed (${error.message}). The next run removes it.`); }
+  return { folders: [backup, late?.folder].filter((d) => d && lstat(t.at(d))), changed, stays: [...p.steps.filter((s) => !s.put).map((s) => s.rel), ...p.slots.remove].filter((rel) => lstat(t.at(rel)) && !p.left.some((f) => under(f, rel))) };
 }
 
-function backupFolder(t) {
-  const name = new Date().toISOString().replace(/[:.]/g, "-");
-  for (let i = 0; ; i++) { const d = t.at(`${t.root}/${BACKUP}/${name}${i ? `-${i}` : ""}`); if (!lstat(d)) { fs.mkdirSync(d, { recursive: true }); return d; } }
-}
-// Without the dot of .claude, no harness takes the copy for a skills folder.
-function keepCopy(folder, file, rel) {
-  const to = path.join(folder, rel.replace(/^\./, ""));
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.copyFileSync(file, to, fs.constants.COPYFILE_EXCL);
+// Removes the work folder of a run that is over. Each file is looked at again before it goes, and one that is not
+// provably ours goes to a backup. Folders go only when they are empty.
+function discard(t, { steps, backup }) {
+  const work = workOf(t), by = new Map(steps.map((s) => [s.rel, s])), { kept, keep } = keeper(t, backup);
+  const walk = (part, rel) => {
+    const file = path.join(work, part, ...rel.split("/")), s = by.get(part === "aside" ? rel.slice(rel.indexOf("/") + 1) : rel);
+    if (lstat(file).isDirectory()) {
+      if (part === "old" && s?.made && isFile(path.join(file, ".poteto-mode-tools-install-key"))) return fs.rmSync(file, { recursive: true, force: true });
+      for (const name of fs.readdirSync(file)) walk(part, rel ? `${rel}/${name}` : name);
+      return fs.rmdirSync(file);
+    }
+    const sha = part === "old" ? s?.was : s?.put;
+    if (sha && isFile(file) && shaAt(file) === sha) fs.rmSync(file); else keep(file, s?.rel || `${WORK}/${part}/${rel}`);
+  };
+  for (const part of PARTS) if (lstat(path.join(work, part))) walk(part, "");
+  // The journal goes last. Without it nobody could say whose the files were.
+  for (const name of ["lock", "journal.part", "journal.json", "done.json"]) fs.rmSync(path.join(work, name), { force: true });
+  fs.rmdirSync(work);
+  prune(t, [t.root]);
+  return kept;
 }
 
-// Walks the journal backwards. Each move is seen from where the file is now, so an undo that was cut short can start again.
+// Walks the journal backwards. Each step is judged by where its files are now, so an undo that was cut short can start again.
 function undo(t) {
   const work = workOf(t), journal = path.join(work, "journal.json");
-  let saved = null;
-  if (lstat(journal)) {
-    const { steps, dirs } = readJournal(t, journal);
-    for (const { rel, had, put } of steps.reverse()) {
-      const here = t.at(rel), fresh = path.join(work, "new", rel), old = path.join(work, "old", rel);
-      const placed = put && !lstat(fresh), taken = had && lstat(old);
-      if ((placed || taken) && lstat(here)) {
-        // Somebody wrote here after the run was cut short.
-        if (!placed || !lstat(here).isFile() || shaAt(here) !== put) { saved ||= backupFolder(t); move(here, path.join(saved, rel.replace(/^\./, ""))); } else move(here, fresh);
-      }
-      if (taken) move(old, here);
+  const { steps, dirs, backup } = lstat(journal) ? readJournal(t, journal) : { steps: [], dirs: [], backup: null };
+  const equal = (a, b) => isFile(a) && isFile(b) && shaAt(a) === shaAt(b);
+  let n = 0;
+  const aside = (rel) => { while (lstat(path.join(work, "aside", String(n)))) n++; const to = path.join(work, "aside", String(n), rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(t.at(rel), to); };
+  for (const { rel, had, put } of [...steps].reverse()) {
+    const here = t.at(rel), fresh = path.join(work, "new", rel);
+    const old = [path.join(work, "old", rel), backup && path.join(t.at(backup), ...plain(rel).split("/"))].find((f) => f && lstat(f));
+    if (had && !old) continue; // never taken away, or put back already
+    if (old && equal(old, here)) { fs.rmSync(old); continue; } // cut short between the two halves of place()
+    // What is here is the new file, or something the user saved since. It goes aside, and discard() tells which.
+    if (!had && put && lstat(here) && (!lstat(fresh) || equal(fresh, here))) aside(rel);
+    if (old) for (let i = 0; ; i++) {
+      if (lstat(here)) aside(rel);
+      try { place(old, here); break; } catch (error) { if (error.code !== "EEXIST" || i > 20) throw error; }
     }
-    prune(t, dirs);
-    fs.rmSync(journal);
   }
-  fs.rmSync(work, { recursive: true, force: true });
-  prune(t, [t.root]);
-  return saved;
+  if (backup) sweep(t.at(backup));
+  const kept = discard(t, { steps: steps.map((s) => ({ ...s, made: false })), backup });
+  prune(t, [...dirs, `${t.root}/${BACKUP}`, t.root]);
+  return kept;
 }
+// Takes away the empty folders of a folder.
+const sweep = (dir) => { if (!lstat(dir)?.isDirectory()) return; for (const name of fs.readdirSync(dir)) sweep(path.join(dir, name)); try { fs.rmdirSync(dir); } catch { /* not empty */ } };
 
 function goBack(t, reason) {
   try { return undo(t); } catch (error) {
     if (error instanceof Stop) throw error;
-    throw new Stop(`${reason ? `${reason.message}\n` : ""}Not everything could be put back: ${error.message}`, `The files that are still missing are in ${workOf(t)}. Do not delete it. Run this again, and it puts them back first.`);
+    throw new Stop(`${reason ? `${reason.message}\n` : ""}Not everything could be put back: ${error.message}`, `The files that are still missing are in ${workOf(t)} or in the newest folder of ${t.at(`${t.root}/${BACKUP}`)}. Do not delete them. Run this again, and it puts them back first.`);
   }
 }
+
+const moveAway = (t) => `Move ${workOf(t)} to a place outside ${t.at(t.root)}, look through it for files you need, and run this again.`;
 
 function readJournal(t, file) {
   const ours = Object.keys(layouts).map((h) => placesOf(h, t.root)).filter(Boolean);
   const mayTouch = (rel) => clean(rel) && (rel === `${t.root}/${RECORD}` || ours.some((o) => under(rel, o.docs) || [o.skills, o.agents].some((d) => rel.startsWith(`${d}/`))));
+  const sha = (x) => x === null || (typeof x === "string" && SHA.test(x));
+  const good = (s) => mayTouch(s?.rel) && typeof s.had === "boolean" && sha(s.was) && sha(s.put) && (s.made === undefined || (s.made === true && s.rel.endsWith("/node_modules")));
+  const inBackup = (d) => clean(d) && path.posix.dirname(d) === `${t.root}/${BACKUP}`;
   let j = null;
   try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* said below */ }
-  if (!Array.isArray(j?.steps) || !Array.isArray(j.dirs) || !j.steps.every((s) => mayTouch(s?.rel) && typeof s.had === "boolean" && (s.put === null || SHA.test(s.put))) || !j.dirs.every((d) => clean(d) && j.steps.some((s) => under(s.rel, d)))) {
-    throw new Stop(`${file} is not a journal this script wrote. Look at ${path.dirname(file)} and move it away by hand.`);
+  if (j?.instinctJournal !== 1 || !Array.isArray(j.steps) || !Array.isArray(j.dirs) || !inBackup(j.backup) || !j.steps.every(good) || !j.dirs.every((d) => clean(d) && j.steps.some((s) => under(s.rel, d)))) {
+    throw new Stop(`${file} is not a whole journal of this script, so nothing says whose the files beside it are. ${moveAway(t)}`);
   }
-  for (const s of j.steps) t.noLink(s.rel);
+  t.noLink(j.backup);
+  for (const s of j.steps) { t.noLink(s.rel); for (const d of [...["new", "old"].map((x) => `${t.root}/${WORK}/${x}/${s.rel}`), `${j.backup}/${plain(s.rel)}`]) t.noLink(parents(d)[0]); }
   return j;
 }
 
-// A work folder that is there belongs to a run that is going on, or to one that was cut short.
+// A work folder that is there belongs to a run that is going on, or to one that was cut short, or to somebody else.
 function finishEarlier(t, dryRun) {
-  const work = workOf(t);
+  const work = workOf(t), file = (name) => path.join(work, name);
   t.noLink(`${t.root}/${WORK}`);
   if (!lstat(work)) return;
-  const names = fs.readdirSync(work);
-  if (names.some((n) => !["lock", "new", "old", "journal.part", "journal.json"].includes(n))) throw new Stop(`${work} holds files this script did not write. Move it away first.`);
-  const pid = names.includes("lock") ? Number(fs.readFileSync(path.join(work, "lock"), "utf8")) : 0;
-  if (pid && alive(pid)) throw new Stop(`Another run of this script (process ${pid}) is at work in ${t.at(t.root)}. Wait for it. If that process is something else, delete ${path.join(work, "lock")} and run this again.`);
-  if (names.includes("journal.json")) readJournal(t, path.join(work, "journal.json"));
-  if (dryRun) throw new Stop(`An earlier run did not finish at ${t.at(t.root)}. A run without --dry-run puts the files back first.`);
-  const saved = goBack(t);
-  console.log(`An earlier run did not finish. Its changes are undone.${saved ? ` What was written since is in ${saved}.` : ""}`);
+  if (!lstat(work).isDirectory()) throw new Stop(`${work} is not a folder of this script. ${moveAway(t)}`);
+  const names = fs.readdirSync(work), text = (name) => fs.readFileSync(file(name), "utf8");
+  const strange = names.filter((n) => (PARTS.includes(n) ? !lstat(file(n)).isDirectory() : !["lock", "journal.part", "journal.json", "done.json"].includes(n) || !isFile(file(n))));
+  if (names.includes("lock") && isFile(file("lock")) && !/^\d*$/.test(text("lock"))) strange.push("lock");
+  if (names.includes("journal.part") && isFile(file("journal.part")) && !text("journal.part").startsWith(JOURNAL) && !JOURNAL.startsWith(text("journal.part"))) strange.push("journal.part");
+  if (strange.length) throw new Stop(`${work} holds files this script did not write: ${strange.join(", ")}. ${moveAway(t)}`);
+  const pid = names.includes("lock") ? Number(text("lock")) : 0;
+  if (pid && alive(pid)) throw new Stop(`Another run of this script (process ${pid}) is at work in ${t.at(t.root)}. Wait for it. If that process is something else, delete ${file("lock")} and run this again.`);
+  const journal = ["done.json", "journal.json"].find((n) => names.includes(n));
+  const j = journal && readJournal(t, file(journal));
+  // A run writes its journal before it puts anything here, so these files are from somewhere else, or the journal was lost.
+  if (!j && names.some((n) => PARTS.includes(n))) throw new Stop(`${work} holds files, and no journal that says whose they are. If a run was cut short there, some of them can be files it took away from ${t.at(t.root)}. ${moveAway(t)}`);
+  if (dryRun) throw new Stop(`An earlier run did not finish at ${t.at(t.root)}. A run without --dry-run ${journal === "done.json" ? "cleans up" : "puts the files back"} first.`);
+  if (journal === "done.json") pruneGone(t, j.steps);
+  const kept = journal === "done.json" ? discard(t, j) : goBack(t);
+  console.log(`An earlier run did not finish. ${journal === "done.json" ? "It had only its clean-up left, and that is done." : "Its changes are undone."}${kept.length ? ` What this script did not write is in ${t.at(kept.folder)}.` : ""}`);
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; } };
 
@@ -400,7 +480,7 @@ function main() {
 
   t.noLink(`${t.root}/${BACKUP}`);
   finishEarlier(t, o.dryRun);
-  const record = readRecord(t);
+  const sha = recordSha(t), record = { ...readRecord(t), sha };
   if (o.uninstall && !record.installs[o.harness]) {
     const here = Object.keys(record.installs);
     console.log(`${o.harness} is not installed at ${root}${here.length ? `. Installed here: ${here.join(", ")}` : ""}`);
@@ -413,8 +493,10 @@ function main() {
   for (const f of p.kept) say(`keep your edit of ${t.at(f)}: this version did not change that file`);
   for (const s of p.steps.filter((x) => x.save)) say(`back up ${t.at(s.rel)}: ${record.old ? "the old record cannot tell whether it is yours" : "it is yours, or you changed it"}`);
   for (const f of p.left) say(`leave ${t.at(f)}: this script did not write it, or you changed it`);
-  const saved = p.steps.length && !o.dryRun ? apply(t, p) : null;
-  if (saved) console.log(`Your copies are in ${saved}`);
+  const done = p.steps.length && !o.dryRun ? apply(t, p, record.sha) : { folders: [], changed: [], stays: [] };
+  for (const f of done.changed) console.log(`back up ${f}: it changed while this ran`);
+  for (const f of done.stays) console.log(`leave ${t.at(f)}: something was written there while this ran`);
+  if (done.folders.length) console.log(`Your copies are in ${done.folders.map((d) => t.at(d)).join(" and ")}`);
   const where = `${o.harness} (${o.scope}) at ${root}`;
   if (o.uninstall) return say(`uninstalled ${where}`);
   say(p.steps.length ? `installed ${skills.length} skills for ${where}` : `already up to date: ${skills.length} skills for ${where}`);

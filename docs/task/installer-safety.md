@@ -13,7 +13,15 @@ ticket: NO-TICKET
 - [x] Record a hash for each file and the places of each harness, so that Codex and Antigravity can share `.agents/`
 - [x] Keep or back up what the user changed or added
 - [x] Stage first, put back on failure, and undo a killed run at the next one
-- [ ] External review
+- [x] Phase 3C.1, from the external review of 3C:
+  - [x] Judge a file by what was taken away, not by the plan, so that a save while the script runs is never lost (C1)
+  - [x] Delete from the work folder only what the journal proves by place and hash (C2)
+- [ ] External review of 3C.1
+
+Limits that are known and accepted for now:
+
+- A `node_modules` folder with the mark of `bootstrap.ts` is deleted whole on uninstall. Its files have no record.
+- A program that holds a file open and writes to it between the last hash and the delete can lose that write. A save by name cannot.
 
 Not part of this task:
 
