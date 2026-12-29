@@ -66,7 +66,7 @@ export function brief(cwd, env = process.env) {
 const READERS = ["Explore", "Plan", "statusline-setup", "claude-code-guide"];
 export function subagentBrief(cwd, type, env = process.env) {
   if (READERS.includes(type) || !lib.findProject(cwd, env)) return null;
-  return `instinct: when you run tests here, run them through ${TEST_RUNS} run --tier <focused|affected> -- "<command>", from the folder the command needs. It runs the command unchanged and records the result. Your brief says which tests to run. This line asks for none, and never for the full suite.`;
+  return `instinct: when you run tests here, run them through ${TEST_RUNS} run --tier <focused|affected> -- "<command>", from the folder the command needs. It runs the command unchanged and records the result. When the command has quotes of its own, leave out the outer ones. Your brief says which tests to run. This line asks for none, and never for the full suite.`;
 }
 
 if (lib.isMain(import.meta.url)) {

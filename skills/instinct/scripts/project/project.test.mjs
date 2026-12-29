@@ -299,7 +299,7 @@ test("the session hook prints the record and the open tasks, and stays silent fo
   const told = JSON.parse(sub("general-purpose")).hookSpecificOutput;
   assert.equal(told.hookEventName, "SubagentStart");
   assert.ok(fs.existsSync(told.additionalContext.match(/node "([^"]+)" run/)[1]), "a subagent is told how to run a test, by a path that exists");
-  assert.ok(told.additionalContext.length < 600, "and not much more");
+  assert.ok(told.additionalContext.length < 700, "and not much more");
   assert.equal(sub("Explore"), "", "an agent that only reads needs no line");
   assert.equal(sub("general-purpose", tmp), "", "nor does one in a project nobody recorded");
   const broken = spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env, encoding: "utf8", input: "not json" });
