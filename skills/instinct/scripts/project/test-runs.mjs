@@ -121,6 +121,8 @@ if (command === "policy") {
   const now = state();
   if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
   const project = lib.findProject(cwd);
+  const own = project?.tests?.full;
+  if (t === "full" && typeof o.cmd === "string" && (o.cmd !== own || folderOf(cwd) !== ".")) lib.fail(`full is always the recorded command at the top of the repository, ${own || "and none is recorded"}. Nothing here says whether this passed: ${o.cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`}. Leave out --cmd, or check it as focused or affected.`);
   const { hit, why, failures } = judge({ rows: rows(), tree: now.tree, tier: t, project, cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, project) });
   if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
   const red = failures.filter((f) => f.blocks);
@@ -137,13 +139,22 @@ if (command === "policy") {
   // Only a pass that policy would trust, whatever the tools were then: the question here is what landed after it.
   const all = rows();
   const trusted = (x) => { const { hit, failures } = judge({ rows: all, tree: x.tree, tier: "full", project, env: null }); return hit && !failures.some((f) => f.blocks) ? hit : null; };
-  const passes = [...new Map(all.filter((x) => x.tier === "full" && x.result === "pass" && x.head && !x.dirty).map((x) => [x.head, x])).values()].slice(-50).filter(trusted)
-    .filter((x) => lib.git(["merge-base", "--is-ancestor", x.head, "HEAD"], cwd) !== null)
-    .map((x) => ({ at: x.at, head: x.head, landed: landedSince(x.head) })).sort((a, b) => a.landed.length - b.landed.length);
+  // The proof is the run itself, also when it ran on another commit that holds the same files, as after a squash.
+  const history = (lib.git(["log", "--no-show-signature", "--first-parent", "--format=%H%x09%T%x09%h%x09%s", "HEAD"], cwd) || "").split("\n").map((l) => l.split("\t"));
+  const byTree = new Map();
+  for (const x of all) if (x.tier === "full" && x.result === "pass" && x.head && !x.dirty) byTree.set(x.tree, [...(byTree.get(x.tree) || []), x]);
+  const passes = [...byTree].slice(-50).flatMap(([tree, list]) => {
+    const run = trusted(list[0]);
+    if (!run) return [];
+    const i = history.findIndex(([, t]) => t === tree);
+    if (i >= 0) return [{ run, on: history[i][0].slice(0, 10), landed: history.slice(0, i).map(([, , sha, ...subject]) => [sha, subject.join("\t")]) }];
+    const head = list.map((x) => x.head).findLast((h) => lib.git(["merge-base", "--is-ancestor", h, "HEAD"], cwd) !== null);
+    return head ? [{ run, on: head, landed: landedSince(head) }] : [];
+  }).sort((a, b) => a.landed.length - b.landed.length);
   const above = project?.upstream && ref(project.upstream);
   const base = !passes.length && above ? lib.git(["merge-base", "HEAD", above], cwd) : null;
   const landed = passes[0]?.landed || (base ? landedSince(base) : []);
-  const from = passes.length ? `since the full pass at ${passes[0].at} on head ${passes[0].head}` : base ? `since it left ${project.upstream}, with no full pass recorded` : null;
+  const from = passes.length ? `since the full pass at ${passes[0].run.at} on head ${passes[0].run.head}${passes[0].on.startsWith(passes[0].run.head) ? "" : ` (${passes[0].on} holds the same files)`}` : base ? `since it left ${project.upstream}, with no full pass recorded` : null;
   console.log(`${every && landed.length >= every ? "DUE: " : ""}${from ? `${landed.length} landed ${from}.` : "No full pass is recorded on this branch."} A full run belongs before this branch goes up${project?.upstream ? ` to ${project.upstream}` : ""}${every ? `, or at ${every} landed` : ""}.`);
   const taskDir = lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
   const by = new Map();

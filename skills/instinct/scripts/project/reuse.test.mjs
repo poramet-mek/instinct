@@ -171,8 +171,19 @@ test("a pass that began before the failure ended is no rerun of it, whatever ord
 
 test("runs that end together all leave their record", async () => {
   const root = repo("together");
-  const one = (i) => new Promise((done) => spawn(process.execPath, [path.join(here, "test-runs.mjs"), "run", "--tier", "focused", "--", `node -e process.exit(${i % 2})`], { cwd: root, env, stdio: "ignore" }).on("close", done));
-  await Promise.all(Array.from({ length: 8 }, (_, i) => one(i)));
+  // A script and not node -e: sh reads the brackets of process.exit(1) as its own and never starts node.
+  write(root, "exit.mjs", 'console.log("started"); process.exit(Number(process.argv[2]));\n');
+  commit(root, "exit");
+  const one = (i) => new Promise((done) => {
+    const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "run", "--tier", "focused", "--", `node exit.mjs ${i % 2}`], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { out += d; });
+    p.on("close", (code) => done({ i, code, out }));
+  });
+  for (const r of await Promise.all(Array.from({ length: 8 }, (_, i) => one(i)))) {
+    assert.match(r.out, /^started$/m, `the shell never started run ${r.i}, so its result says nothing:\n${r.out}`);
+    assert.equal(r.code, r.i % 2, r.out);
+  }
   assert.equal(rows(root).length, 8);
   assert.equal(rows(root).filter((x) => x.result === "fail").length, 4);
 });
@@ -370,4 +381,130 @@ test("setup asks for the full test before main whatever the workflows deploy, an
   git(root, "switch", "-q", "develop");
   git(root, "branch", "-q", "-D", "develop-ann");
   assert.equal(at(), "*:main,release,deploy");
+});
+
+// The pass is on the files of the local develop-ann. Each answer says whether those are the files the step takes.
+test("the branch a step takes is the one the caller named, and a pass counts only for its files", async () => {
+  const root = repo("refs", CMD, ["--trunk", "develop-ann", "--upstream", "develop", "--release", "main", "--full-on", "develop-ann:develop,*:main,release,deploy"]);
+  seed(root, ["full", "pass"]);
+  const base = git(root, "rev-parse", "develop"), local = git(root, "rev-parse", "develop-ann");
+  const make = (from, file) => { git(root, "switch", "-q", "--detach", from); if (file) write(root, file, "1\n"); git(root, "add", "-A"); git(root, "commit", "-q", "--allow-empty", "-m", "server"); const c = git(root, "rev-parse", "HEAD"); git(root, "switch", "-q", "develop-ann"); return c; };
+  const server = { missing: null, equal: local, "same files": make(local), "local ahead": base, "local behind": make(local, "b.txt"), diverged: make(base, "c.txt") };
+  // What each way to name the branch answers: no --from, --from develop-ann, --from refs/heads/develop-ann, --from origin/develop-ann
+  const deploy = { missing: "reuse reuse reuse ask", equal: "reuse reuse reuse reuse", "same files": "reuse reuse reuse reuse", "local ahead": "ask ask reuse run", "local behind": "ask ask reuse run", diverged: "ask ask reuse run" };
+  const push = { ...deploy, "local ahead": "reuse reuse reuse run", "local behind": "run run reuse run" };
+  const ask = (args) => new Promise((done) => { let out = ""; const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "policy", ...args, "--json"], { cwd: root, env }); p.stdout.on("data", (x) => { out += x; }); p.on("close", () => done(JSON.parse(out))); });
+  const wrong = [], misnamed = [];
+  for (const [state, commitId] of Object.entries(server)) {
+    git(root, "update-ref", ...(commitId ? ["refs/remotes/origin/develop-ann", commitId] : ["-d", "refs/remotes/origin/develop-ann"]));
+    const cases = ["deploy", "release", "promote", "pr-create", "pr-update"].flatMap((event) => ["", "develop-ann", "refs/heads/develop-ann", "origin/develop-ann"].map((from, i) => ({ event, from, want: (event === "deploy" ? deploy : push)[state].split(" ")[i], head: String(i === 3 ? commitId : local).slice(0, 10) })))
+      .filter((c) => c.event !== "release" || c.from); // a release with no --from starts from the branch above
+    for (let i = 0; i < cases.length; i += 5) await Promise.all(cases.slice(i, i + 5).map(async (c) => {
+      const d = await ask(["--event", c.event, ...(c.from ? ["--from", c.from] : [])]);
+      const name = `${state}, ${c.event}${c.from && ` --from ${c.from}`}`;
+      if (d.decision !== c.want) wrong.push(`${name}: ${d.decision}, not ${c.want}`);
+      else if (d.decision === "reuse" && d.source?.head !== c.head) misnamed.push(`${name}: names ${d.source?.head}`);
+    }));
+  }
+  assert.deepEqual(wrong.sort(), []);
+  assert.deepEqual(misnamed.sort(), []);
+  const d = policy(root, "deploy");
+  assert.match(d.why, /--from refs\/heads\/develop-ann[\s\S]*--from origin\/develop-ann/, "the question says how to answer it");
+  const far = policy(root, "promote", "--from", "origin/develop-ann");
+  assert.equal(far.from, "origin/develop-ann");
+  assert.match(far.next[0], /origin\/develop-ann.*worktree/);
+  assert.ok(far.not_checked.some((n) => /origin\/develop-ann.*last git fetch/.test(n)), "a remote branch is only as fresh as the last fetch");
+  assert.match(said(root, "promote", "--from", "refs/heads/develop-ann"), /files: refs\/heads\/develop-ann at \w+/);
+});
+
+test("the branch a step goes to is resolved on its own, and a rebased task branch is the one checked out", () => {
+  const root = repo("target");
+  git(root, "switch", "-q", "-c", "feat");
+  write(root, "f.txt", "1\n");
+  commit(root, "feat");
+  seed(root, ["affected", "pass"]);
+  const old = git(root, "rev-parse", "develop-ann");
+  git(root, "switch", "-q", "develop-ann");
+  write(root, "g.txt", "1\n");
+  commit(root, "landed here and not pushed");
+  const newer = git(root, "rev-parse", "develop-ann");
+  git(root, "switch", "-q", "feat");
+  const to = (name) => policy(root, "task-merge", "--to", name).decision;
+  const at = (local, remote) => { git(root, "update-ref", "refs/heads/develop-ann", local); git(root, "update-ref", "refs/remotes/origin/develop-ann", remote); };
+  assert.equal(to("origin/develop-ann"), "ask", "no such branch on the server");
+  assert.equal(to("develop-ann"), "run");
+  at(newer, old);
+  assert.deepEqual([to("develop-ann"), to("origin/develop-ann"), to("refs/heads/develop-ann")], ["run", "reuse", "run"], "local ahead");
+  at(old, newer);
+  assert.deepEqual([to("develop-ann"), to("origin/develop-ann"), to("refs/heads/develop-ann")], ["run", "run", "reuse"], "local behind");
+  git(root, "switch", "-q", "--detach", old);
+  write(root, "h.txt", "1\n");
+  commit(root, "other");
+  const other = git(root, "rev-parse", "HEAD");
+  git(root, "switch", "-q", "feat");
+  at(newer, other);
+  assert.equal(to("develop-ann"), "ask", "diverged");
+  at(old, old);
+  git(root, "update-ref", "refs/remotes/origin/feat", other);
+  assert.equal(policy(root, "pr-update").decision, "reuse", "after a rebase the push takes the checkout");
+  assert.equal(policy(root, "pr-update", "--from", "feat").decision, "ask");
+  assert.equal(policy(root, "pr-update", "--from", "HEAD").decision, "reuse");
+});
+
+test("the same command in another folder is another check, and the line it gives settles the question", () => {
+  const root = repo("two folders", { affected: "node t.mjs affected", full: "node t.mjs full" });
+  for (const dir of ["", "sub/", "my sub/"]) write(root, `${dir}t.mjs`, "process.exit(0);\n");
+  commit(root, "scripts");
+  const ask = (dir) => policy(path.join(root, dir), "task-complete", "--cmd", "node t.mjs affected");
+  const follow = (d, from) => { const [, args] = d.next[0].match(/test-runs\.mjs" (.*)$/); const [head, cmd] = args.split(" -- "); return run("test-runs.mjs", [...head.match(/"[^"]*"|\S+/g).map((w) => w.replace(/"/g, "")), ...(cmd ? ["--", cmd.replace(/^"|"$/g, "")] : [])], from); };
+  for (const dir of ["sub", "my sub"]) {
+    const d = ask(dir);
+    assert.equal(answer(d), "run affected");
+    assert.match(d.next[0], new RegExp(`--dir "[^"]*/${dir}" -- `));
+    assert.equal(follow(d, tmp).status, 0);
+    assert.equal(answer(ask(dir)), "reuse affected", dir);
+    assert.equal(answer(ask(dir)), "reuse affected", "and stays so");
+    assert.equal(answer(ask("")), "run affected", "the top of the repository is still to run");
+  }
+  assert.equal(follow(ask(""), root).status, 0);
+  assert.equal(answer(ask("")), "reuse affected");
+});
+
+test("since names the run that proves it, on whatever commit that ran", () => {
+  const root = repo("proof", { ...CMD, full: "git --version" });
+  const since = () => run("test-runs.mjs", ["since"], root).stdout;
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "full"], root).status, 0);
+  const [real] = rows(root), named = new RegExp(`since the full pass at ${real.at} on head ${real.head}`);
+  git(root, "commit", "-q", "--allow-empty", "-m", "empty");
+  run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "typed", "--result", "pass"], root);
+  assert.match(since(), named, "not the typed one");
+  assert.match(since(), /^0 landed[\s\S]*same files/);
+  const tip = git(root, "rev-parse", "HEAD");
+  for (const [how, land] of Object.entries({
+    squash: () => { git(root, "merge", "-q", "--squash", tip); commit(root, "squash"); },
+    "cherry-pick": () => git(root, "cherry-pick", real.head),
+  })) {
+    git(root, "switch", "-q", "-C", "develop-ann", "develop");
+    git(root, "commit", "-q", "--allow-empty", "-m", "elsewhere");
+    land();
+    assert.match(since(), named, how);
+    assert.match(since(), /^0 landed/, how);
+    write(root, `${how}.txt`, "1\n");
+    commit(root, "next");
+    assert.match(since(), /^1 landed/, how);
+  }
+});
+
+test("a command given for full is refused or said to be unused, never answered by the recorded one", () => {
+  const root = repo("fullcmd");
+  seed(root, ["full", "pass"]);
+  const check = (cwd, ...cmd) => run("test-runs.mjs", ["check", "--tier", "full", ...cmd], cwd);
+  const no = check(root, "--cmd", "test never");
+  assert.equal(no.status, 1);
+  assert.doesNotMatch(no.stdout, /HIT/);
+  assert.match(no.stderr, /full is always the recorded command[\s\S]*test all/);
+  assert.equal(check(root, "--cmd", "test all").status, 0);
+  assert.equal(check(path.join(root, "sub"), "--cmd", "test all").status, 1, "the recorded command runs at the top");
+  assert.match(said(root, "promote", "--cmd", "test never"), /^REUSE full.*\nwhy: .*\nnote: .*test never.*not used/);
+  assert.doesNotMatch(said(root, "promote", "--cmd", "test all"), /note:/);
 });

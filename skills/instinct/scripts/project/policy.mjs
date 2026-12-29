@@ -11,7 +11,9 @@ export const EVENTS = ["task-start", "task-complete", "task-merge", "integration
 const RULE_EVENTS = ["release", "deploy"];
 const RECORD = "project record";
 
-const plain = (name) => name.trim().replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "");
+const plain = (name) => name.trim().replace(/^(refs\/heads\/|refs\/remotes\/origin\/|origin\/)/, "");
+// Which side of a branch a name asks for: origin/x is the server's, refs/heads/x is the one here, and x says neither.
+const sideOf = (name) => (/^(refs\/remotes\/)?origin\//.test(name.trim()) ? "remote" : /^refs\/heads\//.test(name.trim()) ? "local" : null);
 // HEAD is the caller's own checkout, for a worktree that sits on a commit and not on a branch.
 const refOf = (root, name, order = ["refs/heads/", "refs/remotes/origin/"]) => (name === "HEAD" ? [""] : order).map((at) => at + name).find((ref) => lib.git(["rev-parse", "--verify", "-q", `${ref}^{commit}`], root) !== null) || null;
 export const branchExists = (root, name) => refOf(root, name) !== null;
@@ -179,23 +181,22 @@ export function rerun(root, project, f) {
 // The folder a command runs in, from the top of the repository.
 export const folderOf = (cwd) => (lib.git(["rev-parse", "--show-prefix"], cwd) || "").replace(/\/$/, "") || ".";
 
+// A branch as this repository knows it: here, on the server at the last fetch, and how the two relate. No network.
+function sides(root, branch) {
+  const at = (ref) => { const [head, tree] = (lib.git(["log", "-1", "--no-show-signature", "--format=%H%n%T", ref, "--"], root) || "").split("\n"); return head ? { ref, head, tree } : null; };
+  const holds = (a, b) => lib.git(["merge-base", "--is-ancestor", b.head, a.head], root) !== null;
+  const local = at(branch === "HEAD" ? "HEAD" : `refs/heads/${branch}`), remote = branch === "HEAD" ? null : at(`refs/remotes/origin/${branch}`);
+  const state = !local || !remote ? "alone" : local.tree === remote.tree ? "same" : holds(remote, local) ? "behind" : holds(local, remote) ? "ahead" : "diverged";
+  return { local, remote, state };
+}
+
 // The files that will exist after the merge, which is what a test has to cover, not the branch alone.
-export function treeToShip(root, from, to) {
-  let ours = from && refOf(root, from);
-  // A step on the server takes the server's branch, so a local copy that is only behind it is not what ships.
-  const server = to && to !== from && ours?.startsWith("refs/heads/") ? refOf(root, from, ["refs/remotes/origin/"]) : null;
-  const at = (ref) => lib.git(["rev-parse", ref], root);
-  const behind = Boolean(server) && at(server) !== at(ours) && lib.git(["merge-base", "--is-ancestor", ours, server], root) !== null;
-  if (behind) ours = server;
-  const alone = ours ? lib.git(["rev-parse", `${ours}^{tree}`], root) : null;
-  // Work made on a shared branch itself goes to that branch on the server.
-  const theirs = to ? refOf(root, to, to === from ? ["refs/remotes/origin/"] : ["refs/remotes/origin/", "refs/heads/"]) : null;
-  if (!ours || !theirs) return { tree: alone, moved: false, behind };
-  if (lib.git(["merge-base", "--is-ancestor", theirs, ours], root) !== null) return { tree: alone, moved: false, behind };
-  const merged = lib.git(["merge-tree", "--write-tree", theirs, ours], root);
-  if (!merged) return { tree: null, moved: true, conflict: true, target: theirs, behind };
+export function treeToShip(root, ours, theirs) {
+  if (!theirs || lib.git(["merge-base", "--is-ancestor", theirs.head, ours.head], root) !== null) return { tree: ours.tree, moved: false };
+  const merged = lib.git(["merge-tree", "--write-tree", theirs.head, ours.head], root);
+  if (!merged) return { tree: null, moved: true, conflict: true };
   const tree = merged.split("\n")[0];
-  return { tree, moved: tree !== alone, target: theirs, behind };
+  return { tree, moved: tree !== ours.tree };
 }
 
 export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) {
@@ -205,21 +206,32 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const { trunk, upstream, release, fullOn } = c;
   const current = lib.git(["symbolic-ref", "--short", "-q", "HEAD"], root) || "HEAD";
   const named = Boolean(from);
+  const asked = from?.trim();
+  const fromSide = from ? sideOf(from) : null;
+  const toSide = to ? sideOf(to) : null;
   const goesUp = ["promote", "pr-create", "pr-update"].includes(event);
   from = from ? plain(from) : event === "task-start" ? trunk.value : event === "integration" ? trunk.value || current : event === "release" ? upstream.value || trunk.value || current : current;
   to = to ? plain(to) : event === "release" ? release.value
     : event === "promote" || (goesUp && from === trunk.value) ? upstream.value
     : ["task-merge", "pr-create", "pr-update"].includes(event) ? trunk.value : null;
 
-  const out = { event, from, to, decision: "run", scopes: {}, why: null, next: [], reuse: null, config: Object.values(c), failures: [], missing: [], not_checked: [] };
+  // With no --from, or with HEAD, the step takes this checkout.
+  if (from === "HEAD") from = current;
+  const checkout = from === current && (!named || asked === "HEAD");
+  const labelOf = (branch, side) => (side === "remote" ? `origin/${branch}` : branch);
+  const fromLabel = from && labelOf(from, fromSide), toLabel = to && labelOf(to, toSide);
+
+  const out = { event, from: fromLabel, to: toLabel, decision: "run", scopes: {}, why: null, next: [], reuse: null, config: Object.values(c), failures: [], notes: [], missing: [], not_checked: [] };
   const need = (...settings) => out.missing.push(...settings.filter(unsettled).map(gapOf));
   const ask = (why, ...settings) => { out.decision = "ask"; out.why = why; need(...settings); return out; };
   if (!project) out.missing.push({ setting: "project", state: "missing", why: "this repository is not recorded", fix: "run the setup-project skill" });
 
   // A name that is no branch proves nothing about any files, so no pass and no scope can come from it.
-  const unreal = [from, event === "deploy" ? null : to].filter((name) => name && !refOf(root, name));
+  const source = from && sides(root, from), target = to && event !== "deploy" ? sides(root, to) : null;
+  const known = (s, side) => (side ? s[side] : s.local || s.remote);
+  const unreal = [source && !known(source, fromSide) && fromLabel, target && !known(target, toSide) && toLabel].filter(Boolean);
   if (event !== "task-start" && unreal.length) {
-    return ask(`There is no branch ${unreal.join(" and no branch ")} here. Check the name, or run git fetch.`, ...[trunk, upstream, release].filter((c) => unreal.includes(c.value)));
+    return ask(`There is no branch ${unreal.join(" and no branch ")} here. Check the name, or run git fetch.`, ...[trunk, upstream, release].filter((c) => unreal.map(plain).includes(c.value)));
   }
 
   if (event === "task-start") {
@@ -230,6 +242,24 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     out.next.push(`git switch -c <task branch> ${trunk.value}`);
     return out;
   }
+
+  // Which files the step takes. A step on the server takes the server's branch, or this one once it is pushed. When the
+  // two went separate ways, or a deploy could take either, no answer is safe but the caller's.
+  const pushes = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event);
+  const home = to === from && !fromSide; // work made on a shared branch itself: it goes from here to that branch on the server
+  const either = [];
+  let ours = source && known(source, fromSide), theirs = target && known(target, toSide);
+  if (source && !fromSide && !home) {
+    const own = checkout && ![trunk.value, upstream.value, release.value].includes(from); // a rebased task branch is pushed from here
+    if ((event === "deploy" && ["ahead", "behind", "diverged"].includes(source.state)) || (pushes && source.state === "diverged" && !own)) either.push(["from", from, source.state]);
+    else if (pushes && source.state === "behind") ours = source.remote;
+  }
+  if (target && !toSide) {
+    if (to === from) theirs = target.remote;
+    else if (pushes && target.state === "diverged") either.push(["to", to, target.state]);
+    else if (target.state !== "ahead") theirs = target.remote || target.local;
+  }
+  if (either.length) return ask(either.map(([flag, b, state]) => `${b} here and origin/${b} hold different files (${state === "diverged" ? "each has commits the other lacks" : `the one here is ${state}`}), and nothing says which one this step takes. Name it: --${flag} refs/heads/${b}, or --${flag} origin/${b}.`).join(" "));
 
   if (event === "integration" && !named && trunk.state !== "configured") return ask("The branch that gathers the work is not settled, so nothing says what to check together. Name it with --from, or record it.", trunk);
 
@@ -256,44 +286,55 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   }
   out.scopes.functional = tier;
 
-  const ship = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event) ? treeToShip(root, from, to) : treeToShip(root, from || current, null);
+  const ship = treeToShip(root, ours, pushes ? theirs : null);
+  const behind = ours === source.remote && !fromSide && source.state === "behind";
+  const told = (s) => ({ ref: s.ref, head: s.head.slice(0, 10) });
+  out.source = { ...told(ours), state: source.state };
+  if (pushes && theirs) out.target = { ...told(theirs), state: target.state };
   const recorded = project?.tests?.[tier] || null;
   const command = (tier !== "full" && cmd) || recorded;
   if (!command) out.missing.push({ setting: `tests.${tier}`, state: "missing", why: "no command is recorded", fix: `project.mjs set --test ${tier}=<command>` });
-  const dirty = from === current && Boolean(lib.git(["status", "--porcelain"], root));
+  if (tier === "full" && cmd && (cmd !== recorded || folderOf(cwd) !== ".")) out.notes.push(`${cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`} is not used. This answer is about the full command, ${recorded || "which is not recorded"}, and says nothing about whether yours passed.`);
+  const dirty = from === current && fromSide !== "remote" && Boolean(lib.git(["status", "--porcelain"], root));
   // Past the gathering branch, or into the release branch, everything on the branch ships.
   const ships = above || Boolean(to && to === release.value);
   if (dirty) out.reuse = { valid: false, why: "the tree has uncommitted changes, so no recorded run describes it" };
-  else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${from} conflicts with ${to}` : `the files of ${from} could not be read` };
+  else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${fromLabel} conflicts with ${toLabel}` : `the files of ${fromLabel} could not be read` };
   else {
     const { hit, why, failures } = judge({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
     out.failures = failures;
     out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd } }) };
   }
+  const elsewhereRun = tier !== "full" && cmd && folderOf(cwd) !== "."; // the same words in another folder are another check
   const red = out.failures.filter((f) => f.blocks);
   if (out.reuse.valid) out.not_checked.push("what git does not hold, such as ignored files, services and shared data");
   if (!out.reuse.valid || red.length) {
-    if (ship.behind) out.next.push(`Bring your copy of ${from} up to date first: it is behind the server, and the server's files are what ships.`);
-    if (from && from !== current && ship.tree !== lib.git(["rev-parse", "HEAD^{tree}"], root)) out.next.push(`Switch to ${from}, or do this in a worktree of it: this checkout holds other files.`);
+    if (behind) out.next.push(`Bring your copy of ${from} up to date first: it is behind the server, and the server's files are what ships.`);
+    if (!(behind && from === current) && ours.tree !== lib.git(["rev-parse", "HEAD^{tree}"], root)) out.next.push(`Switch to ${fromLabel}, or do this in a worktree of it: this checkout holds other files.`);
   }
   if (out.reuse.valid && !red.length) out.decision = "reuse";
   else if (out.reuse.valid) out.decision = "recheck";
   else {
-    if (ship.moved) out.next.push(`Bring ${to} into ${from} first${ship.conflict ? " and settle the conflict" : ""}: ${to} has changes the branch does not, so a run on the branch alone does not cover what will ship.`);
-    out.next.push(`${TEST_RUNS} run --tier ${tier}${command === recorded && command && !hasBlank(command) ? "" : `${tier !== "full" && cmd && folderOf(cwd) !== "." ? ` --dir "${slash(cwd)}"` : ""} -- ${quoted(command || `<the ${tier} command>`)}`}`);
+    if (ship.moved) out.next.push(`Bring ${toLabel} into ${fromLabel} first${ship.conflict ? " and settle the conflict" : ""}: ${toLabel} has changes the branch does not, so a run on the branch alone does not cover what will ship.`);
+    out.next.push(`${TEST_RUNS} run --tier ${tier}${command === recorded && command && !hasBlank(command) && !elsewhereRun ? "" : `${elsewhereRun ? ` --dir "${slash(cwd)}"` : ""} -- ${quoted(command || `<the ${tier} command>`)}`}`);
   }
   // The run above settles its own check. Each other red check needs a run of its own, and only of that check.
   const settles = out.decision === "run" ? { cmd: command, cwd: tier !== "full" && cmd ? folderOf(cwd) : "." } : {};
   for (const [i, f] of red.entries()) if ((elsewhere(f) || !sameCheck(f, settles)) && red.findIndex((g) => sameCheck(f, g) && elsewhere(f) === elsewhere(g)) === i) out.next.push(rerun(root, project, f));
   if (red.length) out.next.push("Then ask again. A check that passes now is flaky: report it. One that fails again is a defect: fix it, and do not run it until it is green.");
   if (tier !== "full") out.not_checked.push(`everything outside the change and what it affects${fullOn.value.length ? `. The full test at ${fullOn.value.map((r) => r.replace(":", " -> ")).join(", ")} covers it` : ""}`);
-  if (ship.target?.startsWith("refs/remotes/")) out.not_checked.push(`changes to ${to} on the server since the last git fetch`);
+  if (!pushes && !fromSide && ours === source.local && !["alone", "same"].includes(source.state)) out.not_checked.push(`origin/${from}, which holds other files: the one here is ${source.state === "diverged" ? "on another path" : source.state}`);
+  if (pushes && ours === source.local && source.state === "ahead") out.not_checked.push(`whether ${from} is pushed: it has commits that origin/${from} lacks, and this answer counts them in`);
+  const heard = [...new Set([ours, out.target && theirs].filter((s) => s?.ref.startsWith("refs/remotes/")).map((s) => s.ref.slice(13)))];
+  if (heard.length) out.not_checked.push(`changes to ${heard.join(" and ")} on the server since the last git fetch`);
   return out;
 }
 
 export function explain(d) {
   const scope = Object.values(d.scopes)[0];
   const lines = [`${{ ask: "ASK the operator", nothing: "NOTHING to run", reuse: `REUSE ${scope}`, recheck: `RECHECK ${scope}`, run: `RUN ${scope}` }[d.decision]}   ${d.event}${d.from ? `   ${d.from}${d.to ? ` -> ${d.to}` : ""}` : ""}`, `why: ${d.why}`];
+  for (const n of d.notes) lines.push(`note: ${n}`);
+  if (d.source) lines.push(`files: ${d.source.ref} at ${d.source.head}${d.target ? `, into ${d.target.ref} at ${d.target.head}` : ""}`);
   if (d.reuse) lines.push(`earlier pass: ${d.reuse.valid ? `yes, ${d.reuse.run.tier} at ${d.reuse.run.at} on ${d.reuse.run.head}. ` : "not usable. "}${d.reuse.why}`);
   for (const f of d.failures) {
     const what = `${f.id}  ${f.tier}  ${f.cmd}${f.cwd && f.cwd !== "." ? `  (in ${f.cwd})` : ""}  failed at ${f.at}`;

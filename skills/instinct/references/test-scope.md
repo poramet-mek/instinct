@@ -39,7 +39,20 @@ Do what the first line says:
 
 Put the `not checked:` lines in your reply.
 
-When you chose the test targets yourself, pass the exact command with `--cmd`, from the folder it runs in. Without it, only the project's recorded command counts as `affected`. `full` is always the recorded command.
+## Name the branch
+
+The `files:` line says which commit the answer is about. `origin/<branch>` means the server's branch as of the last fetch, `refs/heads/<branch>` means the one here, and a bare name leaves it to `policy`:
+
+| Here against `origin` | `task-merge`, `promote`, `pr-create`, `pr-update`, `release` | `deploy` | Other events |
+|---|---|---|---|
+| The same files, or only one of them exists | That one | That one | That one |
+| Here is ahead | Here, which you push first | `ASK` | Here |
+| Here is behind | The server's | `ASK` | Here |
+| Each has commits the other lacks | `ASK`, or this checkout when it is your own task branch and you gave no `--from` | `ASK` | Here |
+
+The branch in `--to` follows the same rules on its own. An exact name that does not exist gives `ASK`, never the other side. When the question is which side, and you know which one the step takes, name it and ask again: a step on the server, such as merging a pull request or a deploy from CI, takes `origin/<branch>`. `policy` never fetches, so run `git fetch` before a step on the server.
+
+When you chose the test targets yourself, pass the exact command with `--cmd`, from the folder it runs in. Without it, only the project's recorded command counts as `affected`. The same words in another folder are another check. `full` is always the recorded command at the top of the repository: `check --tier full` refuses another `--cmd`, and `policy` says on a `note:` line that yours was not used.
 
 One full pass serves the merge, the release and the deploy, while the files and the environment stay the same and no failure is open. Ask at each step, and `policy` says so.
 
@@ -79,7 +92,7 @@ A pass counts again only when all of these hold:
 
 A pass written with `record`, a CI address included, is a note and is never reused: the script did not see which commit, job and tests it covers. When CI runs the tier on this head, open its run yourself, check the commit, the job, the command and the result, and cite it in the reply in place of a local run.
 
-When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes, and how many runs repeated a command on the same files. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
+When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes, and how many runs repeated a command on the same files. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. It names the run that proves the pass, also when that ran on another commit with the same files. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
 
 ## Open failures
 
