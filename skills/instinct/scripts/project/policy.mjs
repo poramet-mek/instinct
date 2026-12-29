@@ -14,9 +14,8 @@ const RECORD = "project record";
 const plain = (name) => name.trim().replace(/^(refs\/heads\/|refs\/remotes\/origin\/|origin\/)/, "");
 // Which side of a branch a name asks for: origin/x is the server's, refs/heads/x is the one here, and x says neither.
 const sideOf = (name) => (/^(refs\/remotes\/)?origin\//.test(name.trim()) ? "remote" : /^refs\/heads\//.test(name.trim()) ? "local" : null);
-// HEAD is the caller's own checkout, for a worktree that sits on a commit and not on a branch.
-const refOf = (root, name, order = ["refs/heads/", "refs/remotes/origin/"]) => (name === "HEAD" ? [""] : order).map((at) => at + name).find((ref) => lib.git(["rev-parse", "--verify", "-q", `${ref}^{commit}`], root) !== null) || null;
-export const branchExists = (root, name) => refOf(root, name) !== null;
+// HEAD is where a checkout stands and not a branch, so no setting can name it.
+export const branchExists = (root, name) => name !== "HEAD" && ["refs/heads/", "refs/remotes/origin/"].some((at) => lib.git(["rev-parse", "--verify", "-q", `${at}${name}^{commit}`], root) !== null);
 const wild = (pattern, name) => new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(name);
 
 // A rule is "<from>:<to>", where * stands for any text, or the name of an event. A branch name never holds a colon.
@@ -182,12 +181,21 @@ export function rerun(root, project, f) {
 export const folderOf = (cwd) => (lib.git(["rev-parse", "--show-prefix"], cwd) || "").replace(/\/$/, "") || ".";
 
 // A branch as this repository knows it: here, on the server at the last fetch, and how the two relate. No network.
+// The names are matched whole, so HEAD, a tag or a pattern never stands in for a branch. points: the ref is only another
+// name for a branch, as origin/HEAD is.
 function sides(root, branch) {
-  const at = (ref) => { const [head, tree] = (lib.git(["log", "-1", "--no-show-signature", "--format=%H%n%T", ref, "--"], root) || "").split("\n"); return head ? { ref, head, tree } : null; };
+  const [here, there] = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
+  const refs = (lib.git(["for-each-ref", "--format=%(refname)%09%(objectname)%09%(tree)%09%(symref)", here, there], root) || "").split("\n").map((l) => l.split("\t"));
+  const at = (name) => { const [ref, head, tree, points] = refs.find(([ref]) => ref === name) || []; return tree ? { ref, head, tree, ...(points && { points }) } : null; };
   const holds = (a, b) => lib.git(["merge-base", "--is-ancestor", b.head, a.head], root) !== null;
-  const local = at(branch === "HEAD" ? "HEAD" : `refs/heads/${branch}`), remote = branch === "HEAD" ? null : at(`refs/remotes/origin/${branch}`);
+  const local = at(here), remote = at(there);
   const state = !local || !remote ? "alone" : local.tree === remote.tree ? "same" : holds(remote, local) ? "behind" : holds(local, remote) ? "ahead" : "diverged";
   return { local, remote, state };
+}
+// A checkout that sits on a commit and on no branch.
+function detached(root) {
+  const [head, tree] = (lib.git(["log", "-1", "--no-show-signature", "--format=%H%n%T", "HEAD", "--"], root) || "").split("\n");
+  return { local: head ? { ref: "HEAD", head, tree } : null, remote: null, state: "alone" };
 }
 
 // The files that will exist after the merge, which is what a test has to cover, not the branch alone.
@@ -204,9 +212,15 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const project = lib.findProject(cwd, env);
   const c = config(root, project);
   const { trunk, upstream, release, fullOn } = c;
-  const current = lib.git(["symbolic-ref", "--short", "-q", "HEAD"], root) || "HEAD";
+  const branch = lib.git(["symbolic-ref", "-q", "HEAD"], root)?.replace(/^refs\/heads\//, "") || null; // null on a commit and no branch
+  const current = branch || "HEAD";
   const named = Boolean(from);
-  const asked = from?.trim();
+  // HEAD alone is the branch checked out, by its own name, before anything is chosen from that name. A ref that only ends
+  // in HEAD is not.
+  const nameOf = (given) => (branch && given?.trim() === "HEAD" ? `refs/heads/${branch}` : given);
+  const loose = !branch && (!named || from.trim() === "HEAD");
+  [from, to] = [nameOf(from), nameOf(to)];
+  const nowhere = to?.trim() === "HEAD";
   const fromSide = from ? sideOf(from) : null;
   const toSide = to ? sideOf(to) : null;
   const goesUp = ["promote", "pr-create", "pr-update"].includes(event);
@@ -215,10 +229,8 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     : event === "promote" || (goesUp && from === trunk.value) ? upstream.value
     : ["task-merge", "pr-create", "pr-update"].includes(event) ? trunk.value : null;
 
-  // With no --from, or with HEAD, the step takes this checkout.
-  if (from === "HEAD") from = current;
-  const checkout = from === current && (!named || asked === "HEAD");
-  const labelOf = (branch, side) => (side === "remote" ? `origin/${branch}` : branch);
+  const checkout = from === current && !named;
+  const labelOf = (name, side) => (side === "remote" ? `origin/${name}` : side === "local" && /^(HEAD$|origin\/)/.test(name) ? `refs/heads/${name}` : name);
   const fromLabel = from && labelOf(from, fromSide), toLabel = to && labelOf(to, toSide);
 
   const out = { event, from: fromLabel, to: toLabel, decision: "run", scopes: {}, why: null, next: [], reuse: null, config: Object.values(c), failures: [], notes: [], missing: [], not_checked: [] };
@@ -226,13 +238,19 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const ask = (why, ...settings) => { out.decision = "ask"; out.why = why; need(...settings); return out; };
   if (!project) out.missing.push({ setting: "project", state: "missing", why: "this repository is not recorded", fix: "run the setup-project skill" });
 
+  if (nowhere && !["task-start", "deploy"].includes(event)) return ask("HEAD is on no branch here, so nothing can go to it. Name the branch with --to.");
+
   // A name that is no branch proves nothing about any files, so no pass and no scope can come from it.
-  const source = from && sides(root, from), target = to && event !== "deploy" ? sides(root, to) : null;
+  const source = from && (loose && from === "HEAD" ? detached(root) : sides(root, from)), target = to && event !== "deploy" ? sides(root, to) : null;
   const known = (s, side) => (side ? s[side] : s.local || s.remote);
   const unreal = [source && !known(source, fromSide) && fromLabel, target && !known(target, toSide) && toLabel].filter(Boolean);
   if (event !== "task-start" && unreal.length) {
     return ask(`There is no branch ${unreal.join(" and no branch ")} here. Check the name, or run git fetch.`, ...[trunk, upstream, release].filter((c) => unreal.map(plain).includes(c.value)));
   }
+
+  // The rules go by the name of a branch, so another name for it would slip past them.
+  const aliases = [[source, fromSide, fromLabel], [target, toSide, toLabel]].flatMap(([s, side, label]) => { const points = s && known(s, side)?.points; return points ? [`${label} is another name for ${points.replace(/^refs\/(heads|remotes)\//, "")}`] : []; });
+  if (event !== "task-start" && aliases.length) return ask(`${aliases.join(", and ")}. Name that branch itself, because the rules go by its name.`);
 
   if (event === "task-start") {
     if (trunk.state !== "configured") return ask("The branch a task starts from is not settled, and guessing it puts work on the wrong base.", trunk);

@@ -508,3 +508,88 @@ test("a command given for full is refused or said to be unused, never answered b
   assert.match(said(root, "promote", "--cmd", "test never"), /^REUSE full.*\nwhy: .*\nnote: .*test never.*not used/);
   assert.doesNotMatch(said(root, "promote", "--cmd", "test all"), /note:/);
 });
+
+const DECIDES = ["task-complete", "task-merge", "integration", "promote", "pr-create", "pr-update", "release", "deploy", "explicit-request"];
+// Asks many questions about one state of the repository, five at a time.
+async function askAll(root, questions) {
+  const out = [];
+  for (let i = 0; i < questions.length; i += 5) out.push(...await Promise.all(questions.slice(i, i + 5).map((args) => new Promise((done) => {
+    let text = "";
+    const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "policy", ...args, "--json"], { cwd: root, env });
+    p.stdout.on("data", (x) => { text += x; });
+    p.on("close", () => done(JSON.parse(text)));
+  }))));
+  return out;
+}
+const HEADED = ["--trunk", "develop-ann", "--upstream", "develop", "--release", "main", "--full-on", "develop-ann:develop,*:main,release,deploy"];
+
+test("a ref that only points at another branch is asked about, and never read as the checkout", async () => {
+  const root = repo("alias", CMD, HEADED);
+  seed(root, ["full", "pass"], ["affected", "pass"], ["focused", "pass"]);
+  git(root, "update-ref", "refs/remotes/origin/develop-ann", "develop-ann");
+  git(root, "update-ref", "refs/remotes/origin/main", "main");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  git(root, "symbolic-ref", "refs/heads/alias", "refs/heads/develop-ann");
+  const wrong = [];
+  const look = async (names, says) => {
+    const questions = names.flatMap((name) => [...DECIDES.map((e) => ["--event", e, "--from", name]), ...DECIDES.filter((e) => e !== "deploy").map((e) => ["--event", e, "--from", "develop-ann", "--to", name])]);
+    for (const [i, d] of (await askAll(root, questions)).entries()) if (d.decision !== "ask" || d.reuse || !says.test(d.why)) wrong.push(`${questions[i].join(" ")}: ${d.decision} ${d.source?.ref || ""} ${d.why}`);
+  };
+  await look(["origin/HEAD", "refs/remotes/origin/HEAD"], /origin\/HEAD is another name for origin\/main/);
+  await look(["refs/heads/alias"], /alias is another name for develop-ann/);
+  await look(["refs/heads/HEAD"], /no branch refs\/heads\/HEAD/);
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone");
+  await look(["origin/HEAD"], /no branch origin\/HEAD/);
+  assert.deepEqual(wrong, []);
+  assert.notEqual(run("project.mjs", ["set", "--trunk", "HEAD"], root).status, 0, "nor is it a branch to record");
+});
+
+test("HEAD is the branch checked out, in the target, the tier and the files", async () => {
+  const root = repo("head", CMD, HEADED);
+  seed(root, ["full", "pass"]);
+  const base = git(root, "rev-parse", "develop"), local = git(root, "rev-parse", "develop-ann");
+  const make = (from, file) => { git(root, "switch", "-q", "--detach", from); write(root, file, "1\n"); commit(root, "server"); const c = git(root, "rev-parse", "HEAD"); git(root, "switch", "-q", "develop-ann"); return c; };
+  const wrong = [];
+  const alike = (state, questions, answers) => { for (let i = 0; i < answers.length; i += 2) { const [a, b] = [answers[i], answers[i + 1]].map((d) => JSON.stringify([d.decision, d.why, d.from, d.to, d.scopes, d.source, d.target, d.next])); if (a !== b) wrong.push(`${state}, ${questions[i].join(" ")}\n  ${a}\n  ${b}`); } };
+  for (const [state, commitId] of Object.entries({ missing: null, equal: local, "local ahead": base, "local behind": make(local, "b.txt"), diverged: make(base, "c.txt") })) {
+    if (commitId) git(root, "update-ref", "refs/remotes/origin/develop-ann", commitId);
+    const questions = DECIDES.flatMap((e) => ["HEAD", "refs/heads/develop-ann"].map((name) => ["--event", e, "--from", name]));
+    alike(state, questions, await askAll(root, questions));
+  }
+  assert.deepEqual(wrong, []);
+  git(root, "update-ref", "refs/remotes/origin/develop-ann", local);
+  for (const event of ["pr-create", "pr-update", "promote"]) {
+    const d = policy(root, event, "--from", "HEAD");
+    assert.deepEqual([d.from, d.to, answer(d)], ["develop-ann", "develop", "reuse full"], event);
+    assert.deepEqual([policy(root, event, "--from", "HEAD", "--to", "main").to], ["main"], "a target the caller names stays");
+  }
+
+  // A target of HEAD is the same branch by name.
+  git(root, "switch", "-q", "-c", "feat", "develop");
+  write(root, "f.txt", "1\n");
+  commit(root, "feat");
+  git(root, "switch", "-q", "develop-ann");
+  const to = DECIDES.filter((e) => e !== "deploy").flatMap((e) => ["HEAD", "refs/heads/develop-ann"].map((name) => ["--event", e, "--from", "feat", "--to", name]));
+  alike("target", to, await askAll(root, to));
+
+  // On a commit and no branch, HEAD is that commit. It has no name for a rule, and nothing can land on it.
+  git(root, "switch", "-q", "--detach", "develop-ann");
+  const loose = DECIDES.filter((e) => !["integration", "release"].includes(e)).flatMap((e) => [["--event", e, "--from", "HEAD"], ["--event", e]]);
+  const answers = await askAll(root, loose);
+  alike("detached", loose, answers);
+  for (const d of answers) assert.deepEqual([d.from, d.source?.ref], ["HEAD", "HEAD"], d.event);
+  assert.equal(policy(root, "deploy", "--from", "HEAD").decision, "reuse");
+  assert.equal(policy(root, "pr-create", "--from", "HEAD").to, "develop-ann");
+  const nowhere = policy(root, "task-merge", "--from", "feat", "--to", "HEAD");
+  assert.equal(nowhere.decision, "ask");
+  assert.match(nowhere.why, /HEAD is on no branch/);
+  assert.deepEqual(wrong, []);
+});
+
+test("a tag with the name of the branch does not hide the branch checked out", () => {
+  const root = repo("tagged", CMD, HEADED);
+  seed(root, ["full", "pass"]);
+  git(root, "tag", "develop-ann", "main");
+  const d = policy(root, "promote");
+  assert.deepEqual([d.from, d.to, answer(d)], ["develop-ann", "develop", "reuse full"]);
+});
