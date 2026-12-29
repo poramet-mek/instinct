@@ -573,14 +573,14 @@ test("HEAD is the branch checked out, in the target, the tier and the files", as
   const to = DECIDES.filter((e) => e !== "deploy").flatMap((e) => ["HEAD", "refs/heads/develop-ann"].map((name) => ["--event", e, "--from", "feat", "--to", name]));
   alike("target", to, await askAll(root, to));
 
-  // On a commit and no branch, HEAD is that commit. It has no name for a rule, and nothing can land on it.
+  // On a commit and no branch, HEAD is that commit. It has no name for a rule or for a default target, and nothing can land on it.
   git(root, "switch", "-q", "--detach", "develop-ann");
   const loose = DECIDES.filter((e) => !["integration", "release", "promote"].includes(e)).flatMap((e) => [["--event", e, "--from", "HEAD"], ["--event", e]]);
   const answers = await askAll(root, loose);
   alike("detached", loose, answers);
-  for (const d of answers) assert.deepEqual([d.from, d.source?.ref], ["HEAD", "HEAD"], d.event);
+  for (const d of answers) assert.deepEqual([d.from, d.source?.ref], ["HEAD", d.decision === "ask" ? undefined : "HEAD"], d.event);
   assert.equal(policy(root, "deploy", "--from", "HEAD").decision, "reuse");
-  assert.equal(policy(root, "pr-create", "--from", "HEAD").to, "develop-ann");
+  assert.deepEqual(answers.filter((d) => d.decision === "ask").map((d) => [d.event, d.to]), ["pr-create", "pr-create", "pr-update", "pr-update"].map((e) => [e, null]), "develop-ann would go to develop, and any other branch to develop-ann");
   const nowhere = policy(root, "task-merge", "--from", "feat", "--to", "HEAD");
   assert.equal(nowhere.decision, "ask");
   assert.match(nowhere.why, /HEAD is on no branch/);
@@ -680,4 +680,100 @@ test("a step up from a commit on no branch asks for the branch, and never drops 
   set(root, "--full-on", "release,deploy");
   // The steps that need no branch name keep their answer.
   for (const e of ["task-complete", "integration", "explicit-request", "deploy"]) assert.equal(policy(root, e, "--from", "HEAD").decision, "reuse", e);
+});
+
+test("a commit on no branch never lowers what its branch would need: it asks when the name could change the answer", async () => {
+  const root = custom("nameless");
+  git(root, "switch", "-q", "--detach", "ann/work");
+  const wrong = [];
+  const q = (event, ...more) => ["--event", event, ...more];
+  // Every row is asked with no --from and with --from HEAD. want is the decision and the tier.
+  const look = async (label, list) => {
+    const all = list.flatMap(([args, want, to]) => (args[1] === "release" ? [["--from", "HEAD"]] : [[], ["--from", "HEAD"]]).map((from) => ({ args: [...args, ...from], want, to })));
+    for (const [i, d] of (await askAll(root, all.map((x) => x.args))).entries()) {
+      const { args, want, to } = all[i], got = d.decision === "ask" ? "ask" : answer(d), name = `${label}: ${args.join(" ")}`;
+      if (got !== want) wrong.push(`${name}: ${got}, not ${want}`);
+      else if (d.from !== "HEAD" || (to !== undefined && d.to !== to)) wrong.push(`${name}: ${d.from} -> ${d.to}`);
+      else if (got === "ask" && !(/on no branch/.test(d.why) && /--from <branch>/.test(d.why) && !d.why.includes("ann/work here") && !d.reuse && !d.next.length)) wrong.push(`${name}: ${d.why}`);
+    }
+  };
+  const evidence = { "both passed": [["affected", "pass"], ["full", "pass"]], "affected passed": [["affected", "pass"]], "nothing ran": [["focused", "pass"]] };
+
+  // A rule for one branch. The default target of a pull request hangs on the name too.
+  set(root, "--full-on", "ann/work:shared,ann/work:live");
+  for (const [label, list] of Object.entries(evidence)) {
+    seed(root, ...list);
+    const affected = label === "nothing ran" ? "run affected" : "reuse affected";
+    await look(label, [
+      [q("pr-create"), "ask", null], [q("pr-update"), "ask", null],
+      ...["pr-create", "pr-update", "task-merge", "release"].flatMap((e) => ["shared", "live"].map((to) => [q(e, "--to", to), "ask", to])),
+      [q("release"), "ask", "live"],
+      [q("task-merge"), affected, "ann/work"], [q("pr-create", "--to", "ann/work"), affected, "ann/work"], // no rule for this target
+      [q("task-complete"), affected],
+    ]);
+  }
+
+  // A rule for every source, or for the event, needs no name. A pattern that some names miss does.
+  seed(root, ["affected", "pass"], ["full", "pass"]);
+  set(root, "--full-on", "ann/work:live,*:live,*:shared,release");
+  await look("any source", [[q("pr-create", "--to", "live"), "reuse full", "live"], [q("task-merge", "--to", "shared"), "reuse full", "shared"], [q("release"), "reuse full", "live"], [q("release", "--to", "shared"), "reuse full", "shared"], [q("pr-create"), "ask", null]]);
+  set(root, "--full-on", "ann/*:*");
+  await look("a pattern", [[q("task-merge"), "ask", "ann/work"], [q("pr-update", "--to", "live"), "ask", "live"], [q("release"), "ask", "live"]]);
+
+  // No rule at all: only the default target is open.
+  set(root, "--full-on", "none");
+  await look("none", [[q("pr-create"), "ask", null], [q("pr-create", "--to", "shared"), "reuse affected", "shared"], [q("task-merge"), "reuse affected", "ann/work"], [q("release"), "reuse affected", "live"]]);
+  set(root, "--upstream", "none");
+  await look("no branch above", [[q("pr-create"), "reuse affected", "ann/work"]]);
+
+  // Not answered yet: trunk or upstream would be asked about here, and a task would not.
+  set(root, "--upstream", "shared", "--full-on", "");
+  await look("not set", [[q("pr-create"), "ask", null], [q("task-merge"), "ask", "ann/work"], [q("task-merge", "--to", "shared"), "ask", "shared"]]);
+
+  // A failure that would hold the branch holds a commit that may be that branch.
+  set(root, "--full-on", "ann/work:shared");
+  seed(root, ["affected", "pass"], ["full", "fail"]);
+  await look("full is red", [[q("task-merge"), "recheck affected", "ann/work"], [q("pr-create", "--to", "ann/work"), "recheck affected", "ann/work"], [q("task-complete"), "reuse affected"]]);
+  assert.deepEqual(wrong, []);
+});
+
+test("a named branch is judged as before from a commit on no branch, and a release from its own source too", async () => {
+  const root = custom("named");
+  set(root, "--full-on", "ann/work:shared,ann/work:live,shared:live");
+  const work = git(root, "rev-parse", "ann/work"), first = git(root, "rev-parse", "shared");
+  git(root, "update-ref", "refs/remotes/origin/ann/work", work);
+  seed(root, ["affected", "pass"], ["full", "pass"]);
+  const names = ["ann/work", "refs/heads/ann/work", "origin/ann/work"];
+  const steps = [["pr-create"], ["pr-update"], ["task-merge", "--to", "shared"], ["release"], ["pr-create", "--to", "live"]];
+  const questions = [["--event", "release"], ...steps.flatMap(([e, ...to]) => names.map((n) => ["--event", e, ...to, "--from", n]))];
+  const on = await askAll(root, questions);
+  git(root, "switch", "-q", "--detach", "ann/work");
+  const off = await askAll(root, questions);
+  const facts = (d) => [d.decision, d.why, d.from, d.to, d.scopes, d.source, d.target];
+  for (const [i, d] of off.entries()) assert.deepEqual(facts(d), facts(on[i]), questions[i].join(" "));
+  assert.deepEqual([off[0].from, off[0].to, off[0].scopes.functional], ["shared", "live", "full"], "a release with no --from does not use this checkout");
+  for (const d of off.slice(1)) assert.equal(answer(d), "reuse full");
+
+  for (const e of ["pr-create", "task-merge", "release"]) for (const n of ["gone", "refs/heads/gone", "origin/gone"]) {
+    const d = policy(root, e, "--from", n);
+    assert.deepEqual([d.decision, d.reuse], ["ask", null], `${e} ${n}`);
+    assert.match(d.why, /There is no branch/);
+  }
+  assert.match(policy(root, "task-merge", "--to", "origin/shared").why, /There is no branch origin\/shared/);
+  git(root, "update-ref", "refs/remotes/origin/shared", first);
+  assert.match(policy(root, "task-merge", "--to", "origin/shared").why, /on no branch[\s\S]*ann\/work:shared[\s\S]*--from <branch>/, "the rule is named");
+
+  // A name proves nothing: files, failures and runs decide as ever.
+  const named = () => answer(policy(root, "pr-create", "--from", "refs/heads/ann/work"));
+  seed(root, ["affected", "pass"]);
+  assert.equal(named(), "run full");
+  seed(root, ["full", "pass"], ["affected", "fail"]);
+  assert.equal(named(), "recheck full");
+  seed(root, ["full", "pass"]);
+  git(root, "switch", "-q", "--detach", git(root, "commit-tree", `${work}^{tree}`, "-p", first, "-m", "squash"));
+  assert.equal(named(), "reuse full", "another commit with the same files");
+  set(root, "--full-on", "*:live");
+  assert.equal(answer(policy(root, "pr-create", "--to", "live")), "reuse full");
+  write(root, "a.txt", "edited\n");
+  assert.equal(answer(policy(root, "pr-create", "--to", "live")), "run full", "uncommitted changes");
 });

@@ -224,6 +224,7 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const fromSide = from ? sideOf(from) : null;
   const toSide = to ? sideOf(to) : null;
   const goesUp = ["promote", "pr-create", "pr-update"].includes(event);
+  const aimed = Boolean(to);
   from = from ? plain(from) : event === "task-start" ? trunk.value : event === "integration" ? trunk.value || current : event === "release" ? upstream.value || trunk.value || current : current;
   to = to ? plain(to) : event === "release" ? release.value
     : event === "promote" || (goesUp && from === trunk.value) ? upstream.value
@@ -264,9 +265,30 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     return out;
   }
 
+  // A commit on no branch goes up under some name, and nothing here says which. When the name could change the target or the
+  // tier, the caller has to give it.
+  const pushes = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event);
+  const nameless = pushes && loose && from === "HEAD";
+  const settled = fullOn.state === "configured" || fullOn.state === "none";
+  const fullGap = fullOn.state === "default" ? { key: "full_on", state: "missing", why: `it covers only ${fullOn.value.join(", ")}` } : fullOn;
+  if (nameless) {
+    const open = goesUp && !aimed && trunk.value && upstream.state !== "none" && upstream.value !== trunk.value;
+    const rules = fullOn.value.filter((r) => !RULE_EVENTS.includes(r) && !badRule(root, r) && to && wild(r.split(":")[1], to));
+    const sure = fullOn.value.includes(event) || rules.some((r) => /^\*+$/.test(r.split(":")[0]));
+    const unset = !sure && !settled && Boolean(trunk.value || upstream.value);
+    const reasons = [
+      open && `a pull request from ${trunk.value} goes to ${upstream.value || "the branch above it, which is not settled"}, and one from any other branch goes to ${trunk.value}`,
+      !open && !sure && rules.length && `full_on has ${rules.join(", ")}, which goes by the name of the branch`,
+      !open && unset && "full_on is not settled, and what this step needs depends on the branch",
+    ].filter(Boolean);
+    if (reasons.length) {
+      if (open) out.to = null;
+      return ask(`This checkout is on no branch, so nothing says which branch goes up, and the answer depends on it: ${reasons.join("; ")}. Name it with --from <branch>.`, ...(open ? [upstream] : []), ...(unset ? [fullGap] : []));
+    }
+  }
+
   // Which files the step takes. A step on the server takes the server's branch, or this one once it is pushed. When the
   // two went separate ways, or a deploy could take either, no answer is safe but the caller's.
-  const pushes = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event);
   const home = to === from && !fromSide; // work made on a shared branch itself: it goes from here to that branch on the server
   const either = [];
   const shared = [trunk.value, upstream.value].includes(from);
@@ -299,9 +321,8 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     tier = "full";
     out.why = `full_on names ${rule} (${fullOn.source}).`;
   } else {
-    const settled = fullOn.state === "configured" || fullOn.state === "none";
     if (above && !settled) {
-      return ask(`Nobody has said what ${event}${to ? ` from ${from} to ${to}` : ""} needs, and this step is not a task landing. Ask the operator. Do not pick full or affected for them.`, ...(event === "release" ? [release] : event === "deploy" ? [] : [upstream]), fullOn.state === "default" ? { key: "full_on", state: "missing", why: `it covers only ${fullOn.value.join(", ")}` } : fullOn);
+      return ask(`Nobody has said what ${event}${to ? ` from ${from} to ${to}` : ""} needs, and this step is not a task landing. Ask the operator. Do not pick full or affected for them.`, ...(event === "release" ? [release] : event === "deploy" ? [] : [upstream]), fullGap);
     }
     if ((goesUp || event === "task-merge") && !to) return ask(event !== "task-merge" && from === trunk.value && upstream.state === "none" ? `The record says there is no branch above ${from}, so this step goes nowhere. Name the branch with --to, or ask for the step you mean, such as release or task-merge.` : "The branch this goes to is not settled.", trunk, upstream);
     if (event === "release" && !to && release.state !== "none") return ask("The release branch is not settled.", release);
@@ -321,8 +342,8 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   if (!command) out.missing.push({ setting: `tests.${tier}`, state: "missing", why: "no command is recorded", fix: `project.mjs set --test ${tier}=<command>` });
   if (tier === "full" && cmd && (cmd !== recorded || folderOf(cwd) !== ".")) out.notes.push(`${cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`} is not used. This answer is about the full command, ${recorded || "which is not recorded"}, and says nothing about whether yours passed.`);
   const dirty = from === current && fromSide !== "remote" && Boolean(lib.git(["status", "--porcelain"], root));
-  // Past the gathering branch, or into the release branch, everything on the branch ships.
-  const ships = above || Boolean(to && to === release.value);
+  // Past the gathering branch, or into the release branch, everything on the branch ships. A commit with no name may be that branch.
+  const ships = above || (nameless && Boolean(trunk.value || upstream.value)) || Boolean(to && to === release.value);
   if (dirty) out.reuse = { valid: false, why: "the tree has uncommitted changes, so no recorded run describes it" };
   else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${fromLabel} conflicts with ${toLabel}` : `the files of ${fromLabel} could not be read` };
   else {
