@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Record what setup learns about a project: its name, group, ticket system, where its docs live, and its test commands.
-// Usage: project.mjs show|detect|set|list [flags]. See references/docs-map.md and the setup-project skill.
+// Usage: project.mjs show|detect|set|list|audit|order [flags]. See references/docs-map.md and the setup-project skill.
 import fs from "node:fs";
 import path from "node:path";
 import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
+import { badRule, branchExists, config, suggest, summary } from "./policy.mjs";
 
 const SKIP = new Set(["node_modules", ".git", "build", "dist", "out", "target", "vendor", ".dart_tool", ".gradle", ".idea", ".vscode", "Pods", ".next", "coverage", ".venv", "venv", "__pycache__", ".scratch", "images", "assets"]);
 const DOC_ROOTS = /^(docs?|documentation|\.docs)$/i;
@@ -86,6 +87,8 @@ export function detect(workRoot) {
     docs, also, unmapped,
     ...lib.forgeOf(workRoot),
     trunk: lib.trunkOf(workRoot),
+    branches: lib.longBranches(workRoot),
+    suggest: suggest(workRoot),
     prTemplate: first([".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", ".github/PULL_REQUEST_TEMPLATE", "docs/pull_request_template.md", "pull_request_template.md", ".gitlab/merge_request_templates"]),
     codeowners: first([".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"]),
     issueTemplates: first([".github/ISSUE_TEMPLATE", ".gitlab/issue_templates"]),
@@ -116,6 +119,7 @@ function show(o) {
   const forge = lib.forgeOf(workRoot, project);
   console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}${project.upstream ? `   upstream: ${project.upstream}` : ""}   forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}`);
   console.log(`pull requests: ${lib.prPolicy(project)}${project.pr ? "" : " (default)"}   merge: ${project.mergeMethod || "squash (default)"}   reviewers: ${project.reviewers?.length ? project.reviewers.join(", ") : "none recorded"}${found.prTemplate ? `   template: ${found.prTemplate}` : ""}${found.codeowners ? `   owners: ${found.codeowners}` : ""}`);
+  for (const line of summary(workRoot, project)) console.log(line);
   console.log(`root: ${workRoot}`);
   console.log("docs:");
   const map = lib.docsMap(project);
@@ -208,12 +212,30 @@ function set(o) {
     if (!lib.LANDS.includes(o.land)) lib.fail(`--land is one of ${lib.LANDS.join(", ")}`);
     rec.land = o.land;
   }
-  if (typeof o.trunk === "string") rec.trunk = o.trunk.trim();
-  if (typeof o.upstream === "string") {
-    const upstream = o.upstream.trim();
-    if (!upstream || upstream === "none") delete rec.upstream; else rec.upstream = upstream;
+  // A branch name, none for "there is none", or an empty value to forget the answer.
+  for (const key of ["trunk", "upstream", "release"]) {
+    if (typeof o[key] !== "string") continue;
+    const value = o[key].trim();
+    if (!value) { delete rec[key]; continue; }
+    if (value === "none" && key !== "trunk") { rec[key] = null; continue; }
+    if (!branchExists(r.workRoot, value)) lib.fail(`--${key}: there is no branch ${value} here. Long-lived branches found: ${lib.longBranches(r.workRoot).join(", ") || "none"}`);
+    rec[key] = value;
   }
   if (rec.upstream && rec.upstream === lib.trunkOf(r.workRoot, rec)) lib.fail(`--upstream is the branch above trunk, and ${rec.upstream} is trunk itself. Pass --trunk <the branch that gathers the work> too.`);
+  if (typeof o["full-on"] === "string") {
+    const rules = o["full-on"].split(",").map((x) => x.trim()).filter(Boolean);
+    if (!rules.length) delete rec.fullOn;
+    else if (rules.length === 1 && rules[0] === "none") rec.fullOn = [];
+    else {
+      const bad = rules.map((x) => badRule(r.workRoot, x)).filter(Boolean);
+      if (bad.length) lib.fail(`--full-on: ${bad.join("; ")}. Such as develop-ann:develop,release`);
+      rec.fullOn = rules;
+    }
+  }
+  if (o["test-env"]) {
+    const commands = o["test-env"].filter((x) => typeof x === "string" && x.trim());
+    if (commands.length) rec.testEnv = commands; else delete rec.testEnv;
+  }
   if (typeof o.forge === "string") {
     if (o.forge === "auto") delete rec.forge;
     else if (!lib.FORGES.includes(o.forge)) lib.fail(`--forge is one of ${lib.FORGES.join(", ")}, or auto to read it from the remote`);
@@ -295,13 +317,29 @@ function list() {
   }
 }
 
+// Every recorded project with what its record leaves open, and what its repository suggests. Reads only.
+function audit() {
+  const reg = lib.readRegistry();
+  for (const [name, rec] of Object.entries(reg.projects)) {
+    const root = (rec.roots || []).find((x) => fs.existsSync(x));
+    console.log(`${name}   ${root || "folder not on this computer"}`);
+    if (!root) continue;
+    const c = config(root, rec);
+    for (const s of Object.values(c)) console.log(`  ${s.key.padEnd(9)} ${s.state.padEnd(11)} ${Array.isArray(s.value) ? s.value.join(", ") : s.value || ""}${s.why ? `   ${s.why}` : ""}`);
+    for (const tier of lib.TIERS) if (!rec.tests?.[tier]) console.log(`  tests.${tier} missing`);
+    for (const s of suggest(root)) if (["missing", "invalid"].includes((c[s.setting] || c.fullOn).state)) console.log(`  suggests  ${s.setting} = ${s.value ?? "?"}: ${s.why}`);
+  }
+  console.log("Nothing was changed. Confirm each answer with the operator, then record it with project.mjs set in that project's folder.");
+}
+
 if (lib.isMain(import.meta.url)) {
-  const o = lib.parseArgs(process.argv.slice(3), ["docs", "test", "read"]);
+  const o = lib.parseArgs(process.argv.slice(3), ["docs", "test", "read", "test-env"]);
   const command = process.argv[2];
   if (command === "show") show(o);
   else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
   else if (command === "set") set(o);
   else if (command === "list") list();
+  else if (command === "audit") audit();
   else if (command === "order") order(o);
-  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--upstream <branch>|none] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
+  else lib.fail("Usage: project.mjs show [--json] | detect | set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified] [--trunk <branch>] [--upstream <branch>|none] [--release <branch>|none] [--full-on <from:to,release,deploy>|none] [--test-env <command>] [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>] [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]... | list | order --what <what> --quote <the operator's words> [--minutes 30] | order --clear   (all take --dir <folder>)");
 }

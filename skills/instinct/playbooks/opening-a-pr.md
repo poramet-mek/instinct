@@ -4,7 +4,9 @@
 
 Invoked at the end of every other playbook.
 
-Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run a *code cleanup pass* over the diff before commit. When the diff touches a doc, run `node scripts/project/docs-check.mjs`, with the path taken from the instinct skill's folder, and fix each error it prints.
+Work from a git worktree off trunk, the branch the project record names on its `branches:` line, and keep unrelated work out of it. Rebase into small, landable commits. Run a *code cleanup pass* over the diff before commit. When the diff touches a doc, run `node scripts/project/docs-check.mjs`, with the path taken from the instinct skill's folder, and fix each error it prints.
+
+Ask `node scripts/project/test-runs.mjs policy --event pr-create` on the committed head and do what it says, per `../references/test-scope.md`. The branch it names after `->` is the PR's base.
 
 Read the project's forge and pull request policy first, per `../references/forge.md`: whether it uses pull requests, ready or draft, the template, the reviewers to request, and the issue to link.
 

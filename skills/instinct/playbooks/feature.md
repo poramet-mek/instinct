@@ -17,7 +17,7 @@
    - Operate the new control the way a user does and read the state it leads to.
    - Tests assert what users observe (**principle-test-what-users-see**). "Inconclusive" or wrong-surface is not a pass. Flag it.
 6. Rebase into small, ordered commits. Stack follow-ups.
-   Use the **small-verified-steps** principle skill, building, verifying, and committing each small unit before the next. On the last head, run the test tiers the step's level calls for, per `references/test-scope.md`, and stop there. No sweep of the app. The Integration check playbook does that once for all the work.
+   Use the **small-verified-steps** principle skill, building, verifying, and committing each small unit before the next. On the last head, run what `node scripts/project/test-runs.mjs policy --event task-complete` answers on the committed head, per `references/test-scope.md`, and stop there. No sweep of the app. The Integration check playbook does that once for all the work.
 7. If the design is contested, `stress-test` before shipping.
 8. Run **Opening a PR**.
 

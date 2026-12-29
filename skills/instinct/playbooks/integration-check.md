@@ -4,15 +4,10 @@
 
 It runs on trunk, the branch that gathers the work. Many teams give each person one, such as `develop-<user>`, with the shared branch (`develop`) above it. The project record names the branch above as `upstream`. Paths here start at the instinct skill's folder. Evidence goes in `.scratch/integration-<short SHA>/` of the operator's own checkout, so it outlives the worktree of step 1.
 
-**When.** `node scripts/project/test-runs.mjs since` prints `DUE` or `NOT DUE`, and lists what landed since the last full pass. Run this playbook when one of these holds.
-
-- It prints `DUE`: ten changes landed, or the number the operator set with `--every`.
-- Trunk is about to go up to `upstream`, to a release or to a deploy.
-- A run that landed more than one change is ending.
-- The operator asks.
+**When.** Run this playbook when `node scripts/project/test-runs.mjs policy --event <promote|release|deploy>` answers `RUN full` or `REUSE full`, or when the operator asks. Not when a task lands on trunk, and not because many have landed. `node scripts/project/test-runs.mjs since` lists what landed since the last full pass. An operator who wants a check after every so many changes says the number, and `since --every <number>` then prints `DUE`.
 
 1. **Pin the head.** Fetch when there is a remote, and check out trunk's head in a worktree of its own. Write the SHA down. The result covers that SHA and nothing later, so tasks may go on landing while you work.
-2. **Skip what already passed.** `test-runs.mjs check --tier full`. On a `HIT` for this tree, skip step 4. Step 3 still runs: a recorded pass does not say that anyone looked where the changes meet.
+2. **Skip what already passed.** Ask `policy` again on the pinned head, with `--from <trunk>`. On `REUSE full`, skip step 4. When it says the branch above has changes trunk lacks, stop: they come into trunk first, or the run does not cover what will ship. Step 3 still runs: a recorded pass does not say that anyone looked where the changes meet.
 3. **Look where two changes meet.** `since` lists the files that two or more landed changes touched. For each, open the proof tables of those tasks and run their checks again with the **prove-change** skill. With no task file or proof table, take the spots from the diff and the subject of each landed change, with the before from the last full pass. A file nobody runs, such as a README, needs only a look that both edits are there. Each proof was taken without the other change, so this is where the parts break each other. Do not repeat the other proofs.
 4. **Run everything once.** The `full` tier through `test-runs.mjs run --tier full -- <command>`, then the project's `verify-<app>` skill over every feature file in its map. With no such skill, list the features from the README, the routes and the commands, drive the main path of each, and suggest **create-verification-skill**. When one command chains the tests and the sweep and stops at the first red, a red run needs the sweep on its own too, so one failure does not hide the next. Open what a sweep captured before you count it. A sweep that says pass and left no captures, or captures that show nothing, did not run: record it with `test-runs.mjs record --tier full --cmd <command> --result fail`, so nobody reuses the pass. Split independent lanes over read-only subagents on the same SHA when that is faster.
 5. **When something is red, find the change that did it.**

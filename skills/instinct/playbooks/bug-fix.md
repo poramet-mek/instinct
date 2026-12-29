@@ -15,7 +15,7 @@ Be scientific. Every shipped line traces to runtime evidence. Belt-and-suspender
    - "Inconclusive" or wrong-surface is not a pass. Flag it. Unit tests show branch behavior, not bug absence.
 5. Stage the commits so the failing repro lands before the fix in git history. The test commit is red on its own, so the two land together. When a red test for this bug is already on the base, it is the repro: add no second one. The test asserts the behavior the user saw broken (**principle-test-what-users-see**). See the **write-test-first** skill for the failing-test-first cadence when the bug has a cheap local test path. Skip it when the test would be expensive, integration-heavy, or unclear.
    This is the canonical **small-verified-steps** principle skill, the failing test first and the fix on top.
-6. Run the test tiers the step's level calls for on the committed head, per `references/test-scope.md`, and stop there. No sweep of the app. The Integration check playbook does that once for all the work.
+6. Run what `node scripts/project/test-runs.mjs policy --event task-complete` answers on the committed head, per `references/test-scope.md`, and stop there. No sweep of the app. The Integration check playbook does that once for all the work.
 7. Run **Opening a PR**.
 
 **Reply:** what was broken, root cause, fix, how you verified. Paste failing-then-passing repro output verbatim. Then the proof table, and what you did not check.

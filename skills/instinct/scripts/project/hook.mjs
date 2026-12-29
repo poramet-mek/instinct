@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
+import { summary } from "./policy.mjs";
 import { taskRows } from "./docs-check.mjs";
 import { read as readQuestions } from "./questions.mjs";
 import { detect } from "./project.mjs";
@@ -32,7 +33,8 @@ export function brief(cwd, env = process.env) {
   lines.push(project.mode === "auto"
     ? `mode: auto. Do not stop to ask: park each question with ${tool("questions.mjs")} add, and go on, as ${path.posix.join(here, "../../references/park-questions.md")} says. land: ${project.land}${project.land === "never" ? `. Never merge into ${trunk || "trunk"} or push to it on your own: leave the branch ready and park the merge. Only an order in the operator's own message opens that gate, and then record it first with ${tool("project.mjs")} order` : ""}.`
     : `mode: ask (the operator answers in the chat). land: ${project.land}. trunk: ${trunk || "not found"}.`);
-  if (project.upstream) lines.push(`integration: a task proves only its own change and lands on ${trunk}. One agent checks the whole there, as ${path.posix.join(here, "../../playbooks/integration-check.md")} says, before it goes up to ${project.upstream}. Going up needs the operator's order.`);
+  lines.push(`verification: before you start, finish, land, open a pull request for, release or deploy work, run ${tool("test-runs.mjs")} policy --event <event>, and do what it prints. It decides how much to test. No skill, level or file type does.`);
+  lines.push(...summary(root, project));
   const forge = lib.forgeOf(root, project);
   const pr = lib.prPolicy(project);
   const found = detect(root);

@@ -48,6 +48,6 @@ Log the run via the **log-decisions** skill. plan-large-task's work is usually a
 
 ## Phase E: Verify and hand back
 
-Check the whole against the Phase A predicate on the real product, not just the harness. One agent that wrote none of the units does it once, per `../instinct/playbooks/integration-check.md`. Encode any recurring correction as a gate, a lint rule, a check, or a script (the **automate-lessons** principle skill).
+Check the whole against the Phase A predicate on the real product, not just the harness. One agent that wrote none of the units drives the predicate once. That is not a full test: `../instinct/playbooks/integration-check.md` runs only at a step listed in `full_on`. Encode any recurring correction as a gate, a lint rule, a check, or a script (the **automate-lessons** principle skill).
 
 **Reply:** the playbook you designed, the rigor level and why, the decision-trail path, what's verified against the predicate, and what's still open.

@@ -72,7 +72,7 @@ playbook ในหน้านี้พางานจาก diff ไปถึ�
 4. merge ทีละตัวจากล่างขึ้นบน แล้วอ่านสถานะ PR กลับมายืนยันว่า merge เข้า trunk จริง จากนั้นย้าย PR ตัวถัดไปมาอยู่บน trunk
 5. ระหว่างที่ stack กำลังลง ไม่แตะ branch หรือ base อื่น บน GitHub เฝ้าด้วย `watch-pr --queued-stack` ถ้า merge ค้างให้หาสาเหตุก่อนเปลี่ยนอะไร
 6. หยุดที่ PR บนสุดของช่วงที่ผ่าน การลงต่อต้องเริ่มตรวจใหม่จากขั้นที่ 1 เมื่อทุก PR ของงาน merge แล้ว ตั้งสถานะงานเป็น `done`
-7. รัน `test-runs.mjs since` บน trunk ถ้าขึ้น `DUE` ให้รัน integration-check
+7. ไม่รันชุดเต็มหลัง merge เข้า trunk integration-check รันครั้งเดียวตอน trunk จะขึ้น upstream
 
 เมื่อรันใน Orca worker merge ได้เฉพาะ PR ที่อยู่ในบรรทัด `May merge` ของใบงาน
 
@@ -92,7 +92,7 @@ playbook ในหน้านี้พางานจาก diff ไปถึ�
 
 **เป้าหมาย:** รู้ว่างานทั้งหมดที่ลง branch เดียวกันยังทำงานด้วยกันได้ โดยใช้ agent ตัวเดียวตรวจครั้งเดียว แทนที่จะให้ทุกงานกวาดทั้งแอป
 
-**instinct เลือกเมื่อ:** `test-runs.mjs since` ขึ้น `DUE`, trunk กำลังจะขึ้น upstream หรือ release, การรันที่ลงมากกว่าหนึ่งงานกำลังจบ หรือผู้ใช้สั่ง
+**instinct เลือกเมื่อ:** trunk กำลังจะขึ้น upstream, release หรือ deploy หรือผู้ใช้สั่ง
 
 **ตัวอย่างโครงสร้าง branch:** งานแต่ละชิ้นแตกจาก `develop-<user>` และกลับมาลงที่นั่น เมื่อตรวจภาพรวมผ่านแล้วผู้ใช้จึงสั่งให้ขึ้น `develop` ตั้งค่าด้วย `project.mjs set --trunk develop-<user> --upstream develop`
 

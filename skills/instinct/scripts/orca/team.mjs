@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import * as lib from "./lib.mjs";
+import { findProject, longBranches } from "../project/lib.mjs";
 
 const USAGE = `Usage: node team.mjs <command> [--config <instinct-models.md>]
   doctor                                    check Orca, the project, and every Orca seat
@@ -103,7 +104,13 @@ async function start(roles, o) {
 
   let place = ["--worktree", "current"];
   if (!o.here) {
-    const base = o.base || (await lib.git(["symbolic-ref", "--short", "-q", "HEAD"])) || (await lib.git(["rev-parse", "HEAD"]));
+    // Slices of a task start from the task's own branch, so they see its work. A new task never starts from
+    // another long-lived branch that happens to be checked out.
+    const here = await lib.git(["symbolic-ref", "--short", "-q", "HEAD"]);
+    const trunk = findProject()?.trunk;
+    const astray = !o.base && trunk && here && here !== trunk && longBranches(process.cwd()).includes(here);
+    if (astray) console.log(`note: ${here} is checked out, and tasks of this project start from ${trunk}. The workers start from ${trunk}. Pass --base to choose another branch.`);
+    const base = o.base || (astray ? trunk : here) || (await lib.git(["rev-parse", "HEAD"]));
     if (!base || (await lib.git(["rev-parse", "--verify", "-q", `${base}^{commit}`])) === null) fail(`base "${base || "HEAD"}" is not a commit in a Git repository; workers that edit need one`);
     place = ["--worktree", "new-child", "--base-branch", base];
     if (!o.base && (await lib.git(["status", "--porcelain"]))) console.log("note: this workspace has uncommitted changes; the workers start from the last commit and will not see them");

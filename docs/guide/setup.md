@@ -85,7 +85,7 @@ interrogate reviewers: opus high, grok:grok-4.7 high, antigravity:gemini-4-neon 
 - ภาษาของรายงาน: `th` หรือ `en`
 - โหมด: `ask` ให้ agent หยุดถามในแชต หรือ `auto` ให้จดคำถามไว้แล้วทำต่อ และค่า `land` ว่า agent merge เข้า trunk เองได้หรือไม่ ดู [ทำงานโดยไม่ต้องเฝ้า](unattended.md)
 - เมื่อบันทึกเป็น `mode: auto` และ `land: never` skill จะรัน `guard.mjs install` ให้ เพื่อให้ git ของ repo นั้นปฏิเสธการขยับ trunk จากทุก agent ไม่มีไฟล์ใดถูก commit
-- branch ที่เป็น trunk ซึ่งตรวจจาก repo ให้เอง
+- branch ที่ agent แตกงานออกไปและรวมงานกลับ (`trunk`) กับ branch ที่อยู่เหนือมัน (`upstream`) skill จะถามทุกครั้ง เช่น `develop` ← `develop-<user>` ← `feat/<งาน>` ชุดเทสต์เต็มรันครั้งเดียวตอน `develop-<user>` ขึ้น `develop`
 - ที่เก็บเอกสารแต่ละชนิด และโฟลเดอร์อื่นที่ agent ควรอ่าน
 - คำสั่งเทสต์ของแต่ละขอบเขต: `focused`, `affected`, `full`
 

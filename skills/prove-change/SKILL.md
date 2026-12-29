@@ -66,7 +66,7 @@ Open every capture and look at it. A script that says pass can have taken the pi
 
 ## 6. Stop
 
-Run the tests that `../instinct/references/test-scope.md` gives for the step's level. Then stop. Start no sweep of the whole app, and re-verify nothing another task owns. When you see something broken outside your spots, report it in one line and leave it.
+Run what `node ../instinct/scripts/project/test-runs.mjs policy --event task-complete` answers, per `../instinct/references/test-scope.md`. A worker runs only the tier its kickoff names. Then stop. Start no sweep of the whole app, and re-verify nothing another task owns. When you see something broken outside your spots, report it in one line and leave it.
 
 **Reply:** the proof table, then what you did not check.
 

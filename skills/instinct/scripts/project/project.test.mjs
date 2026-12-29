@@ -262,7 +262,7 @@ test("a pass is reused only for the same clean tree, and a wider tier covers a n
   write(wt, "a.txt", "2\n");
   assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: the tree has uncommitted changes/);
   commit(wt, "change");
-  assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: no recorded pass/);
+  assert.match(run("test-runs.mjs", ["check", "--tier", "affected"], wt).stdout, /^MISS: no recorded pass of affected or full/);
   assert.match(run("test-runs.mjs", ["stats"], root).stdout, /affected\s+median [\d.]+s over 1 run/, "a run too fast to time still counts");
   assert.equal(git(root, "status", "--porcelain").trim(), "", "the record lives inside .git and never shows as a change");
 });
@@ -346,6 +346,7 @@ test("docs-check asks every line under Decisions who decided it", () => {
 
 test("set records mode, land and trunk, refuses unknown values, and show names where the repository is hosted", () => {
   const root = repo("moded");
+  git(root, "branch", "develop");
   assert.equal(run("project.mjs", ["set", "--name", "moded", "--group", "shop"], root).status, 0);
   assert.match(run("project.mjs", ["show"], root).stdout, /mode: ask {3}land: never {3}trunk: main {3}forge: none/);
   assert.equal(run("project.mjs", ["set", "--mode", "yolo"], root).status, 1);
@@ -961,7 +962,7 @@ test("every script runs when a linked skills folder names it, as an Orca profile
     "test-runs.mjs": [["stats"]],
     "worklog.mjs": [["query"]],
   };
-  const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !["lib.mjs", "project.test.mjs"].includes(f));
+  const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !["lib.mjs", "policy.mjs"].includes(f));
   assert.deepEqual(Object.keys(calls), scripts.sort(), "a new script needs a call here");
   for (const [script, list] of Object.entries(calls)) {
     for (const call of list) {
@@ -980,13 +981,18 @@ test("a gathering branch names the branch above it, and since says what landed t
   git(root, "branch", "develop");
   git(root, "switch", "-q", "-c", "develop-ann");
   assert.equal(run("project.mjs", ["set", "--name", "gather", "--group", "shop", "--trunk", "develop-ann"], root).status, 0);
-  assert.ok(!/upstream|integration:/.test(run("project.mjs", ["show"], root).stdout + hook()), "a project with no upstream hears nothing of it");
+  for (const text of [run("project.mjs", ["show"], root).stdout, hook()]) assert.match(text, /gap: upstream is missing\. Ask the operator once.*A gap is never a reason to run the full test\./);
+  assert.equal(run("project.mjs", ["set", "--upstream", "none"], root).status, 0);
+  assert.ok(!/gap:/.test(run("project.mjs", ["show"], root).stdout + hook()), "an answer of none is an answer, and nobody asks again");
+  assert.match(hook(), /branches: a task starts from develop-ann and lands on develop-ann, with the affected tests\. The full test runs only when the operator asks\./);
+  assert.match(run("project.mjs", ["set", "--trunk", "develop-bob"], root).stderr, /no branch develop-bob here\. Long-lived branches found: develop, develop-ann, main/);
   const self = run("project.mjs", ["set", "--upstream", "develop-ann"], root);
   assert.equal(self.status, 1);
   assert.match(self.stderr, /is trunk itself/);
   assert.match(run("project.mjs", ["set", "--upstream", "develop"], root).stdout, /trunk: develop-ann   upstream: develop   forge/);
-  const line = hook().match(/integration: a task proves only its own change and lands on develop-ann\. One agent checks the whole there, as (\S+integration-check\.md) says, before it goes up to develop\./);
-  assert.ok(line && fs.existsSync(line[1]), "the hook names the playbook by a path that exists");
+  assert.match(hook(), /The full test runs only at: develop-ann -> develop, or when the operator asks\./);
+  const named = hook().match(/verification: before you start.* run node "([^"]+test-runs\.mjs)" policy --event <event>/);
+  assert.ok(named && fs.existsSync(named[1]), "the hook names the policy command by a path that exists");
 
   const land = (name, files) => {
     git(root, "switch", "-q", "-c", name);
@@ -996,23 +1002,23 @@ test("a gathering branch names the branch above it, and since says what landed t
   };
   land("one", { "src/a.txt": "2\n", "src/one.txt": "1\n" });
   const never = run("test-runs.mjs", ["since"], root).stdout;
-  assert.match(never, /^DUE: no full pass is recorded on this branch\. 1 landed since it left develop\.\n  \w+ land one\n$/, "a merge counts once, however many commits it carries");
+  assert.match(never, /^1 landed since it left develop, with no full pass recorded\. A full run belongs before this branch goes up to develop\.\n  \w+ land one\n$/, "a merge counts once, however many commits it carries");
 
   assert.equal(run("test-runs.mjs", ["run", "--tier", "full", "--", "git --version"], root).status, 0);
-  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^NOT DUE: 0 landed/);
+  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^0 landed/);
   land("two", { "src/a.txt": "3\n", "docs/task/two.md": "# two\n" });
   land("three", { "src/a.txt": "4\n", "src/b.txt": "2\n", "docs/task/two.md": "# three\n" });
   assert.equal(run("test-runs.mjs", ["run", "--tier", "affected", "--", "git --version"], root).status, 0);
   const two = run("test-runs.mjs", ["since"], root).stdout;
-  assert.match(two, /^NOT DUE: 2 landed since the full pass at \S+ on head \w+\. A full run is due at 10\.\n  \w+ land three\n  \w+ land two\nchanged by two or more of them:\n  src\/a\.txt: \w+, \w+\n$/, "an affected pass does not count, and the task files are left out");
+  assert.match(two, /^2 landed since the full pass at \S+ on head \w+\. A full run belongs before this branch goes up to develop\.\n  \w+ land three\n  \w+ land two\nchanged by two or more of them:\n  src\/a\.txt: \w+, \w+\n$/, "an affected pass does not count, and the task files are left out");
   assert.match(run("test-runs.mjs", ["since", "--every", "2"], root).stdout, /^DUE: 2 landed/);
   assert.equal(run("test-runs.mjs", ["since", "--every", "0"], root).status, 1);
-  assert.ok(!/upstream/.test(run("project.mjs", ["set", "--upstream", "none"], root).stdout));
+  assert.ok(!/upstream: /.test(run("project.mjs", ["set", "--upstream", "none"], root).stdout));
 
   // The run looked green, and then its captures turned out to show nothing.
   assert.equal(run("test-runs.mjs", ["run", "--tier", "full", "--", "git --version"], root).status, 0);
   assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 0);
   assert.equal(run("test-runs.mjs", ["record", "--tier", "full", "--cmd", "git --version", "--result", "fail"], root).status, 0);
   assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1, "a later fail of the same command takes the pass back");
-  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^NOT DUE: 2 landed/, "and since counts from the pass before it");
+  assert.match(run("test-runs.mjs", ["since"], root).stdout, /^2 landed/, "and since counts from the pass before it");
 });

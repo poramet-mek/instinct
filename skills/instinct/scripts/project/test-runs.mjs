@@ -2,21 +2,22 @@
 // Record test runs against the tree they ran on, so another agent or worktree can reuse a pass.
 // Each run also notes its branch, its task and when the branch's code was written, which is what the dashboard
 // reads to say when a task was coded and when it was tested.
-// Usage: test-runs.mjs run|record|check|since|stats [flags]. See references/test-scope.md.
+// Usage: test-runs.mjs policy|run|record|check|since|stats [flags]. See references/test-scope.md.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
+import { decide, environment, EVENTS, explain, findPass, readRuns, runsFile, standing } from "./policy.mjs";
 
 const o = lib.parseArgs(process.argv.slice(3));
 const cwd = path.resolve(o.dir || process.cwd());
 const { common } = lib.roots(cwd);
 if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is the key of a run.");
 // Inside .git, so it is never committed and every worktree of the repository shares it.
-const file = path.join(common, "instinct", "test-runs.jsonl");
-const rows = () => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
-// The passes that still stand. A later fail of the same command on the same tree takes a pass back, for a run that only looked green.
-const passed = () => rows().filter((x, i, all) => x.result === "pass" && !x.dirty && !all.slice(i + 1).some((y) => y.result === "fail" && !y.dirty && y.tree === x.tree && y.tier === x.tier && y.cmd === x.cmd));
+const file = runsFile(common);
+const rows = () => readRuns(file);
+const passed = () => standing(rows());
+const where = lib.roots(cwd).workRoot;
 const tier = () => (lib.TIERS.includes(o.tier) ? o.tier : lib.fail(`--tier is one of ${lib.TIERS.join(", ")}`));
 const state = () => ({
   tree: lib.git(["rev-parse", "HEAD^{tree}"], cwd),
@@ -49,11 +50,17 @@ function record(entry) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const at = new Date();
   const started = typeof entry.seconds === "number" ? new Date(at.getTime() - entry.seconds * 1000).toISOString() : null;
-  fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, ...context() }) + "\n");
+  fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, env: environment(where, lib.findProject(cwd)), ...context() }) + "\n");
 }
 
 const command = process.argv[2];
-if (command === "run") {
+if (command === "policy") {
+  if (!EVENTS.includes(o.event)) lib.fail(`--event is one of ${EVENTS.join(", ")}`);
+  if (o.scope !== undefined && !lib.TIERS.includes(o.scope)) lib.fail(`--scope is one of ${lib.TIERS.join(", ")}`);
+  const text = (v) => (typeof v === "string" ? v : undefined);
+  const d = decide({ cwd, event: o.event, from: text(o.from), to: text(o.to), scope: text(o.scope) });
+  console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
+} else if (command === "run") {
   const t = tier();
   if (!o.rest.length) lib.fail("Put the test command after --, such as: test-runs.mjs run --tier full -- npm test");
   const cmd = o.rest.join(" ");
@@ -69,21 +76,19 @@ if (command === "run") {
   const t = tier();
   if (!["pass", "fail"].includes(o.result)) lib.fail("--result is pass or fail");
   if (typeof o.cmd !== "string") lib.fail("--cmd is required: the command that ran");
-  record({ tier: t, cmd: o.cmd, ...state(), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null });
+  record({ tier: t, cmd: o.cmd, ...state(), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(typeof o.ci === "string" && { ci: o.ci }) });
   console.log(`recorded ${o.result} ${t}`);
 } else if (command === "check") {
   const t = tier();
   const now = state();
   if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
-  // A wider tier that passed on this tree covers a narrower one.
-  const covers = lib.TIERS.slice(lib.TIERS.indexOf(t));
-  const hit = passed().reverse().find((x) => x.tree === now.tree && covers.includes(x.tier) && (typeof o.cmd !== "string" || x.cmd === o.cmd));
-  if (!hit) { console.log(`MISS: no recorded pass of ${covers.join(" or ")} for tree ${now.tree?.slice(0, 10)}.`); process.exit(1); }
+  const { hit, why } = findPass({ rows: rows(), tree: now.tree, tier: t, project: lib.findProject(cwd), cmd: typeof o.cmd === "string" ? o.cmd : null, env: environment(where, lib.findProject(cwd)) });
+  if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
 } else if (command === "since") {
   // What landed on this branch since the nearest full pass, which is what an integration check has to cover.
-  const every = Number(o.every ?? 10);
-  if (!Number.isInteger(every) || every < 1) lib.fail("--every is a whole number from 1");
+  const every = o.every === undefined ? null : Number(o.every);
+  if (every !== null && (!Number.isInteger(every) || every < 1)) lib.fail("--every is a whole number from 1");
   const project = lib.findProject(cwd);
   const ref = (name) => [`refs/remotes/origin/${name}`, `refs/heads/${name}`].find((r) => lib.git(["rev-parse", "--verify", "-q", r], cwd) !== null);
   const landedSince = (from) => (lib.git(["log", "--first-parent", "--format=%h%x09%s", `${from}..HEAD`], cwd) || "").split("\n").filter(Boolean).map((l) => l.split("\t"));
@@ -93,8 +98,8 @@ if (command === "run") {
   const above = project?.upstream && ref(project.upstream);
   const base = !passes.length && above ? lib.git(["merge-base", "HEAD", above], cwd) : null;
   const landed = passes[0]?.landed || (base ? landedSince(base) : []);
-  if (passes.length) console.log(`${landed.length >= every ? "DUE" : "NOT DUE"}: ${landed.length} landed since the full pass at ${passes[0].at} on head ${passes[0].head}. A full run is due at ${every}.`);
-  else console.log(`DUE: no full pass is recorded on this branch.${base ? ` ${landed.length} landed since it left ${project.upstream}.` : ""}`);
+  const from = passes.length ? `since the full pass at ${passes[0].at} on head ${passes[0].head}` : base ? `since it left ${project.upstream}, with no full pass recorded` : null;
+  console.log(`${every && landed.length >= every ? "DUE: " : ""}${from ? `${landed.length} landed ${from}.` : "No full pass is recorded on this branch."} A full run belongs before this branch goes up${project?.upstream ? ` to ${project.upstream}` : ""}${every ? `, or at ${every} landed` : ""}.`);
   const taskDir = lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
   const by = new Map();
   for (const [sha, subject] of landed) {
@@ -114,5 +119,5 @@ if (command === "run") {
     console.log(`${t.padEnd(9)} median ${s[Math.floor(s.length / 2)]}s over ${s.length} run${s.length > 1 ? "s" : ""}: ${cmd}`);
   }
 } else {
-  lib.fail("Usage: test-runs.mjs run --tier <tier> [--task <name>] -- <command> | record --tier <tier> --cmd <command> --result pass|fail [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | since [--every 10] | stats   (all take --dir <folder>)");
+  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--json] | run --tier <tier> [--task <name>] -- <command> | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
 }

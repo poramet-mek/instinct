@@ -64,6 +64,7 @@ export function readRegistry(env = process.env) {
 export function writeRegistry(reg, env = process.env) {
   const file = registryPath(env);
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`); // the state before this write, to go back to
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n");
   fs.renameSync(tmp, file);
@@ -133,6 +134,15 @@ export function trunkOf(root, project) {
   if (head) return head.replace(/^origin\//, "");
   for (const name of ["main", "master"]) if (git(["rev-parse", "--verify", "-q", `refs/heads/${name}`], root) !== null) return name;
   return null;
+}
+
+const SHARED = /^(main|master|dev|develop|trunk)$/;
+
+// The long-lived branches, for the operator to pick from. A task branch such as feat/x is not one.
+export function longBranches(root) {
+  const names = (git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], root) || "").split("\n")
+    .map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, ""));
+  return [...new Set(names)].filter((name) => SHARED.test(name) || /^(dev|develop|main|staging|release)[-_][^/]+$/.test(name) || name === "staging").sort();
 }
 
 export const docsMap = (project) => ({ ...DOC_TYPES, ...(project?.docs || {}) });
