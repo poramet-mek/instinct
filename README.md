@@ -38,7 +38,7 @@ node scripts/install.mjs <claude|cursor|antigravity|gemini|copilot|codex> [--sco
 node scripts/install.mjs <harness> --uninstall
 ```
 
-the script writes `instinct-install.json` beside the skills folder, replaces only what it installed before, and refuses to overwrite a skill it did not install.
+the script checks the whole run before it changes anything, and puts everything back when a step fails. it writes `instinct-install.json` beside the skills folder, replaces only what it installed before, and refuses to overwrite a skill it did not install. a file you edited stays, or goes to `instinct-backup/` when the new version changed it too. it stops at a link below the project or home folder, and at a record that names any other place.
 
 ## get started
 
