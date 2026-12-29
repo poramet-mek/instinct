@@ -512,6 +512,19 @@ test("a run killed at any step, the clean-up too, is finished by the next one an
   }
 });
 
+test("a clean-up that fails says that only the clean-up is left", () => {
+  const dir = place("stuck clean-up"), stuck = path.join(tmp, "stuck.cjs");
+  fs.cpSync(saved(), dir, { recursive: true });
+  fs.writeFileSync(stuck, `const fs = require("node:fs"); const real = fs.rmSync; fs.rmSync = (p, ...a) => { if (/instinct-install\\.work.old/.test(p)) throw Object.assign(new Error("EBUSY: in use"), { code: "EBUSY" }); return real(p, ...a); };`);
+  const o = { dir, node: ["--require", stuck] };
+  assert.match(ok(small2, ["claude"], o), /note: .*could not be removed/);
+  const out = stops(small2, ["claude"], o);
+  assert.match(out, /only the clean-up/i);
+  assert.doesNotMatch(out, /nothing was changed/i);
+  assert.match(ok(small2, ["claude"], { dir }), /already up to date/);
+  assert.ok(!has(dir, ".claude/instinct-install.work"));
+});
+
 test("a disk without hard links works too, and still writes over nothing", () => {
   const off = path.join(tmp, "nolink.cjs"), dir = place("no hard links");
   fs.writeFileSync(off, `require("node:fs").linkSync = () => { throw Object.assign(new Error("EPERM: no hard links here"), { code: "EPERM" }); };`);

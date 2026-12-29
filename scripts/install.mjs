@@ -465,8 +465,11 @@ function finishEarlier(t, dryRun) {
   // A run writes its journal before it puts anything here, so these files are from somewhere else, or the journal was lost.
   if (!j && names.some((n) => PARTS.includes(n))) throw new Stop(`${work} holds files, and no journal that says whose they are. If a run was cut short there, some of them can be files it took away from ${t.at(t.root)}. ${moveAway(t)}`);
   if (dryRun) throw new Stop(`An earlier run did not finish at ${t.at(t.root)}. A run without --dry-run ${journal === "done.json" ? "cleans up" : "puts the files back"} first.`);
-  if (journal === "done.json") pruneGone(t, j.steps);
-  const kept = journal === "done.json" ? discard(t, j) : goBack(t);
+  const cleanUp = () => {
+    pruneGone(t, j.steps);
+    try { return discard(t, j); } catch (error) { throw new Stop(`${work} could not be removed: ${error.message}`, "What is installed is whole. Only the clean-up of an earlier run is left. Run this again."); }
+  };
+  const kept = journal === "done.json" ? cleanUp() : goBack(t);
   console.log(`An earlier run did not finish. ${journal === "done.json" ? "It had only its clean-up left, and that is done." : "Its changes are undone."}${kept.length ? ` What this script did not write is in ${t.at(kept.folder)}.` : ""}`);
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; } };
