@@ -392,7 +392,8 @@ test("the branch a step takes is the one the caller named, and a pass counts onl
   const server = { missing: null, equal: local, "same files": make(local), "local ahead": base, "local behind": make(local, "b.txt"), diverged: make(base, "c.txt") };
   // What each way to name the branch answers: no --from, --from develop-ann, --from refs/heads/develop-ann, --from origin/develop-ann
   const deploy = { missing: "reuse reuse reuse ask", equal: "reuse reuse reuse reuse", "same files": "reuse reuse reuse reuse", "local ahead": "ask ask reuse run", "local behind": "ask ask reuse run", diverged: "ask ask reuse run" };
-  const push = { ...deploy, "local ahead": "reuse reuse reuse run", "local behind": "run run reuse run" };
+  // develop-ann is the trunk, so work on it that is not pushed is asked about at every step up.
+  const push = { ...deploy, "local behind": "run run reuse run" };
   const ask = (args) => new Promise((done) => { let out = ""; const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "policy", ...args, "--json"], { cwd: root, env }); p.stdout.on("data", (x) => { out += x; }); p.on("close", () => done(JSON.parse(out))); });
   const wrong = [], misnamed = [];
   for (const [state, commitId] of Object.entries(server)) {
@@ -574,7 +575,7 @@ test("HEAD is the branch checked out, in the target, the tier and the files", as
 
   // On a commit and no branch, HEAD is that commit. It has no name for a rule, and nothing can land on it.
   git(root, "switch", "-q", "--detach", "develop-ann");
-  const loose = DECIDES.filter((e) => !["integration", "release"].includes(e)).flatMap((e) => [["--event", e, "--from", "HEAD"], ["--event", e]]);
+  const loose = DECIDES.filter((e) => !["integration", "release", "promote"].includes(e)).flatMap((e) => [["--event", e, "--from", "HEAD"], ["--event", e]]);
   const answers = await askAll(root, loose);
   alike("detached", loose, answers);
   for (const d of answers) assert.deepEqual([d.from, d.source?.ref], ["HEAD", "HEAD"], d.event);
@@ -592,4 +593,91 @@ test("a tag with the name of the branch does not hide the branch checked out", (
   git(root, "tag", "develop-ann", "main");
   const d = policy(root, "promote");
   assert.deepEqual([d.from, d.to, answer(d)], ["develop-ann", "develop", "reuse full"]);
+});
+
+const NAMED = ["--trunk", "ann/work", "--upstream", "shared", "--release", "live", "--full-on", "ann/work:shared,*:live,release,deploy"];
+// The same project with names of its own. Three commits: live and shared, then ann/work, which is checked out.
+function custom(name) {
+  const root = repo(name, CMD, []);
+  git(root, "branch", "-m", "main", "live");
+  git(root, "branch", "-m", "develop", "shared");
+  git(root, "branch", "-m", "develop-ann", "ann/work");
+  set(root, ...NAMED);
+  return root;
+}
+const SIDES = (b) => ["", b, "HEAD", `refs/heads/${b}`, `origin/${b}`, `refs/remotes/origin/${b}`];
+
+test("work that is not on the server yet: a shipping step asks which side, a task branch only warns", async () => {
+  const root = custom("unpushed");
+  const first = git(root, "rev-parse", "shared"), work = git(root, "rev-parse", "ann/work");
+  seed(root, ["affected", "pass"], ["full", "pass"]);
+  const look = async (branch, events) => { const q = events.flatMap((e) => SIDES(branch).map((n) => ["--event", e, ...(n ? ["--from", n] : []), ...(e.startsWith("pr-") && branch !== "ann/work" ? ["--to", "live"] : [])])); return (await askAll(root, q)).map((d, i) => ({ d, q: q[i].join(" "), n: SIDES(branch)[i % 6] })); };
+  const push = ["promote", "pr-create", "pr-update"];
+  const wrong = [];
+  const want = (list, answers, state) => list.forEach(({ d, q }, i) => { if (d.decision !== answers[i % 6]) wrong.push(`${state}: ${q}: ${d.decision}, not ${answers[i % 6]}`); });
+
+  // The gathering branch, and then the shared one above it, each one commit ahead of the server.
+  git(root, "update-ref", "refs/remotes/origin/ann/work", first);
+  const trunk = await look("ann/work", ["deploy", ...push]);
+  want(trunk, ["ask", "ask", "reuse", "reuse", "run", "run"], "trunk ahead");
+  const says = () => { for (const { d, n } of trunk.filter((x) => ["", "ann/work"].includes(x.n))) assert.match(d.why, /not on origin\/ann\/work as of the last git fetch[\s\S]*--from refs\/heads\/ann\/work[\s\S]*--from origin\/ann\/work/, n); };
+  git(root, "update-ref", "refs/heads/shared", work);
+  git(root, "update-ref", "refs/remotes/origin/shared", first);
+  want([{ d: policy(root, "release"), q: "release" }], ["ask"], "release from the branch above");
+  git(root, "switch", "-q", "shared");
+  want(await look("shared", ["deploy", "release", "pr-create", "pr-update"]), ["ask", "ask", "reuse", "reuse", "run", "run"], "upstream ahead");
+
+  // Naming a side picks the files and proves nothing: with no pass on them the step still runs.
+  fs.rmSync(log(root));
+  for (const e of ["deploy", "release"]) for (const n of ["HEAD", "refs/heads/shared"]) assert.equal(policy(root, e, "--from", n).decision, "run", `${e} ${n}`);
+
+  // Other commits with the same files leave nothing to ask.
+  seed(root, ["affected", "pass"], ["full", "pass"]);
+  git(root, "update-ref", "refs/remotes/origin/shared", git(root, "commit-tree", `${work}^{tree}`, "-p", first, "-m", "squashed"));
+  want(await look("shared", ["deploy", "release"]), ["reuse"].concat(Array(5).fill("reuse")), "same files");
+
+  // A task branch goes up with its pull request, so it is judged as it is here, with a warning.
+  git(root, "switch", "-q", "-c", "feat", "ann/work");
+  write(root, "f.txt", "1\n");
+  commit(root, "feat");
+  git(root, "update-ref", "refs/remotes/origin/feat", work);
+  git(root, "update-ref", "refs/remotes/origin/ann/work", work);
+  for (const e of ["pr-create", "pr-update"]) {
+    for (const from of [[], ["--from", "feat"]]) {
+      seed(root, ["affected", "pass"]);
+      const d = policy(root, e, ...from);
+      assert.equal(answer(d), "reuse affected", `${e} ${from}`);
+      assert.ok(d.not_checked.some((n) => /whether feat is pushed/.test(n)), "and it says so");
+      seed(root, ["affected", "pass"], ["focused", "fail"]);
+      assert.equal(answer(policy(root, e, ...from)), "recheck affected", "an open failure still counts");
+      seed(root, ["affected", "pass", { env: { os: "other-os" } }]);
+      assert.equal(answer(policy(root, e, ...from)), "run affected", "so does the environment");
+      seed(root, ["affected", "pass", { cmd: "test other" }]);
+      assert.equal(answer(policy(root, e, ...from)), "run affected", "and what the pass covered");
+    }
+    seed(root, ["affected", "pass"]);
+    write(root, "f.txt", "edited\n");
+    assert.equal(answer(policy(root, e)), "run affected", "and uncommitted changes");
+    git(root, "checkout", "-q", "f.txt");
+  }
+  assert.deepEqual(wrong, []);
+  says();
+});
+
+test("a step up from a commit on no branch asks for the branch, and never drops to a narrower tier", async () => {
+  const root = custom("loose");
+  seed(root, ["affected", "pass"], ["full", "pass"]);
+  git(root, "switch", "-q", "--detach", "ann/work");
+  const up = [[], ["--from", "HEAD"], ["--to", "shared"], ["--from", "HEAD", "--to", "live"]];
+  for (const [i, d] of (await askAll(root, up.map((a) => ["--event", "promote", ...a]))).entries()) {
+    assert.deepEqual([d.decision, d.scopes, d.reuse], ["ask", {}, null], up[i].join(" "));
+    assert.match(d.why, /on no branch[\s\S]*full_on[\s\S]*--from/);
+    assert.doesNotMatch(d.why, /ann\/work/, "a branch on the same commit is no reason to guess its name");
+  }
+  for (const name of ["ann/work", "refs/heads/ann/work"]) assert.equal(answer(policy(root, "promote", "--from", name)), "reuse full", name);
+  set(root, "--full-on", "none");
+  assert.equal(policy(root, "promote").decision, "ask", "whatever the rules say today");
+  set(root, "--full-on", "release,deploy");
+  // The steps that need no branch name keep their answer.
+  for (const e of ["task-complete", "integration", "explicit-request", "deploy"]) assert.equal(policy(root, e, "--from", "HEAD").decision, "reuse", e);
 });

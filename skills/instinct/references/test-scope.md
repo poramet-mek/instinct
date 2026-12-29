@@ -46,11 +46,11 @@ The `files:` line says which commit the answer is about. `origin/<branch>` means
 | Here against `origin` | `task-merge`, `promote`, `pr-create`, `pr-update`, `release` | `deploy` | Other events |
 |---|---|---|---|
 | The same files, or only one of them exists | That one | That one | That one |
-| Here is ahead | Here, which you push first | `ASK` | Here |
+| Here is ahead | `ASK` for `promote` and `release`, and for a pull request from trunk or `upstream`. Else here, which you push first | `ASK` | Here |
 | Here is behind | The server's | `ASK` | Here |
 | Each has commits the other lacks | `ASK`, or this checkout when it is your own task branch and you gave no `--from` | `ASK` | Here |
 
-The branch in `--to` follows the same rules on its own. An exact name that does not exist gives `ASK`, never the other side. `HEAD` alone means the branch checked out, the same as `refs/heads/<that branch>`, or the commit when the checkout is on no branch. A ref that is only another name for a branch, such as `origin/HEAD`, gives `ASK`: name the branch itself. When the question is which side, and you know which one the step takes, name it and ask again: a step on the server, such as merging a pull request or a deploy from CI, takes `origin/<branch>`. `policy` never fetches, so run `git fetch` before a step on the server.
+The branch in `--to` follows the same rules on its own. An exact name that does not exist gives `ASK`, never the other side. `HEAD` alone means the branch checked out, the same as `refs/heads/<that branch>`, or the commit when the checkout is on no branch. `promote` from a commit on no branch gives `ASK`, because `full_on` goes by the name of the branch: pass `--from <branch>`. A ref that is only another name for a branch, such as `origin/HEAD`, gives `ASK`: name the branch itself. When the question is which side, and you know which one the step takes, name it and ask again: a step on the server, such as merging a pull request or a deploy from CI, takes `origin/<branch>`. `policy` never fetches, so run `git fetch` before a step on the server.
 
 When you chose the test targets yourself, pass the exact command with `--cmd`, from the folder it runs in. Without it, only the project's recorded command counts as `affected`. The same words in another folder are another check. `full` is always the recorded command at the top of the repository: `check --tier full` refuses another `--cmd`, and `policy` says on a `note:` line that yours was not used.
 

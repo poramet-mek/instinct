@@ -240,6 +240,9 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
 
   if (nowhere && !["task-start", "deploy"].includes(event)) return ask("HEAD is on no branch here, so nothing can go to it. Name the branch with --to.");
 
+  // The rules go by the name of the branch that goes up. A commit has none, and a branch that holds it is only a guess.
+  if (event === "promote" && loose) return ask("This checkout is on no branch, so nothing says which branch goes up, and full_on goes by its name. Name it with --from <branch>.");
+
   // A name that is no branch proves nothing about any files, so no pass and no scope can come from it.
   const source = from && (loose && from === "HEAD" ? detached(root) : sides(root, from)), target = to && event !== "deploy" ? sides(root, to) : null;
   const known = (s, side) => (side ? s[side] : s.local || s.remote);
@@ -266,10 +269,14 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const pushes = ["task-merge", "promote", "pr-create", "pr-update", "release"].includes(event);
   const home = to === from && !fromSide; // work made on a shared branch itself: it goes from here to that branch on the server
   const either = [];
+  const shared = [trunk.value, upstream.value].includes(from);
   let ours = source && known(source, fromSide), theirs = target && known(target, toSide);
-  if (source && !fromSide && !home) {
-    const own = checkout && ![trunk.value, upstream.value, release.value].includes(from); // a rebased task branch is pushed from here
-    if ((event === "deploy" && ["ahead", "behind", "diverged"].includes(source.state)) || (pushes && source.state === "diverged" && !own)) either.push(["from", from, source.state]);
+  // Commits that are not pushed: what ships may be the server's older files. A task branch goes up with its pull request.
+  const unpushed = source?.state === "ahead" && !fromSide && (["deploy", "release", "promote"].includes(event) || (goesUp && shared));
+  if (unpushed) either.push(["from", from, "ahead"]);
+  else if (source && !fromSide && !home) {
+    const own = checkout && !shared && from !== release.value; // a rebased task branch is pushed from here
+    if ((event === "deploy" && ["behind", "diverged"].includes(source.state)) || (pushes && source.state === "diverged" && !own)) either.push(["from", from, source.state]);
     else if (pushes && source.state === "behind") ours = source.remote;
   }
   if (target && !toSide) {
@@ -277,7 +284,7 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
     else if (pushes && target.state === "diverged") either.push(["to", to, target.state]);
     else if (target.state !== "ahead") theirs = target.remote || target.local;
   }
-  if (either.length) return ask(either.map(([flag, b, state]) => `${b} here and origin/${b} hold different files (${state === "diverged" ? "each has commits the other lacks" : `the one here is ${state}`}), and nothing says which one this step takes. Name it: --${flag} refs/heads/${b}, or --${flag} origin/${b}.`).join(" "));
+  if (either.length) return ask(either.map(([flag, b, state]) => `${b} here and origin/${b} hold different files (${state === "diverged" ? "each has commits the other lacks" : state === "ahead" ? `the one here has commits that are not on origin/${b} as of the last git fetch` : `the one here is ${state}`}), and nothing says which one this step takes. ${state === "ahead" ? "Ask again once it is pushed, or name the side" : "Name it"}: --${flag} refs/heads/${b} for the files here, or --${flag} origin/${b} for the server's.`).join(" "));
 
   if (event === "integration" && !named && trunk.state !== "configured") return ask("The branch that gathers the work is not settled, so nothing says what to check together. Name it with --from, or record it.", trunk);
 
