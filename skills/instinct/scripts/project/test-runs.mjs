@@ -2,13 +2,13 @@
 // Record test runs against the tree they ran on, so another agent or worktree can reuse a pass.
 // Each run also notes its branch, its task and when the branch's code was written, which is what the dashboard
 // reads to say when a task was coded and when it was tested.
-// Usage: test-runs.mjs policy|run|record|check|since|stats [flags]. See references/test-scope.md.
+// Usage: test-runs.mjs policy|run|record|void|check|since|stats [flags]. See references/test-scope.md.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
-import { decide, environment, EVENTS, explain, findPass, folderOf, hasBlank, readRuns, runsFile, standing } from "./policy.mjs";
+import { decide, environment, EVENTS, explain, folderOf, hasBlank, judge, readRuns, rerun, runId, runsFile, TEST_RUNS } from "./policy.mjs";
 
 const o = lib.parseArgs(process.argv.slice(3));
 const cwd = path.resolve(o.dir || process.cwd());
@@ -18,7 +18,6 @@ if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is th
 const file = runsFile(common);
 const where = lib.roots(cwd).workRoot;
 const rows = () => readRuns(file);
-const passed = () => standing(rows());
 const tier = () => (lib.TIERS.includes(o.tier) ? o.tier : lib.fail(`--tier is one of ${lib.TIERS.join(", ")}`));
 // input names the exact files: the tree when it is clean, else a hash of the tree and what differs from it.
 // Two runs with the same input tested the same files, which is how stats tells a repeat from a run after a change.
@@ -82,13 +81,13 @@ if (command === "policy") {
   const cmd = !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
   const before = state();
   const env = environment(where, project);
-  const start = Date.now();
+  const start = Date.now(), started = new Date(start).toISOString();
   const r = spawnSync(cmd, { cwd: at, shell: true, stdio: "inherit" });
   const seconds = Math.round((Date.now() - start) / 100) / 10;
   const result = r.status === 0 ? "pass" : "fail";
   const after = state();
   const steady = after.input === before.input && after.head === before.head;
-  record({ tier: t, cmd, cwd: folderOf(at), ...before, steady, result, seconds, who: typeof o.who === "string" ? o.who : null, env });
+  record({ started, tier: t, cmd, cwd: folderOf(at), ...before, steady, result, seconds, who: typeof o.who === "string" ? o.who : null, env });
   console.log(`\n${result.toUpperCase()} ${t} in ${seconds}s at ${before.head}${before.dirty ? " (dirty tree, not reusable)" : steady ? "" : " (files changed during the run, not reusable)"}: ${cmd}`);
   if (!steady && !before.dirty) console.log(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || `HEAD moved to ${after.head}`).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
   process.exit(r.status ?? 1);
@@ -98,12 +97,29 @@ if (command === "policy") {
   if (typeof o.cmd !== "string") lib.fail("--cmd is required: the command that ran");
   record({ tier: t, cmd: o.cmd, ...state(), env: environment(where, lib.findProject(cwd)), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(typeof o.ci === "string" && { ci: o.ci }) });
   console.log(`recorded ${o.result} ${t}${o.result === "pass" ? ". It is a note: only a pass from test-runs.mjs run is reused" : ""}`);
+} else if (command === "void") {
+  // Sets one failure aside, for a run that failed for a reason outside the code. It adds a line and changes none.
+  const failed = rows().find((x) => x.result === "fail" && runId(x) === o.run);
+  if (!failed) lib.fail(`There is no failed run ${o.run === undefined ? "named" : o.run} here. --run takes the id that policy prints on an "open failure" line.`);
+  if (typeof o.why !== "string" || !o.why.trim()) lib.fail("--why is required: what made it fail, if not the code");
+  if (rows().some((x) => x.kind === "void" && x.voids === o.run)) lib.fail(`${o.run} is already set aside.`);
+  // An agent's shell has no terminal, and says whose shell it is. This keeps an honest agent from deciding for the operator.
+  const agent = ["CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"].some((k) => process.env[k]);
+  if (agent || !process.stdin.isTTY || !process.stdout.isTTY) lib.fail(`Only the operator sets a failure aside. Nothing was recorded. Give them the reason and this line, to run in a terminal of their own:\n  ${TEST_RUNS} void --run ${o.run} --dir "${where}" --why "${o.why.replace(/["`$]/g, "'").replace(/\s+/g, " ")}"`);
+  console.log(`${failed.tier}  ${failed.cmd}\nfailed at ${failed.at} on ${failed.head}. Reason to set it aside: ${o.why}\nIt will not count as a pass. Type ${o.run} to go on:`);
+  const typed = Buffer.alloc(100);
+  if (typed.toString("utf8", 0, fs.readSync(0, typed)).trim() !== o.run) lib.fail("Not confirmed. Nothing was recorded.");
+  fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), kind: "void", voids: o.run, why: o.why.trim(), by: "operator" }) + "\n");
+  console.log(`set aside ${o.run}`);
 } else if (command === "check") {
   const t = tier();
   const now = state();
   if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
-  const { hit, why } = findPass({ rows: rows(), tree: now.tree, tier: t, project: lib.findProject(cwd), cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, lib.findProject(cwd)) });
+  const project = lib.findProject(cwd);
+  const { hit, why, failures } = judge({ rows: rows(), tree: now.tree, tier: t, project, cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, project) });
   if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
+  const red = failures.filter((f) => f.blocks);
+  if (red.length) { console.log(`MISS: ${hit.tier} passed at ${hit.at}, but ${red.map((f) => f.cmd).join(" and ")} failed on the same files. Run only what failed, then check again:\n${red.map((f) => `  ${rerun(where, project, f)}`).join("\n")}`); process.exit(1); }
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
 } else if (command === "since") {
   // What landed on this branch since the nearest full pass, which is what an integration check has to cover.
@@ -112,7 +128,10 @@ if (command === "policy") {
   const project = lib.findProject(cwd);
   const ref = (name) => [`refs/remotes/origin/${name}`, `refs/heads/${name}`].find((r) => lib.git(["rev-parse", "--verify", "-q", r], cwd) !== null);
   const landedSince = (from) => (lib.git(["log", "--first-parent", "--format=%h%x09%s", `${from}..HEAD`], cwd) || "").split("\n").filter(Boolean).map((l) => l.split("\t"));
-  const passes = [...new Map(passed().filter((x) => x.tier === "full" && x.head).map((x) => [x.head, x])).values()].slice(-50)
+  // Only a pass that policy would trust, whatever the tools were then: the question here is what landed after it.
+  const all = rows();
+  const trusted = (x) => { const { hit, failures } = judge({ rows: all, tree: x.tree, tier: "full", project, env: null }); return hit && !failures.some((f) => f.blocks) ? hit : null; };
+  const passes = [...new Map(all.filter((x) => x.tier === "full" && x.result === "pass" && x.head && !x.dirty).map((x) => [x.head, x])).values()].slice(-50).filter(trusted)
     .filter((x) => lib.git(["merge-base", "--is-ancestor", x.head, "HEAD"], cwd) !== null)
     .map((x) => ({ at: x.at, head: x.head, landed: landedSince(x.head) })).sort((a, b) => a.landed.length - b.landed.length);
   const above = project?.upstream && ref(project.upstream);
@@ -152,5 +171,5 @@ if (command === "policy") {
   if (why.size) console.log("why they ran:");
   for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
 } else {
-  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
+  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | void --run <id> --why <reason> | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
 }

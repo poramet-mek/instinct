@@ -22,7 +22,7 @@ node ../scripts/project/test-runs.mjs policy --event <event> [--from <branch>] [
 |---|---|
 | `task-start` | Before you make a branch. It names the branch to start from |
 | `task-complete` | The change is ready, before its landing |
-| `task-merge` | The task lands on trunk |
+| `task-merge` | The task lands on trunk. Also before you push commits made on trunk itself, with `--from <trunk> --to <trunk>` |
 | `pr-create`, `pr-update` | A pull request opens, or its head moves |
 | `integration` | Several landed changes meet on the gathering branch |
 | `promote` | The gathering branch goes up to `upstream` |
@@ -33,12 +33,15 @@ Do what the first line says:
 
 - `RUN <tier>`: do each `next:` line in order.
 - `REUSE <tier>`: a recorded pass still holds. Cite its line and run nothing.
+- `RECHECK <tier>`: a pass of that tier holds, but a check failed on the same files. Run only the `next:` lines, which name what failed, then ask again. Do not run the whole tier.
 - `ASK the operator`: the record lacks an answer only they can give. Ask once, and record it with the command on the `missing:` line. In `mode: auto`, park it as a gate per `park-questions.md`.
 - `NOTHING to run`: go on.
 
 Put the `not checked:` lines in your reply.
 
 When you chose the test targets yourself, pass the exact command with `--cmd`, from the folder it runs in. Without it, only the project's recorded command counts as `affected`. `full` is always the recorded command.
+
+One full pass serves the merge, the release and the deploy, while the files and the environment stay the same and no failure is open. Ask at each step, and `policy` says so.
 
 `full` comes from two places only: a step the operator listed in `full_on`, or the operator's own request. These never start one: a missing setting, the level of a task, the files it touches, the number of tasks that landed, the end of a run, and a shared trunk such as `main`.
 
@@ -64,7 +67,26 @@ The result of the **check-impact** skill names the modules for `affected`.
 
 ## Reuse a result
 
-Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> -- "<command>"`, or leave out the `--` part to run the recorded command. When the command has quotes of its own, leave out the outer ones: `-- node --test "--name=a b"`. PowerShell drops quotes inside quotes. It runs the command unchanged, times it, and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` reads those results. A pass counts again only when `run` made it, no file changed while it ran, the files, the command, the folder and the environment are the same, and no later run of it failed. A tool whose version cannot be read counts as unknown, and unknown is never the same. It survives a squash, because the files are the same. A tree with uncommitted changes never reuses one. A pass written with `record`, a CI address included, is a note and is never reused: the script did not see which commit, job and tests it covers. When CI runs the tier on this head, open its run yourself, check the commit, the job, the command and the result, and cite it in the reply in place of a local run. When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes, and how many runs repeated a command on the same files. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
+Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> -- "<command>"`, or leave out the `--` part to run the recorded command. When the command has quotes of its own, leave out the outer ones: `-- node --test "--name=a b"`. PowerShell drops quotes inside quotes. It runs the command unchanged, times it, and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` and `check` read those results.
+
+A pass counts again only when all of these hold:
+
+- `run` made it, and no file changed while it ran.
+- The files, the folder and the environment are the same. A tool whose version cannot be read counts as unknown, and unknown is never the same. A squash keeps a pass, because the files are the same. A tree with uncommitted changes never reuses one.
+- It ran the command you need: the same command, or one that has it as a step, as `npm run lint && npm test` has `npm test`. The name of a tier proves nothing. A full pass whose command does not show the `affected` command in it does not stand in for `affected`, so `policy` answers `RUN affected`. To let one full run serve both, record `full` as a chain that names the `affected` command.
+- The same check has no open failure on these files.
+
+A pass written with `record`, a CI address included, is a note and is never reused: the script did not see which commit, job and tests it covers. When CI runs the tier on this head, open its run yourself, check the commit, the job, the command and the result, and cite it in the reply in place of a local run.
+
+When a result depends on a tool's version, the project records the command that prints it with `project.mjs set --test-env "<command>"`. `test-runs.mjs stats` prints how long each tier takes, and how many runs repeated a command on the same files. `test-runs.mjs since` prints what landed since the last full pass and the files two of those changes share. Each run also notes its branch and its task, which the dashboard reads to say when the task was tested. The task is the one task file the branch adds or changes. Pass `--task <name>` when the branch touches more than one.
+
+## Open failures
+
+A recorded failure stays open for its files until the same command, in the same folder and environment, passes in a run that began after the failure. No other pass closes it: not a wider one, not another command, not one that was already running, not a typed one. Changed files are a new state and need their own run.
+
+`policy` lists each one on an `open failure:` line and says whether it blocks this step. A step that ships, and every `full`, is blocked by any open failure on its files. A task that lands on the gathering branch is blocked by its own check and by any `focused` or `affected` failure. A red `full` does not stop it, and the line still says so: copy that line into your reply. Never report work as ready to merge, release or deploy while a failure that blocks the step is open.
+
+A failure that came from outside the code, such as a dead network, can be set aside with `test-runs.mjs void --run <id> --why "<reason>"`. Only the operator does this, in a terminal of their own. Never do it for them or around the terminal check: park it as a question with the evidence and that line. Rerun the check first, since a pass closes the failure and needs no one. A failure set aside stays in the record, is still listed, and never counts as a pass.
 
 ## Flaky tests
 
