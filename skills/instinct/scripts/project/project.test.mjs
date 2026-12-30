@@ -193,7 +193,8 @@ test("last-report finds a report the operator keeps elsewhere, and names the ski
   const report = path.join(dir, "2026", "12", "week 52.docx");
   fs.writeFileSync(report, "x");
   fs.writeFileSync(path.join(dir, "2026", "12", "~$ek 52.docx"), "lock");
-  const old = new Date(Date.now() - 9 * 864e5);
+  // Half a day away from the edge, because Windows may set its clock back a second between the two readings.
+  const old = new Date(Date.now() - 9.5 * 864e5);
   fs.utimesSync(report, old, old);
   assert.match(run("worklog.mjs", ["last-report"], sibling).stdout, /week 52\.docx\s+9 days old\s+written by: \/create-x-report/);
 
