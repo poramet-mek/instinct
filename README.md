@@ -4,7 +4,7 @@
 
 skills and playbooks that make a coding agent do rigorous engineering work and show its evidence. a fork of pstack, reshaped for one team's way of working: a task file for every change, steps rated S, M or L, agents from several vendors on one team, and a worklog you can report from.
 
-เอกสารภาษาไทย: [สารบัญ](./docs/README.md) · [เริ่มต้นแบบเร็ว](./docs/guide/quick-start.md) · [ติดตั้งและตั้งค่า](./docs/guide/setup.md) · [วิธีใช้งาน](./docs/guide/usage.md) · [skill ทั้งหมด](./docs/guide/skills/README.md) · [playbook ทั้งหมด](./docs/guide/playbooks/README.md)
+เอกสารภาษาไทย: [คู่มือแบบหน้าเว็บ](./docs/guide/portal.html) (ดาวน์โหลดหรือเปิดจากเครื่อง) · [สารบัญ](./docs/README.md) · [เริ่มต้นแบบเร็ว](./docs/guide/quick-start.md) · [ติดตั้งและตั้งค่า](./docs/guide/setup.md) · [วิธีใช้งาน](./docs/guide/usage.md) · [skill ทั้งหมด](./docs/guide/skills/README.md) · [playbook ทั้งหมด](./docs/guide/playbooks/README.md)
 
 there's a growing sense that ai writes too much slop code. throughput without quality is not a goal worth having. if you want to go fast, go deep first.
 

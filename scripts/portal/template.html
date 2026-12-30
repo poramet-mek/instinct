@@ -1,0 +1,811 @@
+<!doctype html>
+<!-- docs/guide/portal.html is written by scripts/portal/build.mjs. Edit scripts/portal/ or the guide, then run it again. -->
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>คู่มือ Instinct</title>
+  <style>
+/*fonts*/
+:root {
+  --bg: #fff;
+  --panel: #f7f9fa;
+  --ink: #1b262c;
+  --muted: #56666e;
+  --line: #dfe5e8;
+  --accent: #00677a;
+  --soft: #e4f1f3;
+  --code: #17262d;
+  --code-text: #e6eef0;
+  --code-line: #2b3f48;
+  color-scheme: light;
+}
+.dark {
+  --bg: #12191d;
+  --panel: #161f24;
+  --ink: #e4ebee;
+  --muted: #9caeb6;
+  --line: #2a373e;
+  --accent: #67c7d8;
+  --soft: #1b343b;
+  --code: #0b1215;
+  --code-text: #dfe8eb;
+  --code-line: #2a3a42;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 80px;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 16px/1.75 "IBM Plex Sans Thai",
+    "Leelawadee UI",
+    sans-serif;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+b,
+th {
+  font-weight: 600;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+code,
+pre,
+.command {
+  font-family: "IBM Plex Mono", "IBM Plex Sans Thai", Consolas, monospace;
+}
+code {
+  font-size: 0.9em;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.top .brand {
+  font-weight: 600;
+  font-size: 18px;
+  color: var(--ink);
+  text-decoration: none;
+  width: 240px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  text-align: left;
+}
+.search span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.search kbd,
+.palette kbd {
+  font:
+    13px "IBM Plex Mono",
+    monospace;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 7px;
+  background: var(--bg);
+}
+.button {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  white-space: nowrap;
+}
+.button:hover,
+.search:hover {
+  border-color: var(--accent);
+}
+.gap {
+  flex: 1;
+}
+#menu,
+nav .prefix {
+  display: none;
+}
+.wrap {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  max-width: 1440px;
+  margin: auto;
+}
+nav {
+  position: sticky;
+  top: 60px;
+  height: calc(100vh - 60px);
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  padding: 20px 12px 40px 24px;
+  font-size: 15px;
+}
+nav a {
+  display: block;
+  padding: 5px 12px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.5;
+}
+nav a:hover {
+  color: var(--ink);
+  background: var(--panel);
+}
+nav a[aria-current] {
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+nav details {
+  margin-top: 4px;
+}
+nav summary {
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  border-radius: 6px;
+  list-style: none;
+  display: flex;
+}
+nav summary::-webkit-details-marker {
+  display: none;
+}
+nav summary:after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  margin: auto 4px auto auto;
+}
+nav details[open] summary:after {
+  transform: rotate(45deg);
+}
+nav details a {
+  margin-left: 10px;
+}
+nav hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 14px 12px;
+}
+main:focus-visible {
+  outline: 0;
+}
+main {
+  padding: 40px 56px 90px;
+  min-width: 0;
+}
+h1 {
+  font-size: 32px;
+  line-height: 1.35;
+}
+.lead {
+  font-size: 19px;
+  color: var(--muted);
+  max-width: 40em;
+  margin-top: 8px;
+}
+.crumb {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.crumb a {
+  color: inherit;
+}
+.command {
+  color: var(--accent);
+  font-size: 16px;
+  margin-top: 4px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 56px;
+  margin-top: 32px;
+}
+.about h2 {
+  font-size: 20px;
+  margin: 32px 0 6px;
+}
+.about h2:first-child {
+  margin-top: 0;
+}
+.about ol,
+.about ul {
+  padding-left: 1.4em;
+}
+.about li {
+  margin: 4px 0;
+}
+.side {
+  position: sticky;
+  top: 92px;
+  align-self: start;
+}
+.code {
+  background: var(--code);
+  color: var(--code-text);
+  border: 1px solid var(--code-line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+.code .head {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--code-line);
+  font-size: 14px;
+}
+.code pre {
+  margin: 0;
+  padding: 16px;
+  font-size: 15px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.copy {
+  min-height: 40px;
+  margin: 0 16px 16px;
+  padding: 4px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: #e6eef0;
+  color: #17262d;
+  font-weight: 600;
+}
+.copy:hover {
+  background: #fff;
+}
+.copy.done {
+  background: #8fdcb4;
+}
+.instead {
+  border-left: 3px solid var(--accent);
+  padding: 2px 0 2px 16px;
+  margin-top: 20px;
+  font-size: 15px;
+}
+.instead p {
+  color: var(--muted);
+}
+.neighbors {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  margin-top: 56px;
+  padding-top: 20px;
+}
+.neighbors small {
+  display: block;
+  color: var(--muted);
+}
+.neighbors .next {
+  text-align: right;
+  margin-left: auto;
+}
+.list {
+  margin-top: 36px;
+}
+.list h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto;
+  gap: 24px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.row {
+  position: relative;
+}
+.row a {
+  display: block;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--accent);
+}
+.row .command {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.row p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.row a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.row:hover a {
+  text-decoration: underline;
+}
+.row-copy {
+  position: relative;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+}
+.row-copy:hover {
+  border-color: var(--accent);
+}
+.row-copy.done {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.start {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 30px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.start a {
+  padding: 18px 22px;
+  color: inherit;
+  text-decoration: none;
+}
+.start a + a {
+  border-left: 1px solid var(--line);
+}
+.start b {
+  color: var(--accent);
+  display: block;
+}
+.start a:hover b {
+  text-decoration: underline;
+}
+.start span {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+  display: block;
+}
+.article {
+  max-width: 780px;
+  margin-top: 20px;
+}
+.article > * {
+  margin-top: 14px;
+}
+.article h2 {
+  font-size: 24px;
+  margin-top: 44px;
+}
+.article h3 {
+  font-size: 18px;
+  margin-top: 28px;
+}
+.article ul,
+.article ol {
+  padding-left: 1.4em;
+}
+.table {
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  font-size: 15px;
+  width: 100%;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+dialog {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  width: min(640px, calc(100vw - 24px));
+  margin-top: 10vh;
+  box-shadow: 0 24px 70px #0006;
+}
+dialog::backdrop {
+  background: #0a141999;
+}
+.palette input {
+  width: 100%;
+  height: 58px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  padding: 0 20px;
+  outline: 0;
+}
+.palette input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.palette ul {
+  list-style: none;
+  padding: 8px;
+  max-height: 55vh;
+  overflow: auto;
+}
+.palette li {
+  padding: 9px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.palette li[aria-selected="true"] {
+  background: var(--soft);
+}
+.palette li span {
+  color: var(--muted);
+  font-size: 15px;
+  display: block;
+}
+.palette li .command {
+  display: inline;
+  font-size: 13px;
+  margin-left: 8px;
+}
+.palette footer {
+  border-top: 1px solid var(--line);
+  padding: 8px 20px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.hidden-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 1100px) {
+  .columns {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .side {
+    position: static;
+    order: -1;
+  }
+  main {
+    padding: 32px 32px 70px;
+  }
+}
+@media (max-width: 800px) {
+  .top {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .top .brand,
+  .search kbd,
+  .gap,
+  .top .prefix {
+    display: none;
+  }
+  nav .prefix {
+    display: block;
+    margin: 0 12px 14px;
+  }
+  .search {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+  }
+  .button {
+    height: 44px;
+  }
+  #menu {
+    display: block;
+  }
+  .wrap {
+    display: block;
+  }
+  nav {
+    display: none;
+    position: fixed;
+    inset: 60px 0 0;
+    height: auto;
+    background: var(--bg);
+    z-index: 4;
+    border: 0;
+    font-size: 16px;
+  }
+  nav a,
+  nav summary {
+    padding: 9px 12px;
+  }
+  body.menu-open nav {
+    display: block;
+  }
+  body.menu-open {
+    overflow: hidden;
+  }
+  main {
+    padding: 24px 16px 60px;
+  }
+  h1 {
+    font-size: 26px;
+  }
+  .lead {
+    font-size: 17px;
+  }
+  .start {
+    grid-template-columns: 1fr;
+  }
+  .start a + a {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .row {
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+  }
+  .row p {
+    grid-column: 1;
+    font-size: 15px;
+  }
+  .row .row-copy {
+    grid-column: 2;
+    grid-row: 1/3;
+    height: 44px;
+  }
+  .copy {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  nav summary:after {
+    transition: transform 150ms;
+  }
+}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <button class="button" id="menu" aria-expanded="false" aria-controls="nav">เมนู</button>
+    <a class="brand" href="#/">คู่มือ Instinct</a>
+    <button class="search" id="open-search"><span>ค้นหาสิ่งที่อยากทำ</span><kbd>/</kbd></button>
+    <span class="gap"></span>
+    <button class="button prefix" title="เปลี่ยนรูปแบบคำสั่งให้ตรงกับวิธีติดตั้ง"></button>
+    <button class="button" id="theme"></button>
+  </header>
+  <div class="wrap">
+    <nav id="nav" aria-label="สารบัญ"></nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <dialog class="palette" id="palette" aria-label="ค้นหา">
+    <input id="query" role="combobox" aria-expanded="true" aria-controls="results" aria-label="ค้นหาสกิล" placeholder="เช่น แก้บั๊ก หรือ รายงาน" autocomplete="off">
+    <ul id="results" role="listbox"></ul>
+    <footer>ลูกศรขึ้นลงเพื่อเลือก Enter เพื่อเปิด Esc เพื่อปิด</footer>
+  </dialog>
+  <div class="hidden-text" id="status" aria-live="polite"></div>
+  <script type="application/json" id="data">/*data*/</script>
+  <script>
+    const { sections, skills, examples, articles } = JSON.parse(document.getElementById("data").textContent);
+    const $ = (selector) => document.querySelector(selector);
+    const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
+    const byName = (name) => skills.find((s) => s.name === name);
+    const inSection = (id) => skills.filter((s) => s.section === id);
+    const isRule = (s) => s.section === "07";
+    // Some browsers refuse storage to a page opened from a file. The page then forgets the choice and still works.
+    const saved = {
+      get(key) { try { return localStorage.getItem(`instinct-portal-${key}`); } catch { return null; } },
+      set(key, value) { try { localStorage.setItem(`instinct-portal-${key}`, value); } catch { /* not kept */ } },
+    };
+    let dark = saved.get("theme") ? saved.get("theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    // A plugin in Claude Code has its skills as /instinct:<name>. Copied skills are /<name>.
+    let asPlugin = saved.get("prefix") === "plugin";
+    const command = (text) => (asPlugin ? text.replace(/^\/(?!instinct:)/, "/instinct:") : text);
+    const callName = (s) => (isRule(s) ? s.name.replace("principle-", "") : command(`/${s.name}`));
+
+    const codeBlock = (text, label) => `<div class="code"><div class="head">${label}</div><pre>${escape(command(text))}</pre><button class="copy" data-copy>คัดลอก</button></div>`;
+    const row = (s) => `<div class="row"><div><a href="#/s/${s.name}">${escape(s.title)}</a><span class="command">${callName(s)}</span></div>
+      <p>${escape(s.summary)}</p><button class="row-copy" data-prompt="${s.name}" aria-label="คัดลอกคำสั่งตัวอย่าง: ${escape(s.title)}">คัดลอก</button></div>`;
+    const list = (id) => inSection(id).map(row).join("");
+
+    function homePage() {
+      return `<h1>คู่มือ Instinct</h1><p class="lead">เลือกสิ่งที่อยากทำ คัดลอกคำสั่งตัวอย่าง แล้วเปลี่ยนรายละเอียดเป็นงานของคุณ</p>
+        <div class="start"><a href="#/start"><b>เพิ่งเริ่มใช้</b><span>ติดตั้งจนถึงสั่งงานแรกใน 4 ขั้น</span></a>
+        <a href="#/s/instinct"><b>มีงานให้ทำเลย</b><span>บอกเป้าหมาย แล้วให้ agent เลือกวิธีเอง</span></a>
+        <a href="#/s/instinct-help"><b>ไม่รู้จะใช้ตัวไหน</b><span>เล่าสิ่งที่เจอ แล้วให้มันแนะนำ</span></a></div>
+        ${Object.keys(sections).sort().filter((id) => id !== "07").map((id) => `<section class="list"><h2>${sections[id]}</h2>${list(id)}</section>`).join("")}`;
+    }
+    function sectionPage(id) {
+      const lead = id === "07" ? "ปกติ agent หยิบมาใช้เอง คุณพูดกลางงานเพื่อเตือนหรือเปลี่ยนทิศได้" : `มี ${inSection(id).length} สกิล กดชื่อเพื่ออ่านรายละเอียด`;
+      return `<h1>${sections[id]}</h1><p class="lead">${lead}</p><section class="list">${list(id)}</section>`;
+    }
+    function skillPage(s) {
+      const near = inSection(s.section), at = near.indexOf(s), other = s.see && byName(s.see.skill);
+      const steps = s.steps.length > 1 ? `<ol>${s.steps.map((t) => `<li>${escape(t)}</li>`).join("")}</ol>` : `<p>${escape(s.steps[0] || "")}</p>`;
+      const neighbor = (n, label) => (n ? `<a href="#/s/${n.name}"${label === "ถัดไป" ? ' class="next"' : ""}><small>${label}</small>${escape(n.title)}</a>` : "");
+      return `<p class="crumb"><a href="#/c/${s.section}">${sections[s.section]}</a></p><h1>${escape(s.title)}</h1><p class="command">${callName(s)}</p><p class="lead">${escape(s.summary)}</p>
+        <div class="columns"><div class="about"><h2>ใช้ตอนไหน</h2><p>${escape(s.when)}</p>
+        ${s.get ? `<h2>ได้อะไรกลับมา</h2><p>${escape(s.get)}</p>` : ""}${s.steps.length ? `<h2>agent ทำอะไรบ้าง</h2>${steps}` : ""}</div>
+        <aside class="side">${codeBlock(s.prompt, isRule(s) ? "พูดกลางงานแบบนี้" : "คำสั่งตัวอย่าง")}
+        ${other ? `<div class="instead"><b>อาจตรงกว่า ถ้า</b><p>${escape(s.see.if)}</p><a href="#/s/${other.name}">${escape(other.title)}</a></div>` : ""}</aside></div>
+        <div class="neighbors">${neighbor(near[at - 1], "ก่อนหน้า")}${neighbor(near[at + 1], "ถัดไป")}</div>`;
+    }
+    function examplePage(e) {
+      return `<p class="crumb">ตัวอย่างงาน</p><h1>${escape(e.label)}</h1><p class="lead">${escape(e.title)}</p><div class="article">
+        <p>คัดลอกข้อความนี้ไปเริ่มงาน แล้วเปลี่ยนรายละเอียดเป็นของคุณ</p>${codeBlock(e.prompt, "คำสั่งเริ่มงาน")}
+        <p><a href="${e.file}">อ่านตัวอย่างฉบับเต็ม พร้อมแผนทดสอบ (ไฟล์ Markdown)</a></p></div>`;
+    }
+    const articlePage = (a) => `<h1>${escape(a.title)}</h1><div class="article">${a.html}</div>`;
+
+    function page() {
+      const [kind, id] = location.hash.slice(2).split("/");
+      if (kind === "s" && byName(id)) return { html: skillPage(byName(id)), section: byName(id).section };
+      if (kind === "c" && Object.hasOwn(sections, id)) return { html: sectionPage(id), section: id };
+      if (kind === "q" && examples.some((e) => e.id === id)) return { html: examplePage(examples.find((e) => e.id === id)), section: "q" };
+      if (Object.hasOwn(articles, kind)) return { html: articlePage(articles[kind]) };
+      return { html: homePage(), home: true };
+    }
+    function drawNav(here, open) {
+      const link = (to, label) => `<a href="${to}"${to === here ? ' aria-current="page"' : ""}>${escape(label)}</a>`;
+      const group = (id, label, links) => `<details${id === open ? " open" : ""}><summary>${label}</summary>${links.join("")}</details>`;
+      const scroll = $("#nav").scrollTop;
+      $("#nav").innerHTML = `<button class="button prefix"></button>${link("#/", "หน้าแรก")}${Object.entries(articles).map(([id, a]) => link(`#/${id}`, a.title)).join("")}<hr>
+        ${Object.keys(sections).sort().map((id) => group(id, sections[id], [link(`#/c/${id}`, "ดูทั้งหมด"), ...inSection(id).map((s) => link(`#/s/${s.name}`, s.title))])).join("")}<hr>
+        ${group("q", "ตัวอย่างงาน", examples.map((e) => link(`#/q/${e.id}`, e.label)))}`;
+      $("#nav").scrollTop = scroll;
+    }
+    function draw() {
+      const { html, section, home } = page();
+      $("#main").innerHTML = html;
+      drawNav(home ? "#/" : location.hash, section);
+      document.title = home ? "คู่มือ Instinct" : `${$("#main h1").textContent} | คู่มือ Instinct`;
+      drawSettings();
+    }
+    function drawSettings() {
+      document.documentElement.classList.toggle("dark", dark);
+      $("#theme").textContent = dark ? "โหมดสว่าง" : "โหมดมืด";
+      for (const b of document.querySelectorAll(".prefix")) b.textContent = asPlugin ? "คำสั่ง: /instinct:ชื่อ" : "คำสั่ง: /ชื่อ";
+    }
+    function showMenu(open) {
+      document.body.classList.toggle("menu-open", open);
+      $("#menu").setAttribute("aria-expanded", open);
+      $("#menu").textContent = open ? "ปิด" : "เมนู";
+    }
+
+    async function copy(text, button, source) {
+      if (button.dataset.label) return;
+      button.dataset.label = button.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = $("#status").textContent = "คัดลอกแล้ว";
+        button.classList.add("done");
+      } catch {
+        if (source) getSelection().selectAllChildren(source);
+        button.textContent = $("#status").textContent = source ? "กด Ctrl+C" : "คัดลอกไม่ได้";
+      }
+      setTimeout(() => { button.textContent = button.dataset.label; delete button.dataset.label; button.classList.remove("done"); $("#status").textContent = ""; }, 1600);
+    }
+
+    let found = [], chosen = 0;
+    function search() {
+      const query = $("#query").value.trim().toLowerCase(), words = query.split(/\s+/);
+      const text = (s) => [s.name, s.title, s.summary, s.when, s.get, s.search].join(" ").toLowerCase();
+      // A name comes first, then the words people use for it. Rules come after skills.
+      const score = (s) => (isRule(s) ? 0 : 5) + (`${s.title} ${s.name}`.toLowerCase().includes(query) ? 4 : 0) + (s.search?.toLowerCase().includes(query) ? 2 : 0);
+      found = query ? skills.filter((s) => words.every((w) => text(s).includes(w))).sort((a, b) => score(b) - score(a))
+        : ["instinct", "instinct-help", "prove-change", "write-spec", "log-work"].map(byName).filter(Boolean);
+      chosen = 0;
+      drawResults();
+    }
+    function drawResults() {
+      $("#results").innerHTML = found.map((s, i) => `<li role="option" id="result-${i}" data-index="${i}" aria-selected="${i === chosen}"><b>${escape(s.title)}</b><span class="command">${callName(s)}</span><span>${escape(s.summary)}</span></li>`).join("")
+        || '<li role="option" id="result-0" data-index="0" aria-selected="true"><b>ไม่พบสกิลที่ตรง</b><span>ลองคำสั้นลง เช่น "บั๊ก" หรือกด Enter เพื่อดูวิธีถามว่าควรใช้สกิลไหน</span></li>';
+      $("#query").setAttribute("aria-activedescendant", `result-${chosen}`);
+      $(`#result-${chosen}`).scrollIntoView({ block: "nearest" });
+    }
+    function openResult() {
+      $("#palette").close();
+      location.hash = `#/s/${(found[chosen] || byName("instinct-help")).name}`;
+    }
+    function openSearch() {
+      $("#query").value = "";
+      search();
+      $("#palette").showModal();
+      $("#query").focus();
+    }
+
+    document.addEventListener("click", (event) => {
+      const result = event.target.closest("#results li"), button = event.target.closest("button");
+      if (result) { chosen = Number(result.dataset.index); openResult(); }
+      else if (event.target.id === "palette") $("#palette").close();
+      else if (event.target.closest("#nav a")) showMenu(false);
+      else if (!button) return;
+      else if (button.id === "open-search") openSearch();
+      else if (button.id === "menu") showMenu(!document.body.classList.contains("menu-open"));
+      else if (button.id === "theme") { dark = !dark; saved.set("theme", dark ? "dark" : "light"); drawSettings(); }
+      else if (button.classList.contains("prefix")) { asPlugin = !asPlugin; saved.set("prefix", asPlugin ? "plugin" : "copied"); draw(); }
+      else if (button.dataset.prompt) copy(command(byName(button.dataset.prompt).prompt), button);
+      else if ("copy" in button.dataset) { const source = button.parentNode.querySelector("pre"); copy(source.textContent, button, source); }
+    });
+    document.addEventListener("keydown", (event) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if ($("#palette").open) {
+        if (step) { event.preventDefault(); if (found.length) { chosen = (chosen + step + found.length) % found.length; drawResults(); } }
+        else if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); openResult(); }
+      } else if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); openSearch(); }
+    });
+    $("#query").addEventListener("input", search);
+    addEventListener("hashchange", () => { showMenu(false); draw(); scrollTo(0, 0); $("#main").focus({ preventScroll: true }); });
+    draw();
+  </script>
+</body>
+</html>

@@ -17,7 +17,7 @@ Here's what you'll learn:
 11. [Project records, docs, worklog, and reports](./11-project-records.md). `/setup-project`, where each doc lives, test tiers, `/log-work`, and `/write-report`. This page is in Thai.
 12. [Evidence, installs, and numbers](./evidence.md). Which finished work is proven, which agents run which build, and what the numbers rest on. This page is in Thai.
 
-New here and reading Thai? Start with the [quick start](./quick-start.md), [setup](./setup.md), and [usage](./usage.md) pages, and the references for [every skill](./skills/README.md) and [every playbook](./playbooks/README.md).
+New here and reading Thai? Open [`portal.html`](./portal.html) in a browser: every skill in plain words, with search and prompts to copy, and it works offline. Or start with the [quick start](./quick-start.md), [setup](./setup.md), and [usage](./usage.md) pages, and the references for [every skill](./skills/README.md) and [every playbook](./playbooks/README.md).
 
 Read the pages in order the first time. After that, each page stands alone.
 

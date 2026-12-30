@@ -5,6 +5,7 @@ Written by `docs-check.mjs index` from the task files. Do not edit by hand.
 | Task | Goal | Ticket | Status |
 |---|---|---|---|
 | [detached-pull-request-target](detached-pull-request-target.md) | decide whether `pr-create` and `pr-update` from a commit on no branch ask for the branch when `upstream` is `none`, as they do for the branch by its name. | NO-TICKET | open |
+| [docs-portal](docs-portal.md) | the owner opens one page, finds the skill for what they want to do in plain Thai, and copies a prompt, without keeping a second set of documents by hand. | NO-TICKET | in progress |
 | [evidence-observability](evidence-observability.md) | the owner opens one page and sees which finished work is proven, which is only reported, which agents run which build, and what the plugin saves, without reading a chat. | NO-TICKET | in progress |
 | [reference-parity-verification](reference-parity-verification.md) | when the user wants the project to match a mockup or reference, the generated verification skill compares deeply: each control's look, assets (images, icons, logos), states, where a press leads, the transition animation, and what comes next. Structure plus "every button clicks" is no longer a pass. | NO-TICKET | in progress |
 | [workflow-effectiveness](workflow-effectiveness.md) | Instinct workflow effectiveness | NO-TICKET | in progress |
