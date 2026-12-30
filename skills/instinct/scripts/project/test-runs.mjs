@@ -199,6 +199,10 @@ if (command === "policy") {
   const cut = new Map();
   for (const x of rows()) if (!x.kind && ["timeout", "cancelled", "interrupted", "error"].includes(x.result)) cut.set(x.result, (cut.get(x.result) || 0) + 1);
   if (cut.size) console.log(`did not end by themselves: ${[...cut].map(([result, n]) => `${n} ${result}`).join(", ")}`);
+  const at = (list, p) => list.sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
+  const waits = rows().filter((x) => !x.kind && x.queued > 0).map((x) => x.queued), swept = rows().filter((x) => x.kind === "cleanup");
+  if (waits.length) console.log(`waited before they started: ${waits.length} run${waits.length > 1 ? "s" : ""}, median ${at(waits, 0.5)}s, 9 of 10 within ${at(waits, 0.9)}s`);
+  if (swept.length) console.log(`stopped by the runner: ${swept.length}, and cleaning up took ${at(swept.map((x) => x.took), 0.5)}s in the middle. ${["done", "partial", "unknown"].map((s) => `${swept.filter((x) => x.state === s).length} ${s}`).join(", ")}`);
   const shared = rows().filter((x) => x.kind === "shared"), sum = (key) => Math.round(shared.reduce((n, x) => n + (x[key] || 0), 0));
   if (shared.length) console.log(`shared: ${shared.length} asked for a test that was already running and took its result. They waited ${sum("waited")}s in all, and running it themselves would have taken about ${sum("spared")}s`);
   if (why.size) console.log("why they ran:");

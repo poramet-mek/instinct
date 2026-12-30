@@ -42,7 +42,7 @@ Ask in one round. Number each question, give the choices, and give your recommen
 - **Period report.** Ask only when the *user skill folder* holds a skill that writes this operator's report, or the operator names one. Record that skill and the folder the reports are in. Without it, **write-report** is suggested for a report that exists elsewhere.
 - **Doc places.** For each type, the folder found, or the default that gets created on first need.
 - **Other folders.** For each folder with no type, what it holds and when an agent should read it.
-- **Test commands.** The command for `focused`, `affected`, and `full`, per `../instinct/references/test-scope.md`. Leave a tier unrecorded when nobody knows its command. Never guess one.
+- **Test commands.** The command for `focused`, `affected`, and `full`, per `../instinct/references/test-scope.md`. Leave a tier unrecorded when nobody knows its command. Never guess one. A tier that opens many browsers or fills the computer gets `--weight <tier>=whole`, so that it runs alone, and one that is known to need more than 60 minutes gets `--timeout <tier>=<minutes>`. Record either only with a reason the operator confirmed.
 
 When the session cannot ask, record what step 1 found except the branch settings, leave the rest unrecorded, and say which answers are missing.
 

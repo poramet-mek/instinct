@@ -85,6 +85,7 @@ Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> 
 A pass counts again only when all of these hold:
 
 - `run` made it, and no file changed while it ran.
+- Its files were those of the commit by content, not only by `git status`, and none was left out by a sparse checkout. A pass that an older runner recorded does not show that, so it needs one new run.
 - The files, the folder and the environment are the same. A tool whose version cannot be read counts as unknown, and unknown is never the same. A squash keeps a pass, because the files are the same. A tree with uncommitted changes never reuses one.
 - Its tier is the one needed or a wider one. A narrower run never stands in for a wider one, even with the same command.
 - It ran the command you need: the same command, or a `&&` chain that has it as a step, as `npm run lint && npm test` has `npm test`. Each step has to start with a known test, lint or build program, such as `npm` or `pytest`. Any other shell sign makes the chain prove nothing. The name of a tier proves nothing. A full pass whose command does not show the `affected` command in it does not stand in for `affected`, so `policy` answers `RUN affected`. To let one full run serve both, record `full` as a chain that names the `affected` command.
@@ -101,6 +102,20 @@ A recorded failure stays open for its files until the same command passes in a r
 `policy` lists each one on an `open failure:` line and says whether it blocks this step. A step that ships, and every `full`, is blocked by any open failure on its files. A task that lands on the gathering branch is blocked by its own check and by any `focused` or `affected` failure. A red `full` does not stop it, and the line still says so: copy that line into your reply. Never report work as ready to merge, release or deploy while a failure that blocks the step is open.
 
 A failure that came from outside the code, such as a dead network, can be set aside with `test-runs.mjs void --run <id> --why "<reason>"`. Only the operator does this, in a terminal of their own. Never do it for them or around the terminal check: park it as a question with the evidence and that line. Rerun the check first, since a pass closes the failure and needs no one. A failure set aside stays in the record, is still listed, and never counts as a pass.
+
+## While it runs
+
+Read the source or the docs of a script you do not know before you try it, also with `--help`: some start the work anyway. Give a run that takes minutes to your shell as a background command, because the shell has a limit of its own. Start no second copy of a run that is on its way, and never raise the number of workers or browsers without a measured reason.
+
+| The run says | Exit | What it means and what to do |
+|---|---|---|
+| `WAITING`, `QUEUED` | | It starts or answers by itself. Let it wait, or do other work |
+| `SHARED PASS`, `SHARED FAIL` | As the run | Another agent's run of the same test on the same committed files answered. Use it as your own. `--fresh` runs it anyway |
+| `TIMEOUT` | 124 | It was stopped at its limit, and stands in the way as a failure does. Find out what it waits for before any rerun. Raise `--timeout` only for a suite that is known to need longer |
+| `CANCELLED`, `INTERRUPTED`, `ERROR` | 130, 137, 125 | It did not finish, so report that check as not done |
+| `BUSY` | 75 | It never started. Try later, or do `focused` work first. Never go around the runner to get past it |
+
+After a stop, read the `processes:` line. Name what would not stop or could not be told in your reply, and end only a process that you started. The word decides and not the number, since a test may exit with 124 by itself. Heavy runs of all projects take turns, and that counts runs, not what a script opens. To write or change a browser test, read [`browser-tests.md`](browser-tests.md).
 
 ## Flaky tests
 
