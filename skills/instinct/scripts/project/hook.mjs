@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { note, seen, who } from "./activity.mjs";
 import * as lib from "./lib.mjs";
 import { summary, TEST_RUNS } from "./policy.mjs";
 import { taskRows } from "./docs-check.mjs";
@@ -50,7 +51,7 @@ export function brief(cwd, env = process.env) {
   if (project.read?.length) lines.push(`also read: ${project.read.map((r) => `${r.path} (${r.what})`).join(", ")}`);
   lines.push(`tests: ${lib.TIERS.map((tier) => `${tier} = ${project.tests?.[tier] || "not recorded"}`).join(", ")}. Run every one through ${TEST_RUNS} run --tier <tier>, which runs the recorded command, or add -- "<command>" for another. It keeps the result, so nobody repeats it, and waits when the same test or too many heavy ones already run. Run one that takes minutes as a background command. Give an agent you start that line, not the bare command.`);
   const last = lastEntry(project, env);
-  lines.push(`worklog: before the reply that ends a piece of work, add one entry for it with ${tool("worklog.mjs")} add --kind done --text "<what changed for the user, and how far it got>", as ${path.posix.join(here, "../../../log-work/SKILL.md")} says. The operator's reports are written from these entries, not from commits. A worker leaves this to its lead. Last entry: ${last ? lib.day(new Date(last.ts)) : "none yet"}.`);
+  lines.push(`worklog: before the reply that ends a piece of work, add one entry for it with ${tool("worklog.mjs")} add --kind done --text "<what changed for the user, and how far it got>" --work <bug|feature|ui|docs|investigation|decision|other> --evidence <commit> --evidence <run id or file> [--task <task file name>], as ${path.posix.join(here, "../../../log-work/SKILL.md")} says. The operator's reports are written from these entries, not from commits. Without --evidence the owner sees the work as reported and not as proven: name the commit, and the id that test-runs.mjs run printed. A worker leaves this to its lead. Last entry: ${last ? lib.day(new Date(last.ts)) : "none yet"}.`);
   const open = taskRows(root, map.task).filter((t) => OPEN.includes(t.status));
   if (open.length) {
     lines.push("open tasks:");
@@ -74,6 +75,12 @@ if (lib.isMain(import.meta.url)) {
     const input = JSON.parse(fs.readFileSync(0, "utf8"));
     const cwd = input.cwd || process.cwd();
     const text = input.hook_event_name === "SubagentStart" ? subagentBrief(cwd, input.agent_type) : input.agent_id ? null : brief(cwd);
+    const sub = input.hook_event_name === "SubagentStart";
+    seen(sub ? "project-subagent" : "project-session");
+    if (text) {
+      const { name, group } = lib.findProject(cwd);
+      note({ kind: sub ? "subagent" : "session", project: name, group, ...who(), harness: "claude", session: input.session_id || null, ...(sub && { agent: input.agent_type || null }) });
+    }
     if (text) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name || "SessionStart", additionalContext: text } }));
   } catch (err) {
     console.log(JSON.stringify({ systemMessage: `instinct project hook skipped: ${err.message}` }));

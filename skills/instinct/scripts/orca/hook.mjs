@@ -4,9 +4,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { seen } from "../project/activity.mjs";
 import * as lib from "./lib.mjs";
 
 const GUARDED = new Set(["", "general-purpose", "claude", "poteto-agent", "instinct:poteto-agent"]);
+// The names of these hooks in health.mjs.
+const SEEN = { UserPromptSubmit: "orca-prompt", SessionStart: "orca-compact", PreToolUse: "orca-agent" };
 const WORKER_PROMPT = /^\s*You are working inside Orca\b[\s\S]{0,400}?\btask_[0-9a-z]+/i;
 
 const field = (text, name) => text.match(new RegExp(`^${name}:[ \\t]*(\\S.*)$`, "im"))?.[1].trim();
@@ -46,6 +49,7 @@ function guard(input, roles) {
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
   const event = input.hook_event_name;
+  if (SEEN[event]) seen(SEEN[event]);
   const { roles } = lib.loadConfig(undefined, process.env, undefined, input.cwd);
   if (!lib.hasOrcaSeats(roles) || input.agent_id) return;
   const out = (fields, extra = {}) => console.log(JSON.stringify({ ...extra, hookSpecificOutput: { hookEventName: event, ...fields } }));

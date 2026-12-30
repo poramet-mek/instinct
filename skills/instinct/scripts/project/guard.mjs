@@ -278,6 +278,8 @@ if (lib.isMain(import.meta.url) && process.argv[2]) {
 } else if (lib.isMain(import.meta.url)) {
   try {
     const input = JSON.parse(fs.readFileSync(0, "utf8"));
+    // Not at the top: "install" copies this file and lib.mjs alone into a repository, for the hooks of git.
+    (await import("./activity.mjs")).seen("trunk-guard");
     const command = input.tool_input?.command;
     const reason = typeof command === "string" ? verdict(command, input.cwd || process.cwd()) : null;
     if (reason) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `instinct guard: ${reason}` } }));
