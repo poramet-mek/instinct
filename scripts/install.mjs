@@ -33,7 +33,9 @@ class Stop extends Error { constructor(why, after = "Nothing was changed.") { su
 function parseArgs(argv) {
   const opts = { scope: "project", dir: process.cwd(), skills: null, uninstall: false, dryRun: false };
   const rest = [];
-  const value = (i) => { if (argv[i + 1] === undefined || argv[i + 1].startsWith("--")) usage(1, `${argv[i]} needs a value`); return argv[i + 1]; };
+  if (argv.some((a) => a === "-h" || a === "--help")) usage(0);
+  // A word that looks like an option is never a value. A folder whose name starts with a dash is given as ./-name.
+  const value = (i) => { if (argv[i + 1] === undefined || /^-(-|(?!\.?\d)[!-~]\S*\s*$)/.test(argv[i + 1])) usage(1, `${argv[i]} needs a value${argv[i + 1] ? `, and ${argv[i + 1]} looks like an option` : ""}`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--scope") opts.scope = value(i++);
@@ -41,7 +43,6 @@ function parseArgs(argv) {
     else if (a === "--skills") opts.skills = [...new Set(value(i++).split(",").map((s) => s.trim()).filter(Boolean))];
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--dry-run") opts.dryRun = true;
-    else if (a === "-h" || a === "--help") usage(0);
     else if (a.startsWith("-")) usage(1, `unknown option ${a}`);
     else rest.push(a);
   }

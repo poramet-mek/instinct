@@ -685,3 +685,30 @@ test("a run of the version before, cut short with node_modules taken away, is fi
     assert.ok(!fs.existsSync(work));
   }
 });
+
+test("an option is never taken as the value of the one before it, and nothing is installed", () => {
+  const at = place("options"), before = () => tree(tmp);
+  fs.mkdirSync(at);
+  const try1 = (args) => { const was = before(), r = spawnSync(process.execPath, [path.join(src, "scripts/install.mjs"), ...args], { cwd: at, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } }); assert.deepEqual(before(), was, `${args.join(" ")} changed files`); return r; };
+  for (const key of ["--dir", "--scope", "--skills"]) {
+    for (const word of ["-h", "--help"]) {
+      const r = try1(["claude", key, word]);
+      assert.deepEqual([r.status, r.stdout.startsWith("Usage:")], [0, true], `${key} ${word}`);
+    }
+    for (const word of ["-x", "--unknown", "--dry-run"]) {
+      const r = try1(["claude", key, word]);
+      assert.equal(r.status, 1, `${key} ${word}`);
+      assert.match(r.stderr, new RegExp(`${key} needs a value, and ${word} looks like an option`));
+    }
+    assert.match(try1(["claude", key]).stderr, new RegExp(`${key} needs a value`));
+  }
+  assert.equal(try1(["claude", "--unknown", "-h"]).status, 0, "help comes before every complaint");
+  assert.equal(try1(["claude", "-x"]).status, 1);
+  // What was right stays right, with a folder that starts with a dash too.
+  for (const dir of ["plain", "with space", "./-h", "-1", "- text", "ไทย"]) {
+    fs.mkdirSync(path.join(at, dir));
+    const r = spawnSync(process.execPath, [path.join(src, "scripts/install.mjs"), "claude", "--scope", "project", "--skills", "one", "--dir", dir], { cwd: at, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(fs.readdirSync(path.join(at, dir)).length, dir);
+  }
+});
