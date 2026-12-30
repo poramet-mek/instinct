@@ -6,6 +6,7 @@ import path from "node:path";
 import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
 import { badRule, branchExists, config, suggest, summary } from "./policy.mjs";
+import { limitText, minutes, MINUTES_ARE } from "./runner.mjs";
 
 const SKIP = new Set(["node_modules", ".git", "build", "dist", "out", "target", "vendor", ".dart_tool", ".gradle", ".idea", ".vscode", "Pods", ".next", "coverage", ".venv", "venv", "__pycache__", ".scratch", "images", "assets"]);
 const DOC_ROOTS = /^(docs?|documentation|\.docs)$/i;
@@ -134,7 +135,7 @@ function show(o) {
   }
   if (found.rules.length) console.log(`rules files: ${found.rules.join(", ")}`);
   console.log("tests:");
-  for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}`);
+  for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}${project.runner?.minutes?.[tier] === undefined ? "" : `   (limit: ${limitText(project, tier)})`}`);
   const live = lib.liveOrder(project);
   if (live) console.log(`operator's order: ${live.what}, until ${new Date(live.until).toTimeString().slice(0, 5)}: "${live.quote}"`);
   if (project.report) console.log(`period report: ${project.report.skill ? `written by /${project.report.skill}` : "write-report"}${project.report.dir ? `, kept in ${project.report.dir}` : ""}`);
@@ -237,6 +238,13 @@ function set(o) {
     rec.tests ||= {};
     if (command) rec.tests[tier] = command; else delete rec.tests[tier];
   }
+  // Minutes that one run of a tier may take, none for no limit, or default to forget the answer.
+  for (const [tier, value] of pairs(o.timeout, "timeout")) {
+    if (!lib.TIERS.includes(tier) || (value !== "default" && minutes(value) === undefined)) lib.misuse(`--timeout takes <tier>=<minutes>: a tier is one of ${lib.TIERS.join(", ")}, and the rest is ${MINUTES_ARE}, or default. Got "${tier}=${value}". Nothing was done.`);
+    const own = { ...rec.runner?.minutes, [tier]: value === "default" ? undefined : minutes(value) ?? "none" };
+    if (Object.values(own).every((x) => x === undefined)) delete rec.runner?.minutes; else rec.runner = { ...rec.runner, minutes: own };
+  }
+  if (rec.runner && !Object.keys(rec.runner).length) delete rec.runner;
   for (const [place, what] of pairs(o.read, "read")) {
     rec.read = (rec.read || []).filter((x) => x.path !== place);
     if (what) rec.read.push({ path: place.replace(/\\/g, "/"), what });
@@ -317,15 +325,15 @@ if (lib.isMain(import.meta.url)) {
   set --name <n> [--group <g>] [--tracker ${lib.TRACKERS.join("|")}] [--lang ${lib.LANGS.join("|")}] [--mode ${lib.MODES.join("|")}] [--land ${lib.LANDS.join("|")}]
       [--trunk <branch>] [--upstream <branch>|none] [--release <branch>|none] [--full-on <from:to,release,deploy>|none] [--test-env <command>]...
       [--forge ${lib.FORGES.join("|")}|auto] [--pr ${lib.PR_POLICIES.join("|")}] [--merge-method ${lib.MERGE_METHODS.join("|")}] [--reviewers <a,b>]
-      [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--read <place>=<what it holds>]...
+      [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--timeout <tier>=<minutes>|none|default]... [--read <place>=<what it holds>]...
   list
   audit
   order --what <what> --quote <the operator's words> [--minutes 30] | order --clear`,
     options: {
       json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
-      reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
+      reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", timeout: "many", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
     },
-    commands: { show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test read", list: "", audit: "", order: "what quote minutes by clear" },
+    commands: { show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout read", list: "", audit: "", order: "what quote minutes by clear" },
     oneOf: [["clear", "what"], ["clear", "quote"], ["clear", "minutes"]],
   });
   if (command === "show") show(o);

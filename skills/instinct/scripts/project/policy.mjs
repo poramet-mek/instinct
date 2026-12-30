@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
+import { readRuns, runsFile } from "./run-log.mjs";
 
 export const EVENTS = ["task-start", "task-complete", "task-merge", "integration", "promote", "pr-create", "pr-update", "release", "deploy", "explicit-request"];
 const RULE_EVENTS = ["release", "deploy"];
@@ -67,12 +68,13 @@ export function summary(root, project) {
   return lines;
 }
 
-// The recorded runs, and what else must match for one of them to count again.
-export const runsFile = (common) => path.join(common, "instinct", "test-runs.jsonl");
-export const readRuns = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
+// What else must match for a recorded run to count again.
 const rank = (tier) => lib.TIERS.indexOf(tier);
 // A name for one row that needs no change to the file, so rows from before this existed have one too.
 export const runId = (x) => crypto.createHash("sha256").update(JSON.stringify([x.at, x.started, x.tier, x.cmd, x.cwd, x.tree, x.result, x.seconds])).digest("hex").slice(0, 10);
+// A run that hit its time limit stands in the way as a failure does. One that was cancelled or broke off, or whose command
+// could not start, says nothing about the files: it is no pass, and it takes nothing back.
+export const isRed = (x) => x.result === "fail" || x.result === "timeout";
 // The same check is the same command in the same folder, whatever tier it was called. A typed row names no folder.
 const sameCheck = (a, b) => a.cmd === b.cmd && (a.cwd === b.cwd || a.cwd === undefined || b.cwd === undefined);
 
@@ -108,11 +110,16 @@ export function failuresOn(rows, tree, env) {
   const closes = (p, f) => p.result === "pass" && p.cmd === f.cmd && (f.ci
     ? job(p) === job(f) && p.at > f.at
     : p.steady === true && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && !(env && envGap(p.env, env)));
-  return on.filter((x) => x.result === "fail").map((f) => {
+  return on.filter(isRed).map((f) => {
     const id = runId(f), by = aside.get(id);
-    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
+    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, result: f.result, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
   });
 }
+
+// Checks on these files whose last run did not finish. Nothing follows from them, and the reader should know they were tried.
+export const unfinished = (rows, tree) => rows.filter((x, i) => x.tree === tree && !x.dirty && ["cancelled", "interrupted", "error"].includes(x.result)
+  && !rows.some((y, j) => j !== i && y.tree === tree && y.tier === x.tier && y.result && sameCheck(x, y) && (y.at > x.at || (y.at === x.at && j > i))))
+  .map((x) => ({ tier: x.tier, cmd: x.cmd, cwd: x.cwd, at: x.at, result: x.result }));
 
 // Only programs known to test, lint or build, because each runs in a process of its own and cannot change what the next
 // step does. A word of the shell can, and so can git, and no list of those is ever complete.
@@ -234,7 +241,7 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const labelOf = (name, side) => (side === "remote" ? `origin/${name}` : side === "local" && /^(HEAD$|origin\/)/.test(name) ? `refs/heads/${name}` : name);
   const fromLabel = from && labelOf(from, fromSide), toLabel = to && labelOf(to, toSide);
 
-  const out = { event, from: fromLabel, to: toLabel, decision: "run", scopes: {}, why: null, next: [], reuse: null, config: Object.values(c), failures: [], notes: [], missing: [], not_checked: [] };
+  const out = { event, from: fromLabel, to: toLabel, decision: "run", scopes: {}, why: null, next: [], reuse: null, config: Object.values(c), failures: [], unfinished: [], notes: [], missing: [], not_checked: [] };
   const need = (...settings) => out.missing.push(...settings.filter(unsettled).map(gapOf));
   const ask = (why, ...settings) => { out.decision = "ask"; out.why = why; need(...settings); return out; };
   if (!project) out.missing.push({ setting: "project", state: "missing", why: "this repository is not recorded", fix: "run the setup-project skill" });
@@ -349,6 +356,7 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   else {
     const { hit, why, failures } = judge({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
     out.failures = failures;
+    out.unfinished = unfinished(readRuns(runsFile(common)), ship.tree);
     out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd } }) };
   }
   const elsewhereRun = tier !== "full" && cmd && folderOf(cwd) !== "."; // the same words in another folder are another check
@@ -383,11 +391,12 @@ export function explain(d) {
   if (d.source) lines.push(`files: ${d.source.ref} at ${d.source.head}${d.target ? `, into ${d.target.ref} at ${d.target.head}` : ""}`);
   if (d.reuse) lines.push(`earlier pass: ${d.reuse.valid ? `yes, ${d.reuse.run.tier} at ${d.reuse.run.at} on ${d.reuse.run.head}. ` : "not usable. "}${d.reuse.why}`);
   for (const f of d.failures) {
-    const what = `${f.id}  ${f.tier}  ${f.cmd}${f.cwd && f.cwd !== "." ? `  (in ${f.cwd})` : ""}  failed at ${f.at}`;
+    const what = `${f.id}  ${f.tier}  ${f.cmd}${f.cwd && f.cwd !== "." ? `  (in ${f.cwd})` : ""}  ${f.result === "timeout" ? "ran into its time limit" : "failed"} at ${f.at}`;
     if (f.state === "set aside") lines.push(`set aside by the operator: ${what}. Reason: ${f.why}. That is not a pass.`);
     else if (f.state === "passed later") lines.push(`failed before: ${what}, and passed on the same files later. Report it as flaky.`);
     else lines.push(`open failure: ${what}. ${f.blocks ? "This is not ready to merge, release or deploy." : "It is still red, and this answer does not cover it. Say so in the reply. Nothing ships past the gathering branch until it is green."}`);
   }
+  for (const u of d.unfinished) lines.push(`unfinished: ${u.tier}  ${u.cmd}${u.cwd && u.cwd !== "." ? `  (in ${u.cwd})` : ""}  ${{ cancelled: "was cancelled", interrupted: "was interrupted", error: "could not start" }[u.result]} at ${u.at}. It says nothing about the files.`);
   for (const step of d.next) lines.push(`next: ${step}`);
   lines.push(`config: ${d.config.map((c) => `${c.key}=${shown(c)}`).join("  ")}`);
   for (const m of d.missing) lines.push(`missing: ${m.setting} is ${m.state} (${m.why}). ${m.fix}`);

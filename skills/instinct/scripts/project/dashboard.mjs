@@ -13,7 +13,9 @@ import http from "node:http";
 import path from "node:path";
 import * as lib from "./lib.mjs";
 import { read as readBugs } from "./bugs.mjs";
+import { isRed } from "./policy.mjs";
 import { giveAnswer, read as readQuestions } from "./questions.mjs";
+import { readRuns, runsFile } from "./run-log.mjs";
 import { collect as worklog } from "./worklog.mjs";
 
 const US = "\x1f";
@@ -110,7 +112,7 @@ export function timesOf(root, task, taskDir, trunks, runs) {
     const seconds = typeof x.seconds === "number" ? x.seconds : null;
     return { start: iso(x.started) || iso(new Date(x.at).getTime() - (seconds || 0) * 1000), end: iso(x.at), tier: x.tier, result: x.result, seconds };
   }).sort((a, b) => a.end.localeCompare(b.end));
-  const testing = list.length ? { start: min(...list.map((x) => x.start)), end: list.at(-1).end, runs: list.length, failed: list.filter((x) => x.result !== "pass").length, seconds: Math.round(list.reduce((a, x) => a + (x.seconds || 0), 0) * 10) / 10, last: list.at(-1).result, list: list.slice(-60) } : null;
+  const testing = list.length ? { start: min(...list.map((x) => x.start)), end: list.at(-1).end, runs: list.length, failed: list.filter(isRed).length, seconds: Math.round(list.reduce((a, x) => a + (x.seconds || 0), 0) * 10) / 10, last: list.at(-1).result, list: list.slice(-60) } : null;
   return { coding, testing, finished: task.status === "done" ? iso(task.updated) : null };
 }
 
@@ -162,7 +164,7 @@ export function gather(o = {}, env = process.env) {
     const tasks = tasksOf(root, taskDir, out.trunk);
     out.active = tasks.filter((t) => ["in progress", "blocked", "open"].includes(t.status) && (t.status !== "open" || !t.landed));
     out.waiting = tasks.filter((t) => t.status === "done" && !t.landed);
-    const allRuns = readJsonl(path.join(r.common, "instinct", "test-runs.jsonl"));
+    const allRuns = readRuns(runsFile(r.common));
     const trunks = [out.trunk, out.trunk && `origin/${out.trunk}`].filter((t) => t && lib.git(["rev-parse", "--verify", "-q", t], root) !== null);
     out.times = [...out.active, ...out.waiting, ...tasks.filter((t) => t.status === "done" && t.landed && new Date(t.updated) >= since)]
       .map((t) => ({ name: t.name, ticket: t.ticket, status: t.status, landed: t.landed, branch: t.branch, ...timesOf(root, t, taskDir, trunks, allRuns) }))
@@ -188,7 +190,7 @@ export function gather(o = {}, env = process.env) {
     out.tests = lib.TIERS.map((tier) => {
       const mine = runs.filter((x) => x.tier === tier);
       const passes = mine.filter((x) => x.result === "pass");
-      return { tier, runs: mine.length, failed: mine.length - passes.length, medianSeconds: median(passes.map((x) => x.seconds).filter((x) => typeof x === "number")), lastPass: passes.at(-1)?.at || null };
+      return { tier, runs: mine.length, failed: mine.filter(isRed).length, medianSeconds: median(passes.map((x) => x.seconds).filter((x) => typeof x === "number")), lastPass: passes.at(-1)?.at || null };
     }).filter((t) => t.runs);
     return out;
   });
@@ -280,7 +282,7 @@ function lane(t) {
   const t1 = Math.max(t0 + 60000, ...[t.coding.end, t.testing?.end, t.finished].filter(Boolean).map(Date.parse));
   const at = (x) => Math.min(100, Math.max(0, Math.round(((Date.parse(x) - t0) / (t1 - t0)) * 1000) / 10));
   const bar = (cls, a, b, title) => `<i class="${cls}" style="left:${at(a)}%;width:${Math.max(0, at(b) - at(a))}%" title="${esc(title)}"></i>`;
-  return `<div class="lane">${t.coding.end ? bar("c", t.coding.start, t.coding.end, `coding ${fromTo(t.coding.start, t.coding.end)}`) : ""}${(t.testing?.list || []).map((x) => bar(x.result === "pass" ? "p" : "f", x.start, x.end, `${x.tier || "test"} ${x.result} ${fromTo(x.start, x.end)}`)).join("")}</div>`;
+  return `<div class="lane">${t.coding.end ? bar("c", t.coding.start, t.coding.end, `coding ${fromTo(t.coding.start, t.coding.end)}`) : ""}${(t.testing?.list || []).map((x) => bar(x.result === "pass" ? "p" : isRed(x) ? "f" : "u", x.start, x.end, `${x.tier || "test"} ${x.result} ${fromTo(x.start, x.end)}`)).join("")}</div>`;
 }
 
 // live is { token } when a server made the page, and then the page saves an answer itself.
@@ -343,7 +345,7 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 .qa button.send{background:var(--primary,var(--d-hi));color:var(--primary-foreground,#fff);border-color:transparent;padding:6px 14px}
 .qa button:disabled{opacity:.5;cursor:default}.qa .chip.rec{border-color:var(--primary,var(--d-hi))}
 .lane{position:relative;height:20px;min-width:150px;background:linear-gradient(var(--border,var(--d-line)),var(--border,var(--d-line))) 0 50%/100% 1px no-repeat}
-.lane i{position:absolute;height:6px;min-width:3px;border-radius:3px}.lane .c{top:1px;background:var(--chart-1,var(--d-hi))}.lane .p{top:13px;background:var(--chart-2,#16a34a)}.lane .f{top:13px;background:var(--destructive,var(--d-warn))}
+.lane i{position:absolute;height:6px;min-width:3px;border-radius:3px}.lane .c{top:1px;background:var(--chart-1,var(--d-hi))}.lane .p{top:13px;background:var(--chart-2,#16a34a)}.lane .f{top:13px;background:var(--destructive,var(--d-warn))}.lane .u{top:13px;background:var(--border,var(--d-line))}
 @media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}body{padding:14px}}
 </style></head><body><main>
 <h1>${esc(w.title)}</h1>

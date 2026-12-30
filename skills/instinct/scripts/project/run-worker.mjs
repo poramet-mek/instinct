@@ -1,0 +1,132 @@
+// Runs one test command for test-runs.mjs, and owns everything about it that has to outlive the caller: the time limit,
+// the end of its processes and the record. It is a process of its own, because on Windows a stopped caller leaves the test
+// running, and nothing could then stop or record it. The caller holds one end of a channel. When that breaks, the
+// caller is gone, and this one stops the test. There is no service: it ends with its run.
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { inputOf } from "./input.mjs";
+import * as lib from "./lib.mjs";
+import { join, leave, mark, sweep } from "./line.mjs";
+import { environment, folderOf } from "./policy.mjs";
+import { cleanup, leftovers, self, sleep } from "./proc.mjs";
+import { append, context, publish, recover, runningDir, runsFile } from "./run-log.mjs";
+
+// What the caller gets back. 124, 125, 130 and 137 are what timeout(1) and a shell use. A test may end with the same
+// numbers by itself, so nothing reads the result from them: the record and the printed word say which it was.
+export const EXITS = { timeout: 124, error: 125, cancelled: 130, interrupted: 137 };
+const LEAVE_CHECK = 5000; // ms. Looking for leftovers costs a third of a second on Windows, so a short run is not looked at
+
+const say = (text) => console.log(text);
+const tell = (message) => { try { if (process.connected) process.send(message, () => {}); } catch { /* the caller is gone */ } };
+const quit = (code) => { tell({ done: code }); process.stdout.write("", () => process.exit(code)); };
+const people = (list) => `${list.slice(0, 5).map((p) => `${p.name} (${p.pid})`).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
+
+// The first reason to stop wins and is never replaced. A second one only says that nobody wants to wait.
+const halt = { reason: null, hurry: false, wake: null };
+halt.asked = new Promise((done) => { halt.wake = done; });
+function stop(reason) {
+  if (halt.reason) { halt.hurry = true; return; }
+  halt.reason = reason;
+  halt.wake();
+}
+
+// Time that passes while the computer sleeps is not time that a test had, so a long gap counts as one step.
+function meter() {
+  let last = performance.now(), sum = 0;
+  return () => { const now = performance.now(); sum += Math.min(now - last, 5000); last = now; return sum; };
+}
+
+// A run whose worker and caller both died. What it started and still can be proven is stopped, since nobody waits for it, and
+// then its record is closed. In this order, so that whoever stops half way leaves the ticket for the next one.
+async function closeDead(file, t) {
+  if (t.shell) {
+    // The shell was started right after "from" by that worker, and both numbers together were never given out twice in two seconds.
+    const swept = await cleanup({ exec: t.exec, root: { pid: t.shell, from: t.from, until: t.from + 2000 }, worker: { pid: t.pid, until: 0 } });
+    if (swept.stopped || swept.left.length) say(`An earlier run was broken off with its test runner: ${t.row?.cmd}. Of its processes, ${swept.stopped} were still there and are stopped now${swept.left.length ? `. These would not stop: ${people(swept.left)}` : ""}.`);
+  }
+  recover(file, t);
+}
+
+async function main(job) {
+  const { exec, common, where, at, cmd, tier, limit } = job;
+  const file = runsFile(common), running = runningDir(common), me = await self();
+  const owner = { ...me, exec };
+  await sweep(running, (dead) => closeDead(file, dead));
+  let ticket = null;
+  try { ticket = join(running, exec, 1, exec, owner); } catch { /* .git cannot be written, and the record will say so below */ }
+  const done = (code) => { leave(ticket); quit(code); };
+  if (halt.reason) return done(EXITS[halt.reason]);
+
+  const project = lib.findProject(job.cwd);
+  const before = await inputOf(where), env = environment(where, project);
+  if (halt.reason) { say("\nCANCELLED before it started. Nothing ran, and nothing was recorded."); return done(EXITS[halt.reason]); }
+
+  // From here on there is something to record, whatever happens.
+  const from = Date.now(), clock = performance.now(), ran = meter();
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...before, who: job.who, env, exec, limit };
+  if (ticket) mark(ticket, { started: row.started, row });
+  const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec } });
+  const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
+  tell({ shell: child.pid, from });
+  if (ticket && child.pid) mark(ticket, { shell: child.pid, from });
+  const beat = setInterval(() => tell({ alive: true }), 1000);
+  Object.assign(row, context(job.cwd, job.task));
+  if (ticket) mark(ticket, { row });
+
+  let timer;
+  const expired = new Promise((done) => {
+    if (limit === null) return;
+    const tick = () => { const rest = limit * 1000 - ran(); if (rest <= 0) done(); else timer = setTimeout(tick, Math.min(rest, 1000)); };
+    tick();
+  });
+  const first = await Promise.race([ended.then((x) => ({ ended: x })), expired.then(() => ({ result: "timeout" })), halt.asked.then(() => ({ result: halt.reason }))]);
+  clearTimeout(timer);
+  const seconds = Math.round((performance.now() - clock) / 100) / 10, until = Date.now();
+  // Only what this script did itself is a timeout or a stop. Whatever else ends the command is a failure of the command.
+  const result = first.result || (first.ended.err ? "error" : first.ended.code === 0 ? "pass" : "fail");
+  let steady = false, after = null;
+  if (["pass", "fail", "timeout"].includes(result)) {
+    after = await inputOf(where);
+    steady = Boolean(before.input) && after.input === before.input && after.head === before.head;
+  }
+  let stands = null, lost = null;
+  try {
+    stands = publish(file, { at: new Date(new Date(row.started).getTime() + Math.round(seconds * 1000)).toISOString(), ...row, steady, result, seconds, exit: first.ended?.code ?? null, ...(first.ended?.signal && { signal: first.ended.signal }) });
+  } catch (err) { lost = err.message; }
+
+  const run = { exec, root: child.pid && { pid: child.pid, from, until }, worker: { pid: process.pid, until: Infinity } };
+  let swept = null;
+  if (first.result) {
+    run.root.held = child.exitCode === null && child.signalCode === null;
+    swept = await cleanup(run, { hurry: () => halt.hurry });
+    if (child.exitCode === null && child.signalCode === null && swept.state === "unknown") child.kill("SIGKILL"); // our own child, whatever the list said
+    try { append(file, { at: new Date().toISOString(), kind: "cleanup", of: exec, state: swept.state, stopped: swept.stopped, left: swept.left.length, unsure: swept.unsure.length, took: swept.took }); } catch { /* said below */ }
+  }
+  clearInterval(beat);
+  leave(ticket);
+
+  const word = { timeout: "TIMEOUT", cancelled: "CANCELLED", interrupted: "INTERRUPTED", error: "ERROR" }[result] || result.toUpperCase();
+  const code = first.ended?.code;
+  say(`\n${word} ${tier} in ${seconds}s at ${before.head}${result === "fail" && code !== 1 ? ` (${code === null ? `ended by ${first.ended.signal}` : `exit code ${code}`} of the command itself)` : ""}${before.dirty ? " (dirty tree, not reusable)" : steady || !after ? "" : " (files changed during the run, not reusable)"}: ${cmd}`);
+  if (after && !steady && !before.dirty) say(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || `HEAD moved to ${after.head}`).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
+  if (result === "timeout") say(`It ran longer than its limit of ${limit / 60} minutes and was stopped. That is no pass and no failed assertion. Find out what it waits for before you run it again. --timeout <minutes> gives one run another limit.`);
+  if (result === "error") say(`The command could not start: ${first.ended.err.message}`);
+  if (["cancelled", "interrupted"].includes(result)) say("It did not finish, so it says nothing about the files.");
+  if (swept) say(`${{ done: `processes: stopped ${swept.stopped}, and found no other of this run`, partial: `processes: stopped ${swept.stopped}. THESE WOULD NOT STOP: ${people(swept.left)}`, unknown: swept.unsure.length ? `processes: stopped ${swept.stopped}. These started during the run and have lost their parent, so nothing shows whose they are, and they were left alone: ${people(swept.unsure)}. Look at them before you start the test again` : `processes: stopped ${swept.stopped}, and could not check what is left` }[swept.state]}.`);
+  if (lost) say(`NOT RECORDED: ${file} could not be written (${lost}). Nobody can use this result again.`);
+  if (stands && stands.result !== result) say(`The record already says ${stands.result} for this run, and that stands.`);
+  if (["pass", "fail"].includes(result) && (process.platform !== "win32" || (tier !== "focused" && seconds * 1000 >= LEAVE_CHECK))) {
+    const { mine: left = [], suspects: unsure = [] } = (await leftovers(run)) || {};
+    if (left.length) say(`still running from this command: ${people(left)}. A run that ends by itself stops nothing. End them if the test did not mean to leave them.`);
+    if (unsure.length) say(`started during this run and lost their parent, so they may be from this command or from another program: ${people(unsure)}. Nothing was stopped.`);
+  }
+  quit(EXITS[result] ?? (result === "pass" ? 0 : code || 1));
+}
+
+if (process.send && lib.isMain(import.meta.url)) {
+  process.on("message", (m) => { if (m.cancel) stop("cancelled"); });
+  process.on("disconnect", () => stop("interrupted"));
+  process.on("SIGINT", () => stop("cancelled"));
+  for (const s of ["SIGTERM", "SIGHUP"]) process.on(s, () => stop("interrupted"));
+  process.once("message", (m) => main(m.job).catch((err) => { console.error(`The test runner itself failed: ${err.stack}`); quit(EXITS.error); }));
+}
