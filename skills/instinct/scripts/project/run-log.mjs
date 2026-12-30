@@ -28,6 +28,12 @@ export function readRuns(file) {
   }
   return out;
 }
+// The runs that stand before a line that cannot be read. That line may be a newer
+// result. The first part of a line that stands whole elsewhere is none: its writer was stopped and it was written again.
+export function cutAfter(file) {
+  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : [], bad = lines.map((l) => !parse(l) && !lines.some((m) => m !== l && m.startsWith(l) && parse(m)));
+  return new Set(lines.slice(0, bad.lastIndexOf(true) + 1).map(parse).filter((x) => x?.exec).map((x) => x.exec));
+}
 export const resultOf = (file, exec) => readRuns(file).find((x) => x.exec === exec && !x.kind) || null;
 
 // A line that a crash cut in half gets its end first, so the new line is not lost with it.

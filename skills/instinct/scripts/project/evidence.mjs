@@ -10,10 +10,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { hash, readActivity, redact } from "./activity.mjs";
 import { taskRows } from "./docs-check.mjs";
+import { changesNow, compareNow, indexOf, LOOK, look } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { isRed, runId, sameCheck, TEST_RUNS } from "./policy.mjs";
 import { evidenceFile, fileHash, inside, pointer, readEvidence, WORK } from "./proof.mjs";
-import { append, readRuns, runsFile } from "./run-log.mjs";
+import { append, cutAfter, readRuns, runsFile } from "./run-log.mjs";
 import { entriesOf, loose } from "./worklog.mjs";
 
 export const STATUSES = ["FAILED", "STALE", "PENDING OWNER REVIEW", "REPORTED", "UNVERIFIED", "VERIFIED"]; // the first needs the owner most
@@ -35,6 +36,15 @@ export const WHY = {
   "full-red-later": ["The full test of the project failed later, on other files. It may be another change.", "ชุดเต็มของโปรเจกต์ล้มในภายหลังบนไฟล์ชุดอื่น อาจมาจากงานอื่น"],
   "files-changed": ["{n} files of this work changed after the check: {files}", "ไฟล์ของงานนี้เปลี่ยนหลังการตรวจ {n} ไฟล์: {files}"],
   "files-edited": ["{n} files of this work have edits that are not committed: {files}", "ไฟล์ของงานนี้มีการแก้ที่ยังไม่ commit {n} ไฟล์: {files}"],
+  "files-gone": ["{n} files of this work are not in the folder any more: {files}", "ไฟล์ของงานนี้หายไปจากโฟลเดอร์ {n} ไฟล์: {files}"],
+  "files-back": ["{n} files that this work removed are there again: {files}", "ไฟล์ที่งานนี้ลบไปแล้วกลับมาอีก {n} ไฟล์: {files}"],
+  "files-type": ["{n} files of this work are no longer the same kind of thing. A folder or a link stands in their place, or the other way round: {files}", "ไฟล์ของงานนี้เปลี่ยนชนิดไป {n} ไฟล์ เช่น กลายเป็นโฟลเดอร์หรือ link หรือกลับกัน: {files}"],
+  "files-mode": ["{n} files of this work can be started as a program now and could not before, or the other way round: {files}", "ไฟล์ของงานนี้เปลี่ยนสิทธิ์การสั่งรัน {n} ไฟล์: {files}"],
+  "files-new": ["The work names no commit, and {n} files that are in no commit came after the check: {files}", "งานนี้ไม่ได้ระบุ commit และมีไฟล์ใหม่ที่ยังไม่ commit {n} ไฟล์หลังการตรวจ: {files}"],
+  "files-unread": ["The check passed, but nothing proves that the files are still the ones it saw: {why}", "การตรวจเคยผ่าน แต่พิสูจน์ไม่ได้ว่าไฟล์ยังเป็นชุดเดิม: {why}"],
+  "runs-damaged": ["The check passed, but a line of the test record that came after it cannot be read, and may be a newer result. Run the check again.", "การตรวจเคยผ่าน แต่บันทึก test หลังจากนั้นมีบรรทัดที่อ่านไม่ได้ ซึ่งอาจเป็นผลที่ใหม่กว่า ให้รันการตรวจอีกครั้ง"],
+  "partly": ["Part of what the agent named is not here, so the work as a whole is not proven.", "บางส่วนที่ agent อ้างไม่อยู่ที่นี่ จึงยังพิสูจน์งานทั้งก้อนไม่ได้"],
+  "before-only": ["Run {run} was given as the state before the work. It does not show that the work is right.", "การรัน {run} ถูกระบุว่าเป็นผลก่อนแก้ จึงไม่ยืนยันว่างานหลังแก้ถูกต้อง"],
   "tree-moved": ["The project changed after the check, and the work names no commit, so nothing shows whether its files are among them.", "โปรเจกต์เปลี่ยนหลังการตรวจ และงานนี้ไม่ได้ระบุ commit จึงบอกไม่ได้ว่าไฟล์ของงานเปลี่ยนด้วยหรือไม่"],
   "changed-unchecked": ["Later commits changed {n} files of this work. No check covers them.", "commit หลังจากนั้นแก้ไฟล์ของงานนี้ {n} ไฟล์ และไม่มีการตรวจครอบคลุม"],
   "commit-missing": ["Commit {commit} is in no repository of this project.", "ไม่พบ commit {commit} ใน repository ของโปรเจกต์นี้"],
@@ -74,97 +84,154 @@ export const MISSING = {
 };
 
 const read = (cwd, args, input) => {
-  try { return execFileSync("git", ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false", ...args], { cwd, input, encoding: "utf8", windowsHide: true, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 1 << 29, env: { ...process.env, LC_ALL: "C" } }); } catch { return null; }
+  try { return execFileSync("git", [...LOOK, ...args], { cwd, input, encoding: "utf8", windowsHide: true, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 1 << 29, env: { ...process.env, LC_ALL: "C" } }); } catch { return null; }
 };
-const unquote = (p) => { if (p[0] !== '"') return p; try { return JSON.parse(p); } catch { return p; } };
+// Git writes a name with a control character, a quote or a backslash as a word of C.
+const C = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+const unquote = (p) => (p[0] === '"' ? p.slice(1, -1).replace(/\\([0-3][0-7]{2}|.)/g, (_, x) => (/^\d/.test(x) ? String.fromCharCode(parseInt(x, 8)) : x in C ? String.fromCharCode(C[x]) : x)) : p);
+// A file as git has it: whether it is a plain file, a program, a link or another repository, and its content.
+const state = (mode, oid) => `${mode === "100664" ? "100644" : mode} ${oid}`, LINK = "120000 ";
 
 // One repository, asked as few times as possible: each question goes to git once, for all the work together.
 class Repo {
   constructor(root, project) {
     const r = lib.roots(root);
-    Object.assign(this, { root: r.workRoot, common: r.common, commits: new Map(), trees: new Map(), homes: new Map(), disk: new Map() });
+    Object.assign(this, { root: r.workRoot, common: r.common, commits: new Map(), trees: new Map(), homes: new Map(), blind: null });
     this.taskDir = `${lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
     this.full = project.tests?.full || null;
     this.trunk = lib.trunkOf(root, project);
-    this.refs = new Map((read(root, ["for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads", "refs/remotes/origin"]) || "").split("\n").filter(Boolean).map((l) => l.split("\t")));
+    this.refs = new Map(this.must(["for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads", "refs/remotes/origin"]).split("\n").filter(Boolean).map((l) => l.split("\t")));
     this.trunkRef = [`refs/heads/${this.trunk}`, `refs/remotes/origin/${this.trunk}`].filter((x) => this.refs.has(x));
-    this.worktrees = (read(root, ["worktree", "list", "--porcelain"]) || "").split("\n\n").map((b) => ({ path: b.match(/^worktree (.+)$/m)?.[1], ref: b.match(/^branch (.+)$/m)?.[1] || null })).filter((w) => w.path && fs.existsSync(w.path));
+    this.worktrees = this.must(["worktree", "list", "--porcelain"]).split("\n\n").map((b) => ({ path: b.match(/^worktree (.+)$/m)?.[1], head: b.match(/^HEAD (.+)$/m)?.[1], ref: b.match(/^branch (.+)$/m)?.[1] || null, gone: /^prunable/m.test(b), bare: /^bare$/m.test(b), known: new Map() })).filter((w) => w.path && !w.bare && !(w.gone && !fs.existsSync(w.path)));
     const rows = readRuns(runsFile(r.common));
     this.voids = new Set(rows.filter((x) => x.kind === "void").map((x) => x.voids));
     this.shared = rows.filter((x) => x.kind === "shared");
     this.cleanups = rows.filter((x) => x.kind === "cleanup");
     this.runs = rows.filter((x) => !x.kind && x.result && x.at).map((x) => ({ ...x, id: x.exec || runId(x) }));
+    this.unsure = cutAfter(runsFile(r.common));
     const fullTrees = uniq(this.runs.filter((x) => this.isFull(x) && x.tree).map((x) => x.tree).reverse());
     this.recent = new Set(fullTrees.slice(0, MAX_FULL));
   }
+  // For a question that git always answers in a sound repository. No answer is not the answer "nothing".
+  must(args, input) { const out = read(this.root, args, input); if (out === null) this.blind = `git ${args[0]} gave no answer`; return out || ""; }
   isFull(x) { return x.tier === "full" && Boolean(this.full) && x.cmd === this.full && (x.cwd ?? ".") === "."; }
   // What each of these names is as a commit, and what it changed against its first parent.
   load(names) {
     const todo = uniq(names).filter((n) => /^[0-9a-f]{7,64}$/.test(n) && !this.commits.has(n));
     if (!todo.length) return;
-    const found = (read(this.root, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], `${todo.map((n) => `${n}^{commit}`).join("\n")}\n`) || "").split("\n");
+    const found = this.must(["cat-file", "--batch-check=%(objectname) %(objecttype)"], `${todo.map((n) => `${n}^{commit}`).join("\n")}\n`).split("\n");
     const full = new Map(todo.map((n, i) => [n, /^[0-9a-f]+ commit$/.test(found[i] || "") ? found[i].split(" ")[0] : null]));
-    const real = uniq([...full.values()].filter(Boolean)), out = real.length ? read(this.root, ["log", "--no-walk=unsorted", "--stdin", "--root", "--diff-merges=first-parent", "--no-show-signature", "--raw", "--numstat", "--no-abbrev", "--no-renames", `--format=%x01%H${US}%T${US}%P${US}%cI${US}%s`], `${real.join("\n")}\n`) || "" : "";
+    const real = uniq([...full.values()].filter(Boolean)), out = real.length ? this.must(["log", "--no-walk=unsorted", "--stdin", "--root", "--diff-merges=first-parent", "--no-show-signature", "--raw", "--numstat", "--no-abbrev", "--no-renames", `--format=%x01%H${US}%T${US}%P${US}%cI${US}%s`], `${real.join("\n")}\n`) : "";
     const by = new Map();
     for (const block of out.split("\x01").slice(1)) {
       const [head, ...rest] = block.split("\n"), [commit, tree, parents, at, subject] = head.split(US), files = new Map();
       for (const l of rest) {
         const raw = l.match(/^:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) (\w)\d*\t(.+)$/), num = l.match(/^(\d+|-)\t(\d+|-)\t(.+)$/);
-        if (raw) files.set(unquote(raw[4]), { blob: raw[1] === "160000" || !/^0+$/.test(raw[2]) ? raw[2] : null, status: raw[3] });
+        if (raw) files.set(unquote(raw[4]), { blob: /^0+$/.test(raw[1]) ? null : state(raw[1], raw[2]), status: raw[3] });
         else if (num && files.has(unquote(num[3]))) Object.assign(files.get(unquote(num[3])), { plus: num[1] === "-" ? null : Number(num[1]), minus: num[2] === "-" ? null : Number(num[2]) });
       }
       by.set(commit, { commit, tree, parent: parents.split(" ")[0] || null, at: iso(at), subject: redact(subject), files });
     }
+    if (by.size < real.length) this.blind = "git log left out a commit";
     for (const [n, c] of full) this.commits.set(n, c ? by.get(c) || null : null);
   }
-  // path -> blob for a tree or a commit, or null when the repository no longer has it.
+  // path -> kind and blob for a tree or a commit, or null when the repository no longer has it. Git that says nothing did not say "empty".
   tree(oid) {
     if (!oid) return null;
     if (!this.trees.has(oid)) {
       const out = read(this.root, ["ls-tree", "-r", "-z", oid]);
-      this.trees.set(oid, out === null ? null : new Map(out.split("\0").filter(Boolean).map((l) => { const i = l.indexOf("\t"); return [l.slice(i + 1), l.slice(0, i).split(" ")[2]]; })));
+      this.trees.set(oid, !out ? null : new Map(out.split("\0").filter(Boolean).map((l) => { const i = l.indexOf("\t"); const [mode, , blob] = l.slice(0, i).split(" "); return [l.slice(i + 1), state(mode, blob)]; })));
     }
     return this.trees.get(oid);
   }
   landed(commit) {
-    this.onTrunk ??= new Set(this.trunkRef.length ? (read(this.root, ["rev-list", ...this.trunkRef]) || "").split("\n") : []);
+    this.onTrunk ??= new Set(this.trunkRef.length ? this.must(["rev-list", ...this.trunkRef]).split("\n") : []);
     return this.onTrunk.has(commit);
   }
   // Where a commit is now: the branch it is on. A branch that holds it is no proof of what else that branch holds.
   homeOf(commit) {
-    if (!this.homes.has(commit)) this.homes.set(commit, (read(this.root, ["for-each-ref", "--sort=-committerdate", "--contains", commit, "--format=%(refname)", "refs/heads", "refs/remotes/origin"]) || "").split("\n").filter((x) => x && !x.endsWith("/HEAD")));
+    if (!this.homes.has(commit)) this.homes.set(commit, this.must(["for-each-ref", "--sort=-committerdate", "--contains", commit, "--format=%(refname)", "refs/heads", "refs/remotes/origin"]).split("\n").filter((x) => x && !x.endsWith("/HEAD")));
     return this.homes.get(commit);
   }
-  // Which of these files hold something else on the disk than in git, by their content. No flag of git is asked, because a
-  // flag can hide an edit.
-  edited(ref, blobs) {
-    const w = this.worktrees.find((x) => x.ref === ref);
-    if (!w) return [];
-    const files = [...blobs].filter(([f, b]) => !/[\n\r"]/.test(f) && (b === null || !/^0+$/.test(b))), out = [], there = [];
-    for (const [f, b] of files) {
-      const s = fs.lstatSync(path.join(w.path, f), { throwIfNoEntry: false });
-      if (!s) { if (b !== null && !this.sparse(w)) out.push(f); } else if (b === null) { if (s.isFile()) out.push(f); } else if (s.isFile()) there.push([f, b]);
+  // Where the files of a branch are on the disk, or those of a commit that is on no branch.
+  at(ref) { return { tree: this.refs.get(ref), folders: this.worktrees.filter((w) => w.ref === ref) }; }
+  detached(commit) {
+    const free = this.worktrees.filter((x) => !x.ref && x.head), w = commit && (free.find((x) => x.head.startsWith(commit)) || free.find((x) => read(this.root, ["merge-base", "--is-ancestor", commit, x.head]) !== null));
+    return w ? { tree: w.head, folders: [w] } : null;
+  }
+  // The files that these links lead to. Work that is a link is only as good as the file behind it.
+  behind(files, oid) {
+    const tree = this.tree(oid), out = new Map(), todo = [...files].filter(([, b]) => b?.startsWith(LINK)), done = new Set();
+    for (let e; tree && (e = todo.pop());) {
+      if (done.has(e[0])) continue;
+      done.add(e[0]);
+      const to = path.posix.join(path.posix.dirname(e[0]), read(this.root, ["cat-file", "blob", e[1].slice(LINK.length)]) || "");
+      for (const [f, b] of tree) if ((f === to || f.startsWith(`${to}/`)) && !files.has(f)) { out.set(f, b); if (b.startsWith(LINK)) todo.push([f, b]); }
     }
-    const ask = (more) => (read(w.path, ["hash-object", "--stdin-paths", ...more], `${there.map(([f]) => f).join("\n")}\n`) || "").trim().split(/\r?\n/);
-    if (!there.length) return out;
-    const a = ask([]), odd = there.filter(([, b], i) => a[i] !== b);
-    if (!odd.length) return out;
-    const raw = ask(["--no-filters"]); // a file that was committed with other line endings than the rules say
-    return [...out, ...there.filter(([, b], i) => a[i] !== b && raw[i] !== b).map(([f]) => f)];
+    return out;
+  }
+  // Which of these files are not on the disk as git has them, and how, by their kind and content: { off } or { unread }.
+  // No answer of status is asked, because a flag can hide an edit from it.
+  edited(place, files) {
+    const off = [];
+    for (const w of place.folders) {
+      if (!this.open(w)) return { unread: `the folder ${w.path} could not be read` };
+      const todo = [];
+      for (const [file, b] of files) {
+        if (w.known.has(`${file}\0${b}`)) continue;
+        if (b === null) { const x = this.back(w, place, file); if (x.unread) return x; w.known.set(`${file}\0${b}`, x.how); } else { const [mode, oid] = b.split(" "); todo.push({ file, mode, oid, tag: w.tags.get(file) || "" }); }
+      }
+      if (todo.length) {
+        const x = compareNow(w.path, w.gitDir, todo), how = new Map(x.differ?.map((d) => [d.file, d.how]));
+        if (x.unread) return x;
+        // Left out on purpose is only what a sparse checkout leaves out. The flag alone hides a file that somebody deleted.
+        const left = new Set(this.sparse(w) ? [] : x.left);
+        for (const e of todo) {
+          const h = how.get(e.file) || (left.has(e.file) && e.mode !== "160000" ? "gone" : null);
+          const lost = !h && e.mode === "120000" && !x.left.includes(e.file) && this.lost(w, place, e.file, e.oid);
+          if (lost) return { unread: lost };
+          w.known.set(`${e.file}\0${e.mode} ${e.oid}`, h);
+        }
+      }
+      for (const [file, b] of files) { const how = w.known.get(`${file}\0${b}`); if (how) off.push({ file, how }); }
+    }
+    return { off };
+  }
+  // Why nothing can be said about what a link shows, or null. A file of git that is behind it is compared by itself.
+  lost(w, place, file, oid) {
+    const at = path.join(w.path, file);
+    if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return null;
+    if (/^[\\/]{2}/.test(fs.readlinkSync(at))) return `the link ${file} leads to another computer`;
+    return fs.existsSync(at) || this.behind(new Map([[file, `${LINK}${oid}`]]), place.tree).size ? null : `the link ${file} leads nowhere`;
+  }
+  open(w) {
+    if (w.tags === undefined) {
+      const dir = read(w.path, ["rev-parse", "--absolute-git-dir"]), index = dir && read(w.path, ["ls-files", "-s", "-v", "-z"]);
+      Object.assign(w, { gitDir: dir?.trim(), tags: index === null ? null : new Map(indexOf(index).map((e) => [e.file, e.tag])) });
+    }
+    return w.tags;
+  }
+  // Whether something is at the place of a file that git does not have there.
+  back(w, place, file) {
+    const x = look(w.path, file), tree = this.tree(place.tree) || new Map();
+    if (x.is === "unread") return { unread: `${file} could not be read (${x.code})` };
+    if (["gone", "beyond"].includes(x.is)) return { how: null };
+    if (x.is === "dir" && [...tree.keys()].some((f) => f.startsWith(`${file}/`))) return { how: null };
+    // Renamed in its capital letters only, on a disk that takes both names for one.
+    const id = (f) => { const s = fs.lstatSync(path.join(w.path, f), { bigint: true, throwIfNoEntry: false }); return s && `${s.dev} ${s.ino}`; }, low = file.toLowerCase();
+    return { how: [...tree.keys()].some((f) => f.toLowerCase() === low && id(f) === id(file)) ? null : "back" };
   }
   sparse(w) { w.sparse ??= read(w.path, ["config", "--type=bool", "--default=false", "core.sparseCheckout"])?.trim() === "true"; return w.sparse; }
-  // Everything that differs from git in the folder of a branch: what status says, and what a flag may hide.
-  loose(ref) {
-    if (this.disk.has(ref)) return this.disk.get(ref);
-    const w = this.worktrees.find((x) => x.ref === ref);
-    let out = [];
-    if (w) {
-      const told = (read(w.path, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=no"]) || "").split("\0").filter(Boolean).map((l) => l.slice(3));
-      const hidden = (read(w.path, ["ls-files", "-s", "-v", "-z"]) || "").split("\0").filter((l) => /^([a-z]|S) /.test(l)).map((l) => { const i = l.indexOf("\t"); return [l.slice(i + 1), l.slice(2, i).split(" ")[1]]; });
-      out = uniq([...told, ...(hidden.length ? this.edited(ref, new Map(hidden)) : [])]).filter((f) => !f.startsWith(this.taskDir));
+  // Everything that differs from git in the folders of a branch, whatever a flag hides.
+  loose(place) {
+    const off = [];
+    for (const w of place.folders) {
+      w.all ??= fs.existsSync(w.path) ? changesNow(w.path) : { unread: `the folder ${w.path} could not be read` };
+      if (w.all.unread) return w.all;
+      for (const [f, b] of this.tree(place.tree) || []) { const lost = b.startsWith(LINK) && !w.all.changed.some((x) => x.file === f) && this.lost(w, place, f, b.slice(LINK.length)); if (lost) return { unread: lost }; }
+      off.push(...w.all.changed, ...(this.sparse(w) ? [] : w.all.left.filter((f) => this.open(w)?.has(f) && !this.tree(place.tree)?.get(f)?.startsWith("160000")).map((file) => ({ file, how: "gone" }))));
     }
-    this.disk.set(ref, out);
-    return out;
+    return { off: off.filter((x) => !x.file.startsWith(this.taskDir)) };
   }
 }
 
@@ -181,28 +248,32 @@ function weak(x) {
 }
 const holds = (tree, blobs) => Boolean(tree) && blobs.size > 0 && [...blobs].every(([f, b]) => (tree.get(f) ?? null) === b);
 const covers = (repo, x, blobs) => holds(repo.tree(x.tree), blobs);
-const publicRun = (x, link) => ({ id: x.id, at: iso(x.at), started: iso(x.started), tier: x.tier || null, cmd: redact(x.cmd), cwd: x.cwd || ".", result: x.result, seconds: typeof x.seconds === "number" ? x.seconds : null, queued: x.queued || null, link, seen: !weak(x), weak: weak(x), harness: x.harness || null, who: x.who || null, branch: x.branch || null, commit: x.head || null, os: x.env?.os || null });
+const publicRun = (x, link) => ({ id: x.id, at: iso(x.at), started: iso(x.started), tier: x.tier || null, cmd: redact(x.cmd), cwd: x.cwd || ".", result: x.result, seconds: typeof x.seconds === "number" ? x.seconds : null, queued: x.queued || null, link, ...(link === "before" && { before: true }), seen: !weak(x), weak: weak(x), harness: x.harness || null, who: x.who || null, branch: x.branch || null, commit: x.head || null, os: x.env?.os || null });
 
-// What the checks say about work whose files are known. blobs: what the files are now. was: what the work made them.
+// What the checks say about work whose files are known. now: what the files are now. was: what the work made them.
+// A run that was given as the state before the work never speaks for the work, whatever it says and however it was found.
+// It can still speak against it, or the word "before" would hide a failure on the files as they are now.
 function weigh(repo, linked, was, now, last) {
-  const live = linked.filter(({ x }) => !repo.voids.has(runId(x))), strong = live.filter(({ x }) => !weak(x));
+  const live = linked.filter(({ x }) => !repo.voids.has(runId(x))), after = live.filter(({ link }) => link !== "before"), strong = after.filter(({ x }) => !weak(x));
   const passOn = (blobs) => strong.filter(({ x }) => x.result === "pass" && covers(repo, x, blobs)).sort((a, b) => byTime(a.x, b.x)).at(-1) || null;
   const pass = passOn(now), old = pass || passOn(was);
   const closes = (p, f) => p.result === "pass" && !weak(p) && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && covers(repo, p, now);
-  const reds = live.filter(({ x, link }) => isRed(x) && !x.dirty && !x.ci && covers(repo, x, now) && !live.some(({ x: p }) => closes(p, x))
+  const reds = live.filter(({ x, link }) => isRed(x) && !x.dirty && !x.ci && covers(repo, x, now) && !after.some(({ x: p }) => closes(p, x))
     // The full test covers everybody's work. It speaks against this one only on the very files that this one left or passed on.
     && (link !== "same files" || x.tree === last || x.tree === pass?.x.tree)).sort((a, b) => byTime(a.x, b.x));
-  const later = live.some(({ x, link }) => link === "same files" && isRed(x) && !x.dirty && covers(repo, x, now) && !live.some(({ x: p }) => closes(p, x)) && !reds.some((r) => r.x === x));
+  const later = live.some(({ x, link }) => link === "same files" && isRed(x) && !x.dirty && covers(repo, x, now) && !after.some(({ x: p }) => closes(p, x)) && !reds.some((r) => r.x === x));
   const before = pass && live.filter(({ x }) => isRed(x) && x.at < pass.x.at && sameCheck(x, pass.x) && x.tree !== pass.x.tree && !covers(repo, x, was)).sort((a, b) => byTime(a.x, b.x))[0];
   return { pass, old, red: reds.at(-1) || null, later, before: before || null };
 }
 
+const HOW = { edit: "files-edited", mode: "files-mode", type: "files-type", gone: "files-gone", back: "files-back", new: "files-new" };
 function judge(u, repos, project, others) {
   const why = [], missing = new Set(), risks = new Set(), runs = new Map(), commits = [], files = new Map();
   const add = (code, more = {}) => { if (!why.some((w) => w.code === code && JSON.stringify(w) === JSON.stringify({ code, ...more }))) why.push({ code, ...more }); };
   const named = (xs) => ({ n: xs.length, files: xs.slice(0, 3).join(", ") + (xs.length > 3 ? ", ..." : "") });
   const states = [], basis = [];
-  let landed = null, branch = null, scope = null;
+  let landed = null, branch = null, scope = null, unproven = false, redBefore = false;
+  const differ = (off) => { for (const how of uniq(off.map((x) => x.how))) add(HOW[how], named(uniq(off.filter((x) => x.how === how).map((x) => x.file)))); };
 
   const asked = uniq(u.proof.filter((p) => p.type === "commit" && !p.before).map((p) => p.commit)), hit = new Set();
   for (const repo of repos) {
@@ -210,8 +281,10 @@ function judge(u, repos, project, others) {
     for (const c of asked) if (repo.commits.get(c)) hit.add(c);
     const linked = [];
     for (const x of repo.runs) {
-      const said = u.proof.find((p) => p.type === "run" && (p.run === x.id || p.run === runId(x)));
-      const link = said ? (said.before ? "before" : "declared") : u.task && x.task === u.task ? "same task" : mine.length && repo.isFull(x) && repo.recent.has(x.tree) ? "same files" : null;
+      const said = u.proof.filter((p) => p.type === "run" && (p.run === x.id || p.run === runId(x)));
+      if (said.some((p) => p.before) && isRed(x)) redBefore = true;
+      // One run cannot be the state before the work and the proof of it. Said to be both, it is the state before.
+      const link = said.length ? (said.some((p) => p.before) ? "before" : "declared") : u.task && x.task === u.task ? "same task" : mine.length && repo.isFull(x) && repo.recent.has(x.tree) ? "same files" : null;
       if (link) linked.push({ x, link });
     }
     for (const p of u.proof) if (p.type === "run" && linked.some(({ x }) => p.run === x.id || p.run === runId(x))) hit.add(p.run);
@@ -220,7 +293,16 @@ function judge(u, repos, project, others) {
     for (const { x, link } of linked) if (link === "declared" && weak(x)) add("run-weak", { run: x.id, why: weak(x) });
     for (const { x, link } of linked) if (link !== "same files" && ["cancelled", "interrupted"].includes(x.result) && !linked.some(({ x: y }) => sameCheck(x, y) && y.at > x.at && !weak(y))) add("unfinished", { result: x.result });
 
-    let got, edits = [], changed = [];
+    let got, doubt = null;
+    // Nothing that rests on an answer that git did not give is proven, and neither is a pass that a newer result may have ended.
+    const settle = (state) => {
+      const why = doubt || repo.blind;
+      if (state === "VERIFIED" && why) add("files-unread", { why });
+      else if (state === "VERIFIED" && repo.unsure.has(got.pass.x.id)) add("runs-damaged");
+      else return states.push(state);
+      unproven = true;
+      return states.push("UNPROVEN");
+    };
     if (mine.length) {
       let was = new Map();
       for (const c of mine) for (const [f, v] of c.files) was.set(f, v.blob);
@@ -229,6 +311,7 @@ function judge(u, repos, project, others) {
       const last = mine.at(-1);
       // Commits that change nothing name no file. All files as they were stand for them, for no file would fit any run.
       if (!was.size) was = new Map([...(repo.tree(last.tree) || [])].filter(([f]) => !f.startsWith(repo.taskDir)));
+      for (const [f, b] of repo.behind(was, last.tree)) was.set(f, b);
       const on = (ref) => repo.tree(repo.refs.get(ref));
       const homes = repo.homeOf(last.commit), own = u.branch && `refs/heads/${u.branch}`;
       let ref = repo.landed(last.commit) ? repo.trunkRef.find((r) => homes.includes(r)) : homes.find((r) => r === own) || homes[0] || null;
@@ -240,9 +323,10 @@ function judge(u, repos, project, others) {
       landed = landed === null ? isLanded : landed && isLanded;
       if (ref) branch ??= ref.replace(/^refs\/(heads|remotes)\//, "");
       if (!isLanded && repo.trunk) { risks.add("landing"); if (ref) add("not-landed", { trunk: repo.trunk, branch: ref.replace(/^refs\/(heads|remotes)\//, "") }); else add("nowhere"); }
-      const tree = ref && on(ref), now = tree ? new Map([...was.keys()].map((f) => [f, tree.get(f) ?? null])) : was;
-      changed = [...was].filter(([f, b]) => now.get(f) !== b).map(([f]) => f);
-      edits = ref ? repo.edited(ref, now) : [];
+      const place = ref ? repo.at(ref) : repo.detached(last.commit), tree = place && repo.tree(place.tree), now = tree ? new Map([...was.keys()].map((f) => [f, tree.get(f) ?? null])) : was;
+      const changed = [...was].filter(([f, b]) => now.get(f) !== b).map(([f]) => f);
+      const disk = place ? repo.edited(place, now) : { off: [] }, edits = disk.off || [];
+      doubt = disk.unread || (place && !tree ? "git does not have the files of the branch" : !place ? "its commits are on no branch, so nothing says what became of the files" : null);
       got = weigh(repo, linked, was, now, last.tree);
       for (const c of mine) {
         commits.push({ commit: c.commit, at: c.at, subject: c.subject, parent: c.parent, repo: repo.root });
@@ -251,21 +335,22 @@ function judge(u, repos, project, others) {
       for (const { x, link } of linked) if (link === "declared" && !weak(x) && !covers(repo, x, was) && !covers(repo, x, now)) add("run-other-files", { run: x.id });
       basis.push([...was].map(([f]) => [f, now.get(f)]));
       if (got.red) states.push("FAILED");
-      else if (edits.length || (changed.length && !got.pass)) { states.push(got.old ? "STALE" : "REPORTED"); if (edits.length) add("files-edited", named(edits)); else add(got.old ? "files-changed" : "changed-unchecked", named(changed)); } else states.push(got.pass ? "VERIFIED" : "REPORTED");
+      else if (edits.length || (changed.length && !got.pass)) { states.push(got.old ? "STALE" : "REPORTED"); if (edits.length) differ(edits); else add(got.old ? "files-changed" : "changed-unchecked", named(changed)); } else settle(got.pass ? "VERIFIED" : "REPORTED");
       if (!got.old) add("commit-only");
     } else {
       // No commit is named, so the only files that are known to be tested are all of them, as they were.
       const strong = linked.filter(({ x, link }) => !weak(x) && link !== "before" && !repo.voids.has(runId(x))).sort((a, b) => byTime(a.x, b.x));
       const latest = strong.filter(({ x }, i) => !strong.slice(i + 1).some(({ x: y }) => sameCheck(x, y)));
       const pass = latest.filter(({ x }) => x.result === "pass").at(-1) || null, red = latest.filter(({ x }) => isRed(x)).at(-1) || null;
-      got = { pass, old: pass, red, later: false, before: pass && strong.find(({ x }) => isRed(x) && sameCheck(x, pass.x)) };
+      got = { pass, old: pass, red, later: false, before: pass && linked.find(({ x }) => !weak(x) && isRed(x) && x.at < pass.x.at && x.tree !== pass.x.tree && sameCheck(x, pass.x)) };
       if (red) states.push("FAILED");
       else if (pass) {
         const refs = [pass.x.branch && `refs/heads/${pass.x.branch}`, ...repo.trunkRef].filter((r) => r && repo.refs.has(r)), then = repo.tree(pass.x.tree);
-        const alike = (r) => { const t = repo.tree(repo.refs.get(r)); return t && then && [...t, ...then].every(([f]) => f.startsWith(repo.taskDir) || t.get(f) === then.get(f)); };
-        const at = refs.find(alike), dirty = at ? repo.loose(at) : [];
+        const alike = (p) => { const t = p && repo.tree(p.tree); return t && then && [...t, ...then].every(([f]) => f.startsWith(repo.taskDir) || t.get(f) === then.get(f)); };
+        const place = [...refs.map((r) => repo.at(r)), repo.detached(pass.x.head)].find(alike), disk = place ? repo.loose(place) : {};
         basis.push([pass.x.tree]);
-        if (at && !dirty.length) states.push("VERIFIED"); else { states.push("STALE"); if (dirty.length) add("files-edited", named(dirty)); else add("tree-moved"); }
+        doubt = disk.unread;
+        if (place && !disk.off?.length) settle("VERIFIED"); else { states.push("STALE"); if (place) differ(disk.off); else add("tree-moved"); }
       }
     }
     if (got.red) { runs.set(got.red.x.id, publicRun(got.red.x, got.red.link)); add("red", { result: got.red.x.result, cmd: redact(got.red.x.cmd) }); }
@@ -278,6 +363,7 @@ function judge(u, repos, project, others) {
     }
     if (got.before) { runs.set(got.before.x.id, { ...publicRun(got.before.x, got.before.link), before: true }); add("red-before"); }
     if (got.later) add("full-red-later");
+    if (!shown) for (const { x, link } of linked) if (link === "before" && x.result === "pass") add("before-only", { run: x.id });
   }
   for (const p of u.proof) {
     if (p.type === "commit" && !hit.has(p.commit)) { const at = !p.before && others(p.commit); if (at) add("commit-elsewhere", { commit: p.commit.slice(0, 10), project: at }); else if (repos.length && !p.before) add("commit-missing", { commit: p.commit.slice(0, 10) }); }
@@ -285,6 +371,7 @@ function judge(u, repos, project, others) {
     if (["ci", "review", "manual", "note", "link"].includes(p.type)) add("agent-words", { note: redact(p.note || p.url) });
   }
   if (!repos.length && project.roots?.length) add("no-repository");
+  const partly = why.some((w) => ["commit-missing", "commit-elsewhere"].includes(w.code));
 
   // Files that somebody can look at.
   const folders = [...repos.flatMap((r) => [r.root, ...r.worktrees.map((w) => w.path)]), ...(project.roots || []), project.home];
@@ -302,8 +389,10 @@ function judge(u, repos, project, others) {
   });
   basis.push(artifacts.map((a) => [a.path, a.sha256]), u.entries.map((e) => e.id));
 
-  const seen = artifacts.filter((a) => a.state === "intact"), lost = artifacts.filter((a) => ["missing", "changed"].includes(a.state));
-  let verification = states.includes("FAILED") ? "FAILED" : states.includes("STALE") ? "STALE" : states.length && states.every((s) => s === "VERIFIED") ? "VERIFIED" : u.done ? "REPORTED" : "UNVERIFIED";
+  // A picture of the state before shows nothing of the work.
+  const shows = artifacts.filter((a) => !a.before), seen = shows.filter((a) => a.state === "intact"), lost = shows.filter((a) => ["missing", "changed"].includes(a.state));
+  let verification = states.includes("FAILED") ? "FAILED" : states.includes("STALE") ? "STALE" : unproven ? "UNVERIFIED" : states.length && states.every((s) => s === "VERIFIED") && !partly ? "VERIFIED" : u.done ? "REPORTED" : "UNVERIFIED";
+  if (partly && states.length && states.every((s) => s === "VERIFIED")) add("partly");
   const settles = u.work ? WORK[u.work] : null, tested = verification === "VERIFIED";
   if (["REPORTED", "UNVERIFIED"].includes(verification) && lost.length && settles !== "test") verification = "STALE";
   if (verification === "REPORTED" && !why.length) add("reported-only");
@@ -312,7 +401,7 @@ function judge(u, repos, project, others) {
   // The owner's word holds for the work as it was then.
   const key = hash(basis), last = u.decisions.at(-1) || null, current = last && last.basis === key;
   let approval = !last ? "none" : !current ? "outdated" : last.verdict === "accept" ? "accepted" : "rejected";
-  if (approval === "accepted") { add("accepted", { at: last.at.slice(0, 10) }); if ((settles === "owner" || settles === "either" || (!settles && seen.length)) && ["REPORTED", "UNVERIFIED"].includes(verification)) verification = "VERIFIED"; }
+  if (approval === "accepted") { add("accepted", { at: last.at.slice(0, 10) }); if ((settles === "owner" || settles === "either" || (!settles && seen.length)) && !unproven && ["REPORTED", "UNVERIFIED"].includes(verification)) verification = "VERIFIED"; }
   if (approval === "rejected") { add("rejected", { why: redact(last.why) }); verification = "FAILED"; }
   if (approval === "outdated") add("decision-old");
   const looks = u.done && !tested && seen.length && settles !== "test", kindAsks = u.done && ["investigation", "decision"].includes(u.work) && !tested;
@@ -322,9 +411,9 @@ function judge(u, repos, project, others) {
 
   if (u.done && !tested && verification !== "VERIFIED" && settles !== "owner") missing.add("test");
   if (!commits.length && ["bug", "feature", "ui", "docs"].includes(u.work)) missing.add("commit");
-  if (u.work === "bug" && !why.some((w) => w.code === "red-before") && !u.proof.some((p) => p.before)) missing.add("before");
-  if (u.work === "ui" && !artifacts.some((a) => a.type === "screenshot")) missing.add("picture");
-  if (settles === "owner" && u.done && !artifacts.length && !u.proof.some((p) => p.url)) missing.add("result");
+  if (u.work === "bug" && !why.some((w) => w.code === "red-before") && !redBefore && !u.proof.some((p) => p.before && p.type !== "run")) missing.add("before");
+  if (u.work === "ui" && !shows.some((a) => a.type === "screenshot")) missing.add("picture");
+  if (settles === "owner" && u.done && !shows.length && !u.proof.some((p) => p.url && !p.before)) missing.add("result");
   if (!u.work && u.done) missing.add("kind");
   if (waits) missing.add("owner");
   if (risks.has("landing")) missing.add("landing");
@@ -422,6 +511,7 @@ function againOf(j) {
 
 // All projects, with the work that needs the owner first. The page, --json and the text all come from this.
 export function survey(o = {}, env = process.env) {
+  const at = new Date().toISOString(); // before the first look, so that nothing newer is claimed
   const reg = lib.readRegistry(env), cwd = path.resolve(o.dir || process.cwd()), one = !o.all && !o.project && !o.group;
   const all = [...Object.entries(reg.projects).map(([name, r]) => ({ name, group: "ungrouped", ...r })), ...loose(reg, env).map((p) => ({ ...p, roots: p.root ? [p.root] : [] }))];
   const here = one && (lib.findProject(cwd, env) || all.find((p) => p.root && lib.norm(p.root) === lib.norm(lib.roots(cwd).idRoot)));
@@ -432,7 +522,7 @@ export function survey(o = {}, env = process.env) {
     const { works, notes, repos, bad, twice, orphans } = inspect(p, env, others);
     return { name: p.name, group: p.group, mode: p.mode || "ask", recorded: !p.loose, found: Boolean(repos.length), hasFolder: Boolean(p.roots?.length), works, notes, bad, twice, orphans, repos };
   });
-  return { at: new Date().toISOString(), projects };
+  return { at, projects };
 }
 
 // Where the evidence of each entry is, or why there is none. It proposes and never writes.
