@@ -37,7 +37,7 @@ Rules for an entry.
 - What someone else did is its own result: give it its own entry, and name them in the text.
 - Leave out `--task` when the work has no task file.
 - Write it so that a report can use it in a month: name the feature, not "the bug from before".
-- Give evidence with every `done`. The owner's page shows work without it as reported only. Repeat `--evidence` for each pointer: a commit, the `run id:` that `test-runs.mjs run` printed, a file or a screenshot inside the project, or an address. Put `before:` in front of what shows the state before the work.
+- Give evidence with every `done`. The owner's page shows work without it as reported only. Repeat `--evidence` for each pointer: a commit, the `run id:` that `test-runs.mjs run` printed, a file or a screenshot inside the project, or an address. Put `before:` in front of what shows the state before the work. It never proves the work, so give a run from after it too.
 - Give only evidence of this work. A run that passed on other files, or a commit of other work, is shown as such. When there is none, log the entry without it and say in the text what was not checked. Never make one up.
 - Name the kind with `--work`: `bug`, `feature`, `ui`, `docs`, `investigation`, `decision` or `other`. The last three have no test, and the owner settles them. Add `--needs-owner` when the owner must decide on any other work.
 - Evidence that comes later: `node ../instinct/scripts/project/evidence.mjs add --for <the printed id, or task:name> --evidence <pointer>`. `accept` and `reject` belong to the owner. Never run them.

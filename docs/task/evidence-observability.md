@@ -17,6 +17,7 @@ The design, with the audit that started it, is in [evidence-observability](../pr
 - [x] The worklog, git, the record of the tests and the agent linked by names and content, never by time
 - [x] One page for the owner, in Thai and English, on a desktop and a phone
 - [x] Numbers with a definition, both parts of each ratio, a source and a limit
+- [x] Round 1.1 after the first external review: kinds of files, evidence from before, equal commits, the age of a page
 - [ ] The external review
 
 ## The cases of the owner
@@ -45,6 +46,8 @@ Each number stands in the name of the test that covers it. O is `observe.test.mj
 | 18 no data | H, P | 37 another revision | O |
 | 19 damaged data | P | 38 an interrupted write | R, P |
 
+`trust.test.mjs` holds the cases of round 1.1: 15 ways for a file to stop being the tested one, 22 mixes of evidence from before and after, and 8 ways for projects to look alike.
+
 Sample data comes from `node scripts/evidence-demo.mjs <new folder>`. It runs the real scripts in projects made for it, so each status on its page is a judged one.
 
 ## What a run through the runner costs
@@ -53,6 +56,9 @@ Six agents that ask twice for the same full test start it 3 times in 3 rounds, w
 
 ## Limits that stay
 
+- A link to a place outside the project counts as unchanged while the link itself does. Nothing recorded what was behind it.
+- A folder that was copied whole, with its `.git`, brings its record of runs. They count there as long as the files are the ones they saw.
+- A damaged line in the worklog or among the decisions of the owner is counted and shown, and its content is lost.
 - Nothing records which skill an agent opened, how long an agent worked, or how long a person waited. The page says so.
 - An agent that starts a test straight from a shell leaves no record. The skills and the session hook ask for the runner, and nothing forces it.
 - `accept` and `reject` refuse to run under a known agent or without a terminal. A program that hides what it is can pass. This stops an accident and not an attack.

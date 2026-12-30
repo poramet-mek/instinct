@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes an invented owner with three projects in a folder of its own, and the evidence page of them. The work goes through
+// Makes an invented owner with five projects in a folder of its own, and the evidence page of them. The work goes through
 // the real scripts, so every status on the page is one that evidence.mjs worked out. Nothing here is about a real project.
 // Usage: node scripts/evidence-demo.mjs <new folder> [--many <n>]
 import { execFileSync, spawnSync } from "node:child_process";
@@ -42,10 +42,13 @@ export function demo(base, { many = 0 } = {}) {
   const check = (root, agent, ...args) => run(root, "test-runs.mjs", ["run", "--tier", "focused", ...args], agent).match(/run id: (\w+)/)?.[1];
   const log = (root, agent, text, ...more) => run(root, "worklog.mjs", ["add", "--kind", "done", "--text", text, ...more], agent).match(/^id: (\w+)/m)?.[1];
   const project = (name, lang, files, ...more) => {
+    const { day, ...rest } = files, then = day ? { GIT_AUTHOR_DATE: day, GIT_COMMITTER_DATE: day } : {};
+    files = rest; Object.assign(env, then);
     const root = at(name);
     fs.mkdirSync(root);
     git(root, "init", "-q", "-b", "main");
     commit(root, "Start the project", { ".gitignore": ".scratch/\n", "test.mjs": 'import fs from "node:fs"; process.exit(fs.existsSync("broken") ? 1 : 0);\n', ...files });
+    for (const k of Object.keys(then)) delete env[k];
     const said = run(root, "project.mjs", ["set", "--name", name, "--group", "demo", "--mode", "ask", "--lang", lang, "--trunk", "main", "--upstream", "none", "--full-on", "release", ...more]);
     if (!said.includes("recorded")) throw new Error(said);
     return root;
@@ -70,10 +73,32 @@ export function demo(base, { many = 0 } = {}) {
   const pay = commit(shop, "Retry a card payment once", { "pay.mjs": "export const retry = 1;\n", "check-pay.mjs": "process.exit(1);\n" });
   check(shop, "codex", "--task", "payment-retry", "--", "node check-pay.mjs");
   log(shop, "codex", "จ่ายเงินไม่ผ่านครั้งแรก ระบบลองใหม่ให้หนึ่งครั้ง", "--task", "payment-retry", "--work", "feature", "--evidence", pay);
+  // A pass that was only named as the state before the work.
+  const ship = commit(shop, "Ship for free from 500 baht", { "ship.mjs": "export const free = 500;\n" }), was = check(shop, "codex", "--", "node test.mjs -- ship");
+  log(shop, "codex", "ส่งฟรีเมื่อซื้อครบ 500 บาท", "--task", "free-shipping", "--work", "feature", "--evidence", ship, "--evidence", `before:${was}`);
+  // Work whose branch was deleted, so nothing says what became of its files.
+  git(shop, "switch", "-q", "-c", "old-campaign");
+  const camp = commit(shop, "Banner of the new year", { "banner.mjs": "export const text = 1;\n" }), sawCamp = check(shop, "claude", "--", "node test.mjs -- banner");
+  log(shop, "claude", "แสดงแบนเนอร์ปีใหม่ในหน้าแรก", "--task", "new-year-banner", "--work", "feature", "--evidence", camp, "--evidence", sawCamp);
+  git(shop, "switch", "-q", "main"); git(shop, "branch", "-q", "-D", "old-campaign");
+  // Two that change after their check: one gets an edit, and in the place of the other stands a folder.
+  const wish = commit(shop, "Keep a wish list", { "wish.mjs": "export const wish = 1;\n" }), sawWish = check(shop, "claude", "--", "node test.mjs -- wish");
+  const low = commit(shop, "Warn when the stock is low", { "stock.mjs": "export const low = 3;\n" }), sawLow = check(shop, "codex", "--", "node test.mjs -- stock");
+  log(shop, "claude", "ลูกค้าเก็บสินค้าไว้ในรายการโปรดได้", "--task", "wish-list", "--work", "feature", "--evidence", wish, "--evidence", sawWish);
+  log(shop, "codex", "เตือนเมื่อสินค้าเหลือน้อยกว่า 3 ชิ้น", "--task", "low-stock", "--work", "feature", "--evidence", low, "--evidence", sawLow);
   // A real commit and no check, and words alone.
   log(shop, "codex", "เพิ่มหน้าติดต่อเรา", "--work", "feature", "--evidence", commit(shop, "Add the contact page", { "contact.html": "<p>hi</p>\n" }));
   log(shop, "claude", "ปรับข้อความในอีเมลยืนยันคำสั่งซื้อให้อ่านง่ายขึ้น");
   log(shop, "claude", `แก้ลิงก์เสียในหน้าแรก commit ${git(shop, "rev-parse", "HEAD").slice(0, 10)}`);
+
+  put(shop, "stock.mjs", "export const low = 30;\n");
+  fs.rmSync(path.join(shop, "wish.mjs")); put(shop, "wish.mjs/index.mjs", "export const wish = 1;\n");
+
+  // Two repositories that were made alike and hold one and the same commit. Only the first one was tested.
+  const [north, south] = ["store-north", "store-south"].map((n) => project(n, "en", { day: "2026-01-01T00:00:00Z", "open.mjs": "export const open = 9;\n" }, "--test", "full=node test.mjs"));
+  const both = git(north, "rev-parse", "HEAD"), sawNorth = check(north, "claude", "--", "node test.mjs");
+  if (both !== git(south, "rev-parse", "HEAD")) throw new Error("the two stores hold different commits");
+  for (const r of [north, south]) log(r, "claude", "The store opens at nine", "--task", "opening-hours", "--work", "feature", "--evidence", both, "--evidence", `run:${sawNorth}`);
 
   const api = project("billing-api", "en", { "app.mjs": "export const v = 1;\n", "docs/task/monthly-invoice.md": "---\ntype: task\nstatus: in progress\nticket: PAY-7\n---\n\n# Monthly invoice\n\n**Goal:** a customer gets one invoice for each month, also after a plan change.\n\n- [x] Read the plan history\n- [ ] Write the invoice\n" }, "--test", "full=node test.mjs", "--timeout", "focused=1");
   run(api, "worklog.mjs", ["add", "--kind", "milestone", "--task", "monthly-invoice", "--text", "The plan history is read for a whole month. The invoice is not written yet."], "claude");
