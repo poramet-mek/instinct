@@ -109,6 +109,7 @@ test("work is logged for a project nobody recorded, and setup takes the entries 
   assert.equal(go("worklog.mjs", ["add", "--project", "Exporter", "--kind", "note", "--text", "Named from elsewhere."], bare).status, 0);
   assert.equal(events(["--project", "exporter"], bare).length, 2, "a recorded project is found by its name from any folder");
   const hook = spawnSync(process.execPath, [path.join(here, "hook.mjs")], { cwd: root, env: own, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", cwd: root }) });
+  assert.match(JSON.parse(hook.stdout).hookSpecificOutput.additionalContext, /workflow --plan/);
   assert.match(JSON.parse(hook.stdout).hookSpecificOutput.additionalContext, new RegExp(`worklog: before the reply that ends a piece of work[\\s\\S]*Last entry: ${today}\\.`));
 });
 
@@ -986,7 +987,7 @@ test("every script runs when a linked skills folder names it, as an Orca profile
     "worklog.mjs": [["query"]],
   };
   // Parts of the scripts above, which nobody calls by name. test-runs.mjs run starts the worker.
-  const parts = ["activity.mjs", "evidence-page.mjs", "input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "proof.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs", "turn.mjs"];
+  const parts = ["activity.mjs", "evidence-page.mjs", "input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "proof.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs", "turn.mjs", "workflow-review.mjs", "workflow.mjs"];
   const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !parts.includes(f));
   assert.deepEqual(Object.keys(calls), scripts.sort(), "a new script needs a call here");
   for (const [script, list] of Object.entries(calls)) {

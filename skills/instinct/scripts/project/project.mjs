@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Record what setup learns about a project: its name, group, ticket system, where its docs live, and its test commands.
-// Usage: project.mjs show|detect|set|list|audit|order [flags]. See references/docs-map.md and the setup-project skill.
+// Usage: project.mjs show|detect|set|list|audit|workflow|order [flags]. See references/docs-map.md and the setup-project skill.
+import { workflow } from "./workflow.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { bugsFile } from "./bugs.mjs";
@@ -340,6 +341,7 @@ function audit() {
 if (lib.isMain(import.meta.url)) {
   const { command, o } = lib.readArgs(process.argv.slice(2), {
     usage: `Usage: project.mjs <command> [--dir <folder>]
+  workflow --plan <file.json> [--report <file.json>]
   show [--json]
   detect
   set --name <n> [--group <g>] [--tracker ${lib.TRACKERS.join("|")}] [--lang ${lib.LANGS.join("|")}] [--mode ${lib.MODES.join("|")}] [--land ${lib.LANDS.join("|")}]
@@ -351,13 +353,15 @@ if (lib.isMain(import.meta.url)) {
   audit
   order --what <what> --quote <the operator's words> [--minutes 30] | order --clear`,
     options: {
-      json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
+      plan: "value", report: "value", json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
       reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", timeout: "many", weight: "many", slots: "value", "queue-minutes": "value", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
     },
-    commands: { show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout weight read", machine: "slots queue-minutes", list: "", audit: "", order: "what quote minutes by clear" },
+    commands: { workflow: "plan report", show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout weight read", machine: "slots queue-minutes", list: "", audit: "", order: "what quote minutes by clear" },
     oneOf: [["clear", "what"], ["clear", "quote"], ["clear", "minutes"]],
   });
-  if (command === "show") show(o);
+  if (command === "workflow") {
+    try { workflow(o); } catch (error) { lib.misuse(error.message); }
+  } else if (command === "show") show(o);
   else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
   else ({ set, machine: computer, list, audit, order })[command](o);
 }
