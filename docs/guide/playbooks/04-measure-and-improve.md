@@ -105,7 +105,7 @@ playbook สี่ตัวในหน้านี้ตัดสินผล�
 
 **จบเมื่อ และได้อะไรกลับมา:** จบเมื่อ image diff ของ component ที่ย้ายเป็นศูนย์และเปิด PR แล้ว คำตอบบอก component ที่ย้าย ผลเทียบของแต่ละตัว ที่อยู่ของชุดภาพตั้งต้น และสิ่งที่เหลือ
 
-**ตัวอย่าง:** ระยะห่างของแถวสูงเกินเมื่อเปิด flag ภาพที่สองคือแบบที่ถูก จาก [README](../../../README.md)
+**ตัวอย่าง:** ระยะห่างของแถวสูงเกินเมื่อเปิด flag ภาพที่สองคือแบบที่ถูก จาก README.md ของซอร์ส Instinct
 
 ```text
 /instinct the row spacing is too tall when this flag is on. the second image is correct. repro and fix until it matches.

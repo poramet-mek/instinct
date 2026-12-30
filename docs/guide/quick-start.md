@@ -1,5 +1,7 @@
 # เริ่มต้นแบบเร็ว
 
+[คู่มือครบตั้งแต่ติดตั้งจนตรวจรับงาน](manual.md) · [คำสั่งและตัวเลือกทั้งหมด](cli-reference.md)
+
 หน้านี้พาคุณจากยังไม่ได้ติดตั้งไปถึงงานแรกที่เสร็จพร้อมหลักฐาน มีสี่ขั้น รายละเอียดของแต่ละขั้นอยู่ใน [ติดตั้งและตั้งค่า](setup.md)
 
 ## 1. ติดตั้ง
@@ -11,10 +13,12 @@
 /plugin install instinct@instinct
 ```
 
-เครื่องมืออื่นใช้ script ใน repo (ต้องมี Node 18 ขึ้นไป):
+ตัวอย่าง Codex ระดับผู้ใช้ รันจากรากซอร์ส เปลี่ยน codex ตามโปรแกรม ถ้าไม่ใส่ --scope จะลงระดับโปรเจกต์ในโฟลเดอร์ปัจจุบัน (ต้องมี Node 18 ขึ้นไป):
 
 ```text
-node scripts/install.mjs <claude|cursor|antigravity|gemini|copilot|codex>
+node scripts/install.mjs codex --scope user --dry-run
+# หลังตรวจรายการแล้ว
+node scripts/install.mjs codex --scope user
 ```
 
 ## 2. เลือกโมเดล
