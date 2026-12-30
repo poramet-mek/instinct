@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach } from "node:test";
-import { ownedBy } from "./proc.mjs";
+import { meter, ownedBy } from "./proc.mjs";
 import { append, publish, readRuns, recover, runsFile } from "./run-log.mjs";
 import { alive, env, forget, git, here, lines, log, pids, policy, put, reap, repo, results, run, running, set, start, suite, tmp, until } from "./testkit.mjs";
 
@@ -18,7 +18,7 @@ async function worker(root, cmd, more = {}) {
   p.out = "";
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { p.out += d; });
   p.over = new Promise((done) => p.on("exit", (code) => done(code)));
-  p.send({ job: { exec: "abc0123456789def", common: path.join(root, ".git"), where: root, cwd: root, at: root, cmd, tier: "affected", limit: 60, inside: [], who: null, task: null, ...more } });
+  p.send({ job: { exec: "abc0123456789def", common: path.join(root, ".git"), where: root, cwd: root, at: root, cmd, tier: "affected", limit: 60, weight: "light", slots: 2, queue: 30, inside: [], who: null, task: null, ...more } });
   return p;
 }
 
@@ -211,7 +211,7 @@ test("a run that nobody could end is recorded by the next one, once, and kills n
   // The number of the dead worker now belongs to someone else.
   const dir = path.join(root, ".git/instinct/running"), name = running(root)[0], ticket = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
   if (process.platform === "linux") fs.writeFileSync(path.join(dir, name), JSON.stringify({ ...ticket, pid: other }));
-  const all = await Promise.all(Array.from({ length: 4 }, () => start(["run", "--tier", "focused", "--", suite("next")], root).over));
+  const all = await Promise.all(Array.from({ length: 4 }, (_, i) => start(["run", "--tier", "focused", "--", suite("next", `ms=${i}`)], root).over));
   assert.deepEqual(all.map((x) => x.code), [0, 0, 0, 0]);
   assert.ok(alive(other));
   assert.ok(!alive(orphan), "the next run ended what the broken one left");
@@ -251,6 +251,17 @@ test("a command that cannot start is an error of its own", async () => {
   // A program that is missing is the shell's answer, and a failure of the check.
   assert.notEqual(run(["run", "--tier", "focused", "--", "no-such-program-here"], root).status, 125);
   assert.equal(results(root).at(-1).result, "fail");
+});
+
+test("time that the computer slept does not count, and neither does a new time of day", () => {
+  let now = 0;
+  const spent = meter(() => now);
+  now += 1000;
+  assert.equal(spent(), 1000);
+  now += 8 * 3600 * 1000;
+  assert.equal(spent(), 6000);
+  now += 500;
+  assert.equal(spent(), 6500);
 });
 
 test("a number alone never makes a process ours", () => {

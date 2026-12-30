@@ -2,11 +2,14 @@
 // same time get one run: the second waits, reads the record of the first and checks it as it would any other evidence.
 // The line only says whom to wait for. A ticket is never proof of a result.
 import crypto from "node:crypto";
-import { join, leave, look, readTicket } from "./line.mjs";
+import path from "node:path";
+import * as lib from "./lib.mjs";
+import { join, leave, look, readTicket, ticketsIn } from "./line.mjs";
 import { environment, envGap, folderOf, isRed, runId, sameCheck } from "./policy.mjs";
 import { inputOf } from "./input.mjs";
 import { append, readRuns } from "./run-log.mjs";
-import { sleep } from "./proc.mjs";
+import { lifeOf, sleep } from "./proc.mjs";
+import { WEIGHTS } from "./runner.mjs";
 
 const CHANGES = 3; // how often the files may change under a run that waits before it stops looking for company
 // Variables that commonly change what a test does. Others are not compared: --test-env names a probe for them.
@@ -35,12 +38,53 @@ function answers(rows, exec, state, env, job) {
   return x;
 }
 
-// Resolves to { start: { state, env, ticket, waited } }, { shared: row, waited } or { stopped, waited }.
+// One place in the line of this computer, over every project of this user. Resolves to { ticket, queue } or { stopped, why }.
+// left() says how many ms of waiting remain. Only the number of a process and a weight stand in this line, no project and
+// no command. It counts the runs that come through here, and not what a test opens by itself.
+async function place(job, at, left, waits) {
+  if (!WEIGHTS[job.weight]) return { queue: "light" };
+  if (!job.slots) return { queue: "uncontrolled" };
+  const dir = path.join(lib.homeDir(), "slots"), size = Math.min(WEIGHTS[job.weight], job.slots);
+  // A run inside a test uses the place of that test, else the two would wait for each other. Only a living ticket shows it.
+  for (const t of ticketsIn(dir).filter((x) => !x.choosing && job.inside.includes(x.exec))) {
+    if ((await lifeOf(readTicket(dir, t.name))) !== "alive") continue;
+    if (Math.min(t.weight, job.slots) >= size) return { queue: "inside" };
+    return { stopped: "busy", why: "it needs the whole computer, and it is part of a run that holds only one place. Give the outer test the weight whole (project.mjs set --weight)" };
+  }
+  const open = () => { try { return join(dir, "all", WEIGHTS[job.weight], at.exec, { pid: at.owner.pid, born: at.owner.born, host: at.owner.host, boot: at.owner.boot }); } catch (err) { at.say(`UNCONTROLLED: the line for heavy runs cannot be used (${err.code || err.message}), so nothing limits how many run at once now.`); return null; } };
+  let ticket = open(), told = -Infinity;
+  while (ticket) {
+    const now = await look(ticket, job.slots);
+    if (at.halt.reason) { leave(ticket); return { stopped: at.halt.reason }; }
+    if (now.lost) { ticket = open(); continue; }
+    if (now.ready) return { ticket, queue: "controlled" };
+    if (left() <= 0) { leave(ticket); return { stopped: "busy", why: `its turn did not come within ${job.queue} minutes. ${now.before?.length ?? "Some"} heavy runs were before it, in ${dir}. Try later, or run only what you changed as focused` }; }
+    if (now.before && performance.now() - told > 60000) { waits(); at.say(`QUEUED: ${now.before.length} heavy run${now.before.length > 1 ? "s are" : " is"} before this one, and this computer takes ${job.slots} at once. It starts by itself, or gives up in ${Math.ceil(left() / 60000)} minutes.`); told = performance.now(); }
+    await Promise.race([sleep(200), at.halt.asked]);
+  }
+  return { queue: "uncontrolled" };
+}
+
+// Resolves to { start: { state, env, ticket, slot, queue, waited } }, { shared: row, waited } or { stopped, waited }.
 // at: { file, running, owner, exec, halt, say, closeDead, meter }
 export async function turn(job, project, at) {
   const { file, running, exec, halt, say } = at;
   const wall = performance.now(), seconds = () => Math.round((performance.now() - wall) / 100) / 10;
-  let waited = false;
+  const asked = new Date().toISOString();
+  let waited = false, idle = 0; // ms spent waiting for something to start
+  // With its place in hand it looks at its files once more, since they may have changed while it waited.
+  const begin = async (state, env, ticket, name) => {
+    const tick = at.meter();
+    let queued = false;
+    const got = await place(job, at, () => job.queue * 60000 - idle - tick(), () => { queued = waited = true; });
+    idle += tick();
+    if (got.stopped) { leave(ticket); return { ...got, waited: waited && seconds() }; }
+    if (queued) {
+      [state, env] = [await inputOf(job.where), environment(job.where, project)];
+      if (name && nameOf(state, env, job) !== name) { leave(got.ticket); return null; }
+    }
+    return { start: { state, env, ticket, slot: got.ticket, queue: got.queue, waited: waited ? seconds() : 0 } };
+  };
   for (let changes = 0; ; changes++) {
     const state = await inputOf(job.where), env = environment(job.where, project);
     // A run inside another run never waits for a third: two such pairs could wait for each other.
@@ -48,11 +92,12 @@ export async function turn(job, project, at) {
     let ticket = null;
     try { ticket = join(running, name || exec, 1, exec, at.owner); } catch { /* .git cannot be written. The record will say so */ }
     if (halt.reason) { leave(ticket); return { stopped: halt.reason, waited: waited && seconds() }; }
-    if (!ticket || !name) return { start: { state, env, ticket, waited: waited ? seconds() : 0 } };
+    if (!ticket || !name) return begin(state, env, ticket, null);
 
     const seen = new Set(), done = new Set();
     let spent = at.meter(), ahead = null;
-    let moved = false;
+    let moved = false, last = 0;
+    const tick = at.meter();
     for (;;) {
       const now = await look(ticket, 1, at.closeDead);
       if (now.before) {
@@ -65,7 +110,9 @@ export async function turn(job, project, at) {
         }
         for (const x of there) seen.add(x);
         // Whoever left the line may have left an answer.
-        for (const x of seen) if (!there.has(x) && !done.has(x)) {
+        // So may a run that began and ended since this one was asked for, while it stood in another line.
+        const since = now.ready && waited && !job.fresh ? readRuns(file).filter((x) => x.exec && !x.kind && x.started >= asked).map((x) => x.exec) : [];
+        for (const x of [...seen, ...since]) if (!there.has(x) && !done.has(x)) {
           done.add(x);
           const row = !job.fresh && answers(readRuns(file), x, state, env, job);
           if (!row) continue;
@@ -77,13 +124,17 @@ export async function turn(job, project, at) {
       }
       if (moved || now.lost) break;
       if (now.ready) {
-        if (!seen.size) return { start: { state, env, ticket, waited: waited ? seconds() : 0 } };
-        const fresh = await inputOf(job.where), freshEnv = environment(job.where, project);
-        if (nameOf(fresh, freshEnv, job) !== name) break;
-        return { start: { state: fresh, env: freshEnv, ticket, waited: seconds() } };
+        const [fresh, freshEnv] = seen.size ? [await inputOf(job.where), environment(job.where, project)] : [state, env];
+        const got = nameOf(fresh, freshEnv, job) === name && await begin(fresh, freshEnv, ticket, name);
+        if (got) return got;
+        break;
       }
       // One that may go on for longer than this one would is not waited for to its end. One with a shorter limit ends by itself.
-      if (ahead && job.limit !== null && spent() > job.limit * 1000 && ((x) => x === null || x > job.limit)(readTicket(running, ahead.name)?.row?.limit)) { leave(ticket); return { stopped: "busy", why: `the same test has been running for longer than the limit of this one, ${job.limit / 60} minutes`, waited: seconds() }; }
+      const leader = ahead && readTicket(running, ahead.name), t = tick();
+      if (leader && !leader.started) idle += t - last;
+      last = t;
+      if (idle > job.queue * 60000) { leave(ticket); return { stopped: "busy", why: `the run it waits for did not start within ${job.queue} minutes`, waited: seconds() }; }
+      if (leader?.started && job.limit !== null && spent() > job.limit * 1000 && ((x) => x === null || x > job.limit)(leader.row?.limit)) { leave(ticket); return { stopped: "busy", why: `the same test has been running for longer than the limit of this one, ${job.limit / 60} minutes`, waited: seconds() }; }
       await Promise.race([sleep(200), halt.asked]);
       if (halt.reason) { leave(ticket); return { stopped: halt.reason, waited: seconds() }; }
     }

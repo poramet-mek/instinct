@@ -6,7 +6,7 @@ import path from "node:path";
 import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
 import { badRule, branchExists, config, suggest, summary } from "./policy.mjs";
-import { limitText, minutes, MINUTES_ARE } from "./runner.mjs";
+import { limitText, machine, minutes, MINUTES_ARE, slotsIn, WEIGHT_OF, WEIGHTS } from "./runner.mjs";
 
 const SKIP = new Set(["node_modules", ".git", "build", "dist", "out", "target", "vendor", ".dart_tool", ".gradle", ".idea", ".vscode", "Pods", ".next", "coverage", ".venv", "venv", "__pycache__", ".scratch", "images", "assets"]);
 const DOC_ROOTS = /^(docs?|documentation|\.docs)$/i;
@@ -135,7 +135,7 @@ function show(o) {
   }
   if (found.rules.length) console.log(`rules files: ${found.rules.join(", ")}`);
   console.log("tests:");
-  for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}${project.runner?.minutes?.[tier] === undefined ? "" : `   (limit: ${limitText(project, tier)})`}`);
+  for (const tier of lib.TIERS) console.log(`  ${tier.padEnd(9)} ${project.tests?.[tier] || "not recorded"}${project.runner?.minutes?.[tier] === undefined ? "" : `   (limit: ${limitText(project, tier)})`}${[undefined, WEIGHT_OF[tier]].includes(project.runner?.weights?.[tier]) ? "" : `   (${project.runner.weights[tier]})`}`);
   const live = lib.liveOrder(project);
   if (live) console.log(`operator's order: ${live.what}, until ${new Date(live.until).toTimeString().slice(0, 5)}: "${live.quote}"`);
   if (project.report) console.log(`period report: ${project.report.skill ? `written by /${project.report.skill}` : "write-report"}${project.report.dir ? `, kept in ${project.report.dir}` : ""}`);
@@ -244,6 +244,11 @@ function set(o) {
     const own = { ...rec.runner?.minutes, [tier]: value === "default" ? undefined : minutes(value) ?? "none" };
     if (Object.values(own).every((x) => x === undefined)) delete rec.runner?.minutes; else rec.runner = { ...rec.runner, minutes: own };
   }
+  for (const [tier, value] of pairs(o.weight, "weight")) {
+    if (!lib.TIERS.includes(tier) || (value !== "default" && !Object.hasOwn(WEIGHTS, value))) lib.misuse(`--weight takes <tier>=<weight>: a tier is one of ${lib.TIERS.join(", ")}, and a weight is ${Object.keys(WEIGHTS).join(", ")}, or default. Got "${tier}=${value}". Nothing was done.`);
+    const own = { ...rec.runner?.weights, [tier]: value === "default" ? undefined : value };
+    if (Object.values(own).every((x) => x === undefined)) delete rec.runner?.weights; else rec.runner = { ...rec.runner, weights: own };
+  }
   if (rec.runner && !Object.keys(rec.runner).length) delete rec.runner;
   for (const [place, what] of pairs(o.read, "read")) {
     rec.read = (rec.read || []).filter((x) => x.path !== place);
@@ -291,6 +296,20 @@ function order(o) {
   console.log(`Write it in the task file under Decisions as "Decided by: operator, ${lib.day(now)}", with their words, and mark any older line it overrides.`);
 }
 
+// How many heavy test runs this computer takes at once, over every project, and how long a run waits for its turn.
+function computer(o) {
+  const slots = o.slots === undefined ? undefined : slotsIn(o.slots), queue = o["queue-minutes"] === undefined ? undefined : minutes(o["queue-minutes"]);
+  if (o.slots !== undefined && slots === undefined) lib.misuse("--slots is a whole number from 0 to 64, and 0 turns the line off. Nothing was done.");
+  if (o["queue-minutes"] !== undefined && !queue) lib.misuse("--queue-minutes is a number above 0. Nothing was done.");
+  if (slots !== undefined || queue !== undefined) {
+    const reg = lib.readRegistry();
+    reg.runner = { ...reg.runner, ...(slots !== undefined && { slots }), ...(queue !== undefined && { queueMinutes: queue }) };
+    lib.writeRegistry(reg);
+  }
+  const now = machine();
+  console.log(now.slots ? `this computer takes ${now.slots} heavy test run${now.slots > 1 ? "s" : ""} at once, over all projects. A run waits up to ${now.queue} minutes for its turn.` : "the line for heavy test runs is off: nothing limits how many run at once.");
+}
+
 function list() {
   const reg = lib.readRegistry();
   const groups = new Map();
@@ -325,18 +344,19 @@ if (lib.isMain(import.meta.url)) {
   set --name <n> [--group <g>] [--tracker ${lib.TRACKERS.join("|")}] [--lang ${lib.LANGS.join("|")}] [--mode ${lib.MODES.join("|")}] [--land ${lib.LANDS.join("|")}]
       [--trunk <branch>] [--upstream <branch>|none] [--release <branch>|none] [--full-on <from:to,release,deploy>|none] [--test-env <command>]...
       [--forge ${lib.FORGES.join("|")}|auto] [--pr ${lib.PR_POLICIES.join("|")}] [--merge-method ${lib.MERGE_METHODS.join("|")}] [--reviewers <a,b>]
-      [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--timeout <tier>=<minutes>|none|default]... [--read <place>=<what it holds>]...
+      [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--timeout <tier>=<minutes>|none|default]... [--weight <tier>=light|heavy|whole|default]... [--read <place>=<what it holds>]...
+  machine [--slots <number>] [--queue-minutes <number>]
   list
   audit
   order --what <what> --quote <the operator's words> [--minutes 30] | order --clear`,
     options: {
       json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
-      reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", timeout: "many", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
+      reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", timeout: "many", weight: "many", slots: "value", "queue-minutes": "value", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
     },
-    commands: { show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout read", list: "", audit: "", order: "what quote minutes by clear" },
+    commands: { show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout weight read", machine: "slots queue-minutes", list: "", audit: "", order: "what quote minutes by clear" },
     oneOf: [["clear", "what"], ["clear", "quote"], ["clear", "minutes"]],
   });
   if (command === "show") show(o);
   else if (command === "detect") console.log(JSON.stringify(detect(lib.roots(path.resolve(o.dir || process.cwd())).workRoot), null, 2));
-  else ({ set, list, audit, order })[command](o);
+  else ({ set, machine: computer, list, audit, order })[command](o);
 }

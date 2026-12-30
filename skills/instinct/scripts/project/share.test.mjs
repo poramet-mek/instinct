@@ -5,8 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach } from "node:test";
 import { append } from "./run-log.mjs";
-import { alive, env, git, lines, log, pids, policy, put, reap, repo, results, run, running, start, suite, tmp, until } from "./testkit.mjs";
+import { alive, env, HOME, git, lines, log, pids, policy, put, reap, repo, results, run, running, start, suite, tmp, until } from "./testkit.mjs";
 
+// Room for all of them: how many run at once is another matter (slots.test.mjs).
+fs.mkdirSync(HOME, { recursive: true });
+fs.writeFileSync(path.join(HOME, "projects.json"), JSON.stringify({ version: 1, projects: {}, runner: { slots: 64 } }));
 let n = 0, gate, count;
 beforeEach(() => { reap(); n++; gate = path.join(tmp, `gate${n}`).replace(/\\/g, "/"); count = path.join(tmp, `count${n}`).replace(/\\/g, "/"); });
 const open = () => fs.writeFileSync(gate, "");

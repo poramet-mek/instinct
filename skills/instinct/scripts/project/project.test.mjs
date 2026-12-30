@@ -982,7 +982,7 @@ test("every script runs when a linked skills folder names it, as an Orca profile
     "worklog.mjs": [["query"]],
   };
   // Parts of the scripts above, which nobody calls by name. test-runs.mjs run starts the worker.
-  const parts = ["input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs"];
+  const parts = ["input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs", "turn.mjs"];
   const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !parts.includes(f));
   assert.deepEqual(Object.keys(calls), scripts.sort(), "a new script needs a call here");
   for (const [script, list] of Object.entries(calls)) {

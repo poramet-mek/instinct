@@ -8,7 +8,7 @@ import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { leave, mark, sweep } from "./line.mjs";
 import { folderOf } from "./policy.mjs";
-import { cleanup, leftovers, self } from "./proc.mjs";
+import { cleanup, leftovers, meter, self } from "./proc.mjs";
 import { append, context, publish, recover, runningDir, runsFile } from "./run-log.mjs";
 import { sayShared, turn } from "./turn.mjs";
 
@@ -31,12 +31,6 @@ function stop(reason) {
   halt.wake();
 }
 
-// Time that passes while the computer sleeps is not time that a test had, so a long gap counts as one step.
-function meter() {
-  let last = performance.now(), sum = 0;
-  return () => { const now = performance.now(); sum += Math.min(now - last, 5000); last = now; return sum; };
-}
-
 // A run whose worker and caller both died. What it started and still can be proven is stopped, since nobody waits for it, and
 // then its record is closed. In this order, so that whoever stops half way leaves the ticket for the next one.
 async function closeDead(file, t) {
@@ -56,14 +50,14 @@ async function main(job) {
   const got = await turn(job, lib.findProject(job.cwd), { file, running, owner, exec, halt, say, meter, closeDead: (dead) => closeDead(file, dead) });
   if (got.shared) { sayShared(say, got.shared, got.waited); return quit(got.shared.result === "pass" ? 0 : got.shared.result === "timeout" ? EXITS.timeout : got.shared.exit || 1); }
   if (got.stopped) {
-    say(got.stopped === "busy" ? `\nBUSY: it did not start, because ${got.why}. That is no result: nothing ran and nothing was recorded.` : `\nCANCELLED before it started${got.waited ? `, after ${got.waited}s of waiting. The run it waited for goes on` : ""}. Nothing ran, and nothing was recorded.`);
+    say(got.stopped === "busy" ? `\nBUSY: it did not start, because ${got.why}. That is no result: nothing ran and nothing was recorded.` : `\nCANCELLED before it started${got.waited ? `, after ${got.waited}s of waiting. What it waited for goes on` : ""}. Nothing ran, and nothing was recorded.`);
     return quit(EXITS[got.stopped]);
   }
-  const { state: before, env, ticket, waited } = got.start;
+  const { state: before, env, ticket, slot, queue, waited } = got.start;
 
   // From here on there is something to record, whatever happens.
   const from = Date.now(), clock = performance.now(), ran = meter();
-  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit, ...(waited && { queued: waited }) };
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }) };
   if (ticket) mark(ticket, { started: row.started, row });
   const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
   const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
@@ -104,6 +98,7 @@ async function main(job) {
   }
   clearInterval(beat);
   leave(ticket);
+  leave(slot);
 
   const word = { timeout: "TIMEOUT", cancelled: "CANCELLED", interrupted: "INTERRUPTED", error: "ERROR" }[result] || result.toUpperCase();
   const code = first.ended?.code;

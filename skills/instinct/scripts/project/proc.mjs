@@ -8,6 +8,12 @@ const WIN = process.platform === "win32", LINUX = process.platform === "linux";
 const exec = (file, args, ms = 15000) => new Promise((done) => execFile(file, args, { encoding: "utf8", windowsHide: true, timeout: ms, maxBuffer: 64 << 20, env: { ...process.env, LC_ALL: "C" } }, (err, out) => done(err ? null : out)));
 const powershell = (script) => exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+// Counts ms that a run really had. A computer that sleeps leaves a long gap, which counts as one step. The clock is the one
+// that nobody can set, so a change of the time of day does nothing here.
+export function meter(clock = () => performance.now()) {
+  let last = clock(), sum = 0;
+  return () => { const now = clock(); sum += Math.min(now - last, 5000); last = now; return sum; };
+}
 const read = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return null; } };
 
 // Windows counts 100 ns from the year 1. born is in ms for comparing, and id is the exact text for proving.
@@ -38,15 +44,18 @@ export async function processes() {
 }
 
 // Who a ticket belongs to. In a container or on another computer the same number is another process, so the place counts too.
-export const HOST = `${process.platform}/${os.hostname()}${LINUX ? `/${(() => { try { return fs.readlinkSync("/proc/self/ns/pid"); } catch { return "?"; } })()}/${read("/proc/sys/kernel/random/boot_id")?.slice(0, 8) || "?"}` : ""}`;
+export const HOST = `${process.platform}/${os.hostname()}${LINUX ? `/${(() => { try { return fs.readlinkSync("/proc/self/ns/pid"); } catch { return "?"; } })()}` : ""}`;
+// Linux counts start times from its own start, so a ticket has to say which start that was.
+const BOOT = LINUX ? read("/proc/sys/kernel/random/boot_id")?.trim() || null : null;
 export async function self() {
   const id = LINUX ? linuxProcess(process.pid)?.id : WIN ? String(Math.round(performance.timeOrigin)) : (await exec("ps", ["-o", "lstart=", "-p", String(process.pid)]))?.trim();
-  return { pid: process.pid, born: id || null, host: HOST };
+  return { pid: process.pid, born: id || null, host: HOST, ...(BOOT && { boot: BOOT }) };
 }
 // "dead" only with proof. Anything that cannot be told is "unknown", and is treated as alive. deep: also rule out that
 // the number went to another process, which on Windows costs a third of a second.
 export async function lifeOf(owner, deep = true) {
   if (!owner || owner.host !== HOST || !Number.isInteger(owner.pid)) return "unknown";
+  if (BOOT && owner.boot && owner.boot !== BOOT) return "dead";
   try { process.kill(owner.pid, 0); } catch (err) { if (err.code === "ESRCH") return "dead"; }
   if (!owner.born || !deep) return "alive";
   if (LINUX) { const p = linuxProcess(owner.pid); return !p || p.id !== owner.born ? "dead" : "alive"; }

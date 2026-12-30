@@ -14,7 +14,7 @@ import { readTicket, ticketsIn } from "./line.mjs";
 import { decide, environment, EVENTS, explain, folderOf, isRed, hasBlank, judge, rerun, runId, TEST_RUNS } from "./policy.mjs";
 import { cleanup } from "./proc.mjs";
 import { append, context, readRuns, recover, runningDir, runsFile } from "./run-log.mjs";
-import { limitOf } from "./runner.mjs";
+import { limitOf, machine, weightOf } from "./runner.mjs";
 
 const { command, o } = lib.readArgs(process.argv.slice(2), {
   usage: `Usage: test-runs.mjs <command> [--dir <folder>]
@@ -29,6 +29,7 @@ const { command, o } = lib.readArgs(process.argv.slice(2), {
   since [--every <number>]
   stats
 A tier is ${lib.TIERS.join(", ")}. An event is ${EVENTS.join(", ")}.
+A heavy run waits for its turn, over every project on this computer (project.mjs machine). BUSY means that it never started.
 A run is stopped after its limit: --timeout, else the one recorded for the project, else 60 minutes.
 When the same test already runs on the same committed files, run waits and takes its result. --fresh runs it anyway, after it.
 --dry-run says what would run, and runs nothing. Everything after -- belongs to the command.`,
@@ -99,13 +100,13 @@ if (command === "policy") {
   // The recorded command runs at the top of the repository, and one you give runs where you are.
   const at = again ? path.join(where, again.cwd || ".") : o.rest.length ? cwd : where;
   const cmd = again ? again.cmd : !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
-  const limit = limitOf(project, t, o.timeout);
+  const limit = limitOf(project, t, o.timeout), weight = weightOf(project, t), { slots, queue } = machine();
   if (o["dry-run"]) {
-    console.log(`DRY RUN: nothing ran and nothing was recorded.\ncommand: ${cmd}\ntier:    ${t}\nfolder:  ${at}\nlimit:   ${limit === null ? "none" : `${limit / 60} minutes`}`);
+    console.log(`DRY RUN: nothing ran and nothing was recorded.\ncommand: ${cmd}\ntier:    ${t}\nfolder:  ${at}\nlimit:   ${limit === null ? "none" : `${limit / 60} minutes`}\nweight:  ${weight}`);
     console.log(`not checked: the files, the environment${project?.testEnv?.length ? ` (not run: ${project.testEnv.join(", ")})` : ""}, and whether an earlier or a running test already answers this. policy says what is needed.`);
     process.exit(0);
   }
-  await throughWorker({ exec: crypto.randomBytes(8).toString("hex"), common, where, cwd, at, cmd, tier: t, limit, fresh: Boolean(o.fresh), after: again?.at || null, inside: (process.env.INSTINCT_RUNS || "").split(" ").filter((x) => /^[0-9a-f]{16}$/.test(x)), who: typeof o.who === "string" ? o.who : null, task: o.task ?? null });
+  await throughWorker({ exec: crypto.randomBytes(8).toString("hex"), common, where, cwd, at, cmd, tier: t, limit, weight, slots, queue, fresh: Boolean(o.fresh), after: again?.at || null, inside: (process.env.INSTINCT_RUNS || "").split(" ").filter((x) => /^[0-9a-f]{16}$/.test(x)), who: typeof o.who === "string" ? o.who : null, task: o.task ?? null });
 } else if (command === "record") {
   const t = o.tier;
   // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
