@@ -443,12 +443,15 @@ The first writes one page. evidence writes another, ~/.instinct/evidence.html: w
     if (o.json) { process.stdout.write(`${JSON.stringify(d, null, 2)}\n`); return; }
     const file = path.resolve(typeof o.out === "string" ? o.out : path.join(lib.homeDir(), "evidence.html"));
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const again = `node "${path.resolve(process.argv[1])}" ${process.argv.slice(2).map((a) => (/^[\w=:./\\-]+$/.test(a) ? a : `"${a}"`)).join(" ")}`.replace(/\\/g, "/");
+    // The same page again, from any folder.
+    const full = (p) => path.resolve(p).replace(/\\/g, "/"), given = ["group", "project", "days", "lang"].filter((k) => o[k] !== undefined).flatMap((k) => [`--${k}`, String(o[k])]);
+    const again = ["node", full(process.argv[1]), "evidence", ...given, "--dir", full(o.dir || "."), ...(o.reference ? ["--reference", full(o.reference)] : []), ...(o.probe ? ["--probe"] : []), "--out", full(file)].map((a) => (/^[\w=:./-]+$/.test(a) ? a : `"${a}"`)).join(" ");
     fs.writeFileSync(`${file}.${process.pid}.tmp`, evidencePage(d, { lang: langOf(o), command: again }));
     fs.renameSync(`${file}.${process.pid}.tmp`, file);
     const done = d.works.filter((w) => w.stage === "done"), n = (s) => done.filter((w) => w.status === s).length;
     console.log(`evidence: ${file}`);
-    console.log(`${done.length} reported done: ${done.filter(proven).length} proven. By status: ${n("VERIFIED")} verified, ${n("PENDING OWNER REVIEW")} waiting for you, ${n("STALE")} out of date, ${n("FAILED")} failed, ${n("REPORTED")} reported only`);
+    console.log(`${done.length} reported done: ${done.filter(proven).length} proven. By status: ${n("VERIFIED")} verified, ${n("PENDING OWNER REVIEW")} waiting for you, ${n("STALE")} out of date, ${n("FAILED")} failed, ${n("REPORTED")} reported only, ${n("UNVERIFIED")} that cannot be told`);
+    console.log(`checked against the files at ${new Date(d.at).toLocaleString("sv-SE")}. The page does not change by itself. To check again: ${again}`);
     return;
   }
   const data = gather(o);

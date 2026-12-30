@@ -68,7 +68,7 @@ function pictures(works) {
 }
 
 const slash = (p) => p.replace(/\\/g, "/");
-// One reading of everything. The page, its --json and its --text are made of this.
+// One reading of everything. at is when the evidence was checked against the files, made is when all of it was there. The page, its --json and its --text are made of this.
 export function collect(o = {}, env = process.env) {
   const s = survey(o, env), now = new Date(), days = Number(o.days ?? 30), activity = readActivity(env, new Date(now - Math.max(days, 90) * 864e5));
   const works = s.projects.flatMap((p) => p.works), me = `node "${slash(path.join(HERE, "evidence.mjs"))}"`;
@@ -86,7 +86,7 @@ export function collect(o = {}, env = process.env) {
   for (const w of works) w.decide = rootOf.get(w.project) ? ["accept", "reject"].map((what) => ({ what, line: `${me} ${what} --for "${w.task ? `task:${w.task}` : w.for}" --dir "${slash(rootOf.get(w.project))}"${what === "reject" ? ' --why "..."' : ""}` })) : [];
   const state = health({ dir: o.dir, reference: o.reference, probe: o.probe }, env);
   for (const c of state.configs) c.fix = `node "${slash(path.join(HERE, "health.mjs"))}" hooks --config "${slash(c.dir)}"`;
-  return { at: s.at, projects, works, health: state, metrics: measure(s, activity, { days, now }), activity: { bad: activity.bad, full: activity.full } };
+  return { at: s.at, made: new Date().toISOString(), projects, works, health: state, metrics: measure(s, activity, { days, now }), activity: { bad: activity.bad, full: activity.full } };
 }
 
 const inScript = (x) => JSON.stringify(x).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");

@@ -69,6 +69,25 @@ test("(35) the commands, their JSON and the page say the same", () => {
   assert.deepEqual(brief(JSON.parse(ok(run(["evidence", "--project", "same", "--json"], r, { script: "dashboard.mjs" }))).works), brief(told.works));
 });
 
+test("a page says when it was checked, that it stays as it is, and how to make it again", () => {
+  const r = repo("again", "--test", `full=${pass}`), c = commit(r, "a.txt", "1"), id = ok(run(["run", "--tier", "focused", "--", pass], r)).match(/^run id: (\w+)/m)[1], out = path.join(tmp, "again page.html");
+  add(r, "w", "--evidence", c, "--evidence", id);
+  const make = (cwd, ...args) => ok(run(["evidence", ...args], cwd, { script: "dashboard.mjs" })), data = () => JSON.parse(fs.readFileSync(out, "utf8").match(/id="data">([\s\S]*?)<\/script>/)[1]);
+  const said = make(tmp, "--project", "again", "--out", "again page.html", "--lang", "th"), first = data();
+  assert.deepEqual([first.live, first.works[0].status, first.at <= first.made], [false, "VERIFIED", true]);
+  assert.ok(said.includes(first.command) && first.command.includes(out.replace(/\\/g, "/")), "the whole place of the page, so that the line works from any folder");
+  put(r, "a.txt", "2");
+  assert.equal(data().works[0].status, "VERIFIED", "the file is a snapshot");
+  const line = first.command.match(/"[^"]*"|\S+/g).map((x) => x.replace(/^"|"$/g, ""));
+  assert.equal(line[0], "node");
+  ok(run(line.slice(2), r, { script: "dashboard.mjs" }));
+  assert.deepEqual([data().works[0].status, data().lang, data().at > first.at], ["STALE", "th", true]);
+  assert.equal(data().command, first.command);
+  const js = fs.readFileSync(new URL("./evidence-page.js", import.meta.url), "utf8");
+  assert.match(js, /D\.live \? "fresh" : "still"/);
+  assert.match(js, /D\.live \? h\("button"[^\n]*location\.reload/, "only a page that a server makes anew has the button");
+});
+
 test("(19)(38) a damaged line costs only itself, and the page says that it is missing", () => {
   const r = repo("damaged");
   add(r, "before");
