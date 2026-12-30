@@ -18,7 +18,7 @@ import { collect as evidence, html as evidencePage } from "./evidence-page.mjs";
 import { proven } from "./metrics.mjs";
 import { isRed } from "./policy.mjs";
 import { giveAnswer, read as readQuestions } from "./questions.mjs";
-import { readRuns, runsFile } from "./run-log.mjs";
+import { readLog, runsFile } from "./run-log.mjs";
 import { collect as worklog } from "./worklog.mjs";
 
 const US = "\x1f";
@@ -167,7 +167,8 @@ export function gather(o = {}, env = process.env) {
     const tasks = tasksOf(root, taskDir, out.trunk);
     out.active = tasks.filter((t) => ["in progress", "blocked", "open"].includes(t.status) && (t.status !== "open" || !t.landed));
     out.waiting = tasks.filter((t) => t.status === "done" && !t.landed);
-    const allRuns = readRuns(runsFile(r.common));
+    const { rows: allRuns, damage } = readLog(runsFile(r.common));
+    out.lostRuns = damage.length;
     const trunks = [out.trunk, out.trunk && `origin/${out.trunk}`].filter((t) => t && lib.git(["rev-parse", "--verify", "-q", t], root) !== null);
     out.times = [...out.active, ...out.waiting, ...tasks.filter((t) => t.status === "done" && t.landed && new Date(t.updated) >= since)]
       .map((t) => ({ name: t.name, ticket: t.ticket, status: t.status, landed: t.landed, branch: t.branch, ...timesOf(root, t, taskDir, trunks, allRuns) }))
@@ -208,7 +209,7 @@ const WORDS = {
     report: "Report", result: "State", where: "Where it went", tries: "Tries", states: { new: "new", working: "in hand" },
     agent: "Agent", doing: "Working on", state: "State", worktree: "Worktree", noOrca: "Shown only when the dashboard is made inside Orca.", orcaError: (m) => `Orca did not answer: ${m}`, snapshot: "A snapshot from the moment this page was made. Make the page again to refresh it.",
     times: "When each task was coded and tested", coding: "Coding", testing: "Testing", finishedAt: "Finished", lane: "Timeline", notDone: "not finished", noRuns: "no recorded test run", noCode: "no code commit yet", runsWord: (n) => `${n} run${n === 1 ? "" : "s"}`, failedRuns: (n) => `${n} failed`, inTests: (s) => `${s} spent in tests`, commits: (n) => `${n} commit${n === 1 ? "" : "s"}`, statuses: { "in progress": "in progress", blocked: "blocked", open: "not started" },
-    timesFoot: "Coding: from the commit that added the task file to the last commit that changed code. Testing: the runs made through test-runs.mjs, first start to last end. Both are clock time, breaks included. Timeline: top bar coding, bottom marks test runs (red failed).",
+    lostRuns: (n) => `${n} results in the record of the tests cannot be read and are not counted.`, timesFoot: "Coding: from the commit that added the task file to the last commit that changed code. Testing: the runs made through test-runs.mjs, first start to last end. Both are clock time, breaks included. Timeline: top bar coding, bottom marks test runs (red failed).",
     answered: "Answered here, waiting for an agent to act", waitsOn: "waits for this answer", answerCol: "Answer", context: "Why it came up", recommend: "The run would pick", wentOn: "The run went on with", undo: "undo", typeAnswer: "Type your answer", save: "Save answer", copy: "Copy answer", empty: "Type an answer first.", failed2: "Not saved:",
     saved: "Saved. No agent is woken: the next session in this project acts on it, or tell the lead to go on.", copied: "Copied. Paste it in the chat with the lead.", select: "Could not copy. The line is selected: copy it and paste it in the chat with the lead.",
     answerStatic: "This page is a file and cannot save. Type the answer, press Copy, and paste it in the chat with the lead. To save from the page itself, open it with: dashboard.mjs serve", answerLive: "An answer is saved to the question queue at once and cannot be changed after. No agent is woken by it: the next session in the project reads it." },
@@ -218,7 +219,7 @@ const WORDS = {
     report: "รายงาน", result: "สถานะ", where: "ผลอยู่ที่", tries: "ครั้งที่ลอง", states: { new: "ใหม่", working: "กำลังแก้" },
     agent: "Agent", doing: "กำลังทำ", state: "สถานะ", worktree: "Worktree", noOrca: "แสดงเฉพาะเมื่อสร้าง dashboard จากใน Orca", orcaError: (m) => `Orca ไม่ตอบ: ${m}`, snapshot: "เป็นภาพ ณ เวลาที่สร้างหน้านี้ สร้างหน้าใหม่เพื่อดูค่าล่าสุด",
     times: "เวลาเริ่มและจบของแต่ละงาน", coding: "Coding", testing: "Testing", finishedAt: "จบงาน", lane: "เส้นเวลา", notDone: "ยังไม่จบ", noRuns: "ยังไม่มีการรันเทสต์ที่บันทึกไว้", noCode: "ยังไม่มี commit โค้ด", runsWord: (n) => `รัน ${n} ครั้ง`, failedRuns: (n) => `ไม่ผ่าน ${n}`, inTests: (s) => `เวลารันรวม ${s}`, commits: (n) => `${n} commit`, statuses: { "in progress": "กำลังทำ", blocked: "ติดขัด", open: "ยังไม่เริ่ม" },
-    timesFoot: "Coding นับจาก commit ที่สร้างไฟล์งาน ถึง commit สุดท้ายที่แก้โค้ด Testing นับจากการรันผ่าน test-runs.mjs ตั้งแต่เริ่มรันครั้งแรกถึงจบครั้งสุดท้าย ทั้งสองเป็นเวลาตามนาฬิกา รวมช่วงพักด้วย เส้นเวลา: แถบบนคือ coding แถบล่างคือการรันเทสต์ (สีแดงคือไม่ผ่าน)",
+    lostRuns: (n) => `บันทึก test มี ${n} ผลที่อ่านไม่ได้ จึงไม่ได้นับ`, timesFoot: "Coding นับจาก commit ที่สร้างไฟล์งาน ถึง commit สุดท้ายที่แก้โค้ด Testing นับจากการรันผ่าน test-runs.mjs ตั้งแต่เริ่มรันครั้งแรกถึงจบครั้งสุดท้าย ทั้งสองเป็นเวลาตามนาฬิกา รวมช่วงพักด้วย เส้นเวลา: แถบบนคือ coding แถบล่างคือการรันเทสต์ (สีแดงคือไม่ผ่าน)",
     answered: "ตอบจากหน้านี้แล้ว รอ agent นำไปใช้", waitsOn: "รอคำตอบนี้อยู่", answerCol: "คำตอบ", context: "ที่มาของคำถาม", recommend: "ถ้าให้ agent เลือก", wentOn: "ที่ทำไปก่อน", undo: "ย้อนด้วย", typeAnswer: "พิมพ์คำตอบ", save: "บันทึกคำตอบ", copy: "คัดลอกคำตอบ", empty: "พิมพ์คำตอบก่อน", failed2: "บันทึกไม่สำเร็จ:",
     saved: "บันทึกแล้ว ยังไม่มี agent ถูกปลุก: session ถัดไปของโปรเจกต์นี้จะนำไปใช้ หรือบอก lead ให้ทำต่อ", copied: "คัดลอกแล้ว นำไปวางในแชตกับ lead", select: "คัดลอกไม่ได้ ข้อความถูกเลือกไว้แล้ว ให้คัดลอกเองแล้ววางในแชตกับ lead",
     answerStatic: "หน้านี้เป็นไฟล์ จึงบันทึกเองไม่ได้ พิมพ์คำตอบ กดคัดลอก แล้ววางในแชตกับ lead ถ้าอยากบันทึกจากหน้านี้ได้เลย ให้เปิดด้วย dashboard.mjs serve", answerLive: "คำตอบถูกบันทึกลงคิวคำถามทันทีและแก้ทีหลังไม่ได้ การตอบไม่ได้ปลุก agent: session ถัดไปของโปรเจกต์จะอ่านคำตอบนี้" },
@@ -260,7 +261,7 @@ function sections(data) {
     { key: "bugs", head: [w.id, w.report, w.result, w.where, w.tries, w.age], rows: each((p) => p.bugs || []).map(([p, b]) => [b.id, { main: b.text, sub: `${tag(p)}${b.ticket && b.ticket !== lib.NO_TICKET ? `${b.ticket} · ` : ""}${b.source || ""}`, flag: b.state === "working" ? w.states.working : null }, b.state === "closed" ? b.result : w.states[b.state], b.pr || (b.branch ? `branch ${b.branch}` : b.question || b.note || "-"), b.tries, age(b.closedAt || b.takenAt || b.at, data.at, w)]) },
     { key: "finished", head: [w.when, w.task, w.what], rows: each((p) => p.finished).map(([p, e]) => [lib.day(new Date(e.at)), `${tag(p)}${e.task || "-"}${e.ticket && e.ticket !== lib.NO_TICKET ? ` (${e.ticket})` : ""}`, e.text]) },
     { key: "team", head: [w.seat, w.jobs, w.by, w.notStarted], rows: each((p) => p.team).map(([p, s]) => [`${tag(p)}${s.seat}`, s.jobs, ["S", "M", "L"].filter((l) => s.levels[l]).map((l) => `${l} ${s.levels[l]}`).join(", ") || "-", s.notStarted]), foot: (() => { const n = data.projects.reduce((a, p) => a + (p.fallbacks || 0), 0); return n ? w.fallbacks(n) : null; })() },
-    { key: "tests", head: [w.tier, w.runs, w.failed, w.median, w.lastPass], rows: each((p) => p.tests).map(([p, t]) => [`${tag(p)}${t.tier}`, t.runs, t.failed, secs(t.medianSeconds), t.lastPass ? age(t.lastPass, data.at, w) : "-"]) },
+    { key: "tests", head: [w.tier, w.runs, w.failed, w.median, w.lastPass], rows: each((p) => p.tests).map(([p, t]) => [`${tag(p)}${t.tier}`, t.runs, t.failed, secs(t.medianSeconds), t.lastPass ? age(t.lastPass, data.at, w) : "-"]), foot: (() => { const n = data.projects.reduce((a, p) => a + (p.lostRuns || 0), 0); return n ? w.lostRuns(n) : null; })() },
   ];
 }
 const flat = (cell) => (cell && typeof cell === "object" ? ("lane" in cell ? null : "total" in cell ? `${cell.done}/${cell.total}` : `${cell.main}${cell.flag ? ` [${cell.flag}]` : ""}${cell.sub ? ` (${cell.sub})` : ""}`) : String(cell));

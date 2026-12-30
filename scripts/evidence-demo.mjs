@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes an invented owner with five projects in a folder of its own, and the evidence page of them. The work goes through
+// Makes an invented owner with six projects in a folder of its own, and the evidence page of them. The work goes through
 // the real scripts, so every status on the page is one that evidence.mjs worked out. Nothing here is about a real project.
 // Usage: node scripts/evidence-demo.mjs <new folder> [--many <n>]
 import { execFileSync, spawnSync } from "node:child_process";
@@ -112,6 +112,20 @@ export function demo(base, { many = 0 } = {}) {
   log(api, "codex", "Keep invoices for ten years, because the tax office may ask for them", "--work", "decision");
   log(api, "codex", "The slow export came from one missing index", "--work", "investigation", "--evidence", "ci:the report is in the wiki", "--evidence", "deadbeef00");
   run(api, "worklog.mjs", ["add", "--kind", "blocked", "--task", "bank-import", "--text", "The bank has not sent the test account yet"], "claude");
+
+  // A record that was damaged. Nothing before the damage is proven any more, and a new run settles it.
+  const parcel = project("parcel-app", "th", { "label.mjs": "export const cm = 10;\n" }, "--test", "full=node test.mjs"), kept = path.join(parcel, ".git/instinct/test-runs.jsonl");
+  const flaky = 'node -e "process.exit(require(\'fs\').existsSync(\'.scratch/down\')?1:0)"', wide = check(parcel, "claude", "--", flaky);
+  put(parcel, ".scratch/down", "1");
+  const narrow = check(parcel, "claude", "--", flaky);
+  fs.rmSync(path.join(parcel, ".scratch/down"));
+  // The newest run failed on these very files, and the agent called it the state before the work.
+  log(parcel, "claude", "พิมพ์ใบปะหน้ากล่องขนาด 10 ซม. ได้", "--task", "label-size", "--work", "feature", "--evidence", wide, "--evidence", `before:${narrow}`);
+  const mail = commit(parcel, "Mail the tracking number", { "mail.mjs": "export const mail = 1;\n" }), sawMail = check(parcel, "codex", "--", "node test.mjs -- mail");
+  const address = commit(parcel, "Check the address", { "address.mjs": "export const zip = 5;\n" }), sawAddress = check(parcel, "claude", "--", "node test.mjs -- address");
+  log(parcel, "codex", "ส่งเลขพัสดุให้ลูกค้าทางอีเมล", "--task", "tracking-mail", "--work", "feature", "--evidence", mail, "--evidence", sawMail);
+  fs.appendFileSync(kept, `${fs.readFileSync(kept, "utf8").trim().split("\n").at(-1).slice(0, 8)}\n`);
+  log(parcel, "claude", "เตือนเมื่อรหัสไปรษณีย์ไม่ครบห้าหลัก", "--task", "address-check", "--work", "feature", "--evidence", address, "--evidence", sawAddress, "--evidence", check(parcel, "claude", "--", "node test.mjs -- address"));
 
   const book = project("handbook", "th", { "README.md": "# คู่มือ\n" });
   put(book, ".scratch/plan.txt", "1");
