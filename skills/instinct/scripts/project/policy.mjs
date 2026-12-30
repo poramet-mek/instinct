@@ -77,7 +77,7 @@ export const runId = (x) => crypto.createHash("sha256").update(JSON.stringify([x
 // could not start, says nothing about the files: it is no pass, and it takes nothing back.
 export const isRed = (x) => x.result === "fail" || x.result === "timeout";
 // The same check is the same command in the same folder, whatever tier it was called. A typed row names no folder.
-const sameCheck = (a, b) => a.cmd === b.cmd && (a.cwd === b.cwd || a.cwd === undefined || b.cwd === undefined);
+export const sameCheck = (a, b) => a.cmd === b.cmd && (a.cwd === b.cwd || a.cwd === undefined || b.cwd === undefined);
 
 // What a tree hash cannot see: the machine, and the tools the project named with --test-env.
 // A probe that fails or says nothing is null: unknown, which is never the same as another unknown.
@@ -91,7 +91,7 @@ export function environment(root, project) {
 }
 
 // Why a result from one environment says nothing about another, or null when they are the same.
-function envGap(then = {}, now) {
+export function envGap(then = {}, now) {
   const keys = Object.keys({ ...now, ...then });
   const unknown = keys.filter((k) => now[k] === null || then[k] === null);
   if (unknown.length) return { unknown };

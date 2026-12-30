@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 export const here = path.dirname(fileURLToPath(import.meta.url));
 export const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "instinct runner test ")));
 export const HOME = path.join(tmp, "home"), PIDS = path.join(tmp, "pids");
-export const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCA|INSTINCT)/.test(k))), INSTINCT_HOME: HOME, PIDS, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+export const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCA|INSTINCT|NODE_)/.test(k))), INSTINCT_HOME: HOME, PIDS, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 // Waits for a thing to be true and never for a time to pass. The limit only ends a test that is broken.

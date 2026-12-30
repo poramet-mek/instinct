@@ -19,9 +19,9 @@ import { limitOf } from "./runner.mjs";
 const { command, o } = lib.readArgs(process.argv.slice(2), {
   usage: `Usage: test-runs.mjs <command> [--dir <folder>]
   policy --event <event> [--from <branch>] [--to <branch>] [--scope <tier>] [--cmd <command>] [--json]
-  run --tier <tier> [--task <name>] [--who <name>] [--timeout <minutes>|none] [--dry-run] [-- <command>]
+  run --tier <tier> [--task <name>] [--who <name>] [--timeout <minutes>|none] [--fresh] [--dry-run] [-- <command>]
                        without a command, the recorded one
-  run --again <id> [--timeout <minutes>|none] [--dry-run]
+  run --again <id> [--timeout <minutes>|none] [--fresh] [--dry-run]
                        one failed run, exactly as it was
   record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds <n>] [--task <name>] [--who <name>]
   void --run <id> --why <reason>
@@ -30,9 +30,10 @@ const { command, o } = lib.readArgs(process.argv.slice(2), {
   stats
 A tier is ${lib.TIERS.join(", ")}. An event is ${EVENTS.join(", ")}.
 A run is stopped after its limit: --timeout, else the one recorded for the project, else 60 minutes.
+When the same test already runs on the same committed files, run waits and takes its result. --fresh runs it anyway, after it.
 --dry-run says what would run, and runs nothing. Everything after -- belongs to the command.`,
-  options: { event: EVENTS, from: "value", to: "value", scope: lib.TIERS, cmd: "value", json: "flag", tier: lib.TIERS, task: "value", who: "value", again: "value", "dry-run": "flag", timeout: "value", ci: "value", result: ["pass", "fail"], seconds: "number", run: "value", why: "value", every: "number" },
-  commands: { policy: "event from to scope cmd json", run: "tier task who again timeout dry-run --", record: "tier cmd result ci seconds task who", void: "run why", check: "tier cmd", since: "every", stats: "" },
+  options: { event: EVENTS, from: "value", to: "value", scope: lib.TIERS, cmd: "value", json: "flag", tier: lib.TIERS, task: "value", who: "value", again: "value", "dry-run": "flag", fresh: "flag", timeout: "value", ci: "value", result: ["pass", "fail"], seconds: "number", run: "value", why: "value", every: "number" },
+  commands: { policy: "event from to scope cmd json", run: "tier task who again timeout fresh dry-run --", record: "tier cmd result ci seconds task who", void: "run why", check: "tier cmd", since: "every", stats: "" },
   oneOf: [["again", "tier"]],
 });
 const needs = { policy: ["event"], run: o.again === undefined ? ["tier"] : [], record: ["tier", "cmd", "result"], void: ["run", "why"], check: ["tier"] }[command] || [];
@@ -104,7 +105,7 @@ if (command === "policy") {
     console.log(`not checked: the files, the environment${project?.testEnv?.length ? ` (not run: ${project.testEnv.join(", ")})` : ""}, and whether an earlier or a running test already answers this. policy says what is needed.`);
     process.exit(0);
   }
-  await throughWorker({ exec: crypto.randomBytes(8).toString("hex"), common, where, cwd, at, cmd, tier: t, limit, who: typeof o.who === "string" ? o.who : null, task: o.task ?? null });
+  await throughWorker({ exec: crypto.randomBytes(8).toString("hex"), common, where, cwd, at, cmd, tier: t, limit, fresh: Boolean(o.fresh), after: again?.at || null, inside: (process.env.INSTINCT_RUNS || "").split(" ").filter((x) => /^[0-9a-f]{16}$/.test(x)), who: typeof o.who === "string" ? o.who : null, task: o.task ?? null });
 } else if (command === "record") {
   const t = o.tier;
   // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
@@ -195,8 +196,10 @@ if (command === "policy") {
   }
   // What did not end by itself stays out of the median, and is counted here.
   const cut = new Map();
-  for (const x of rows()) if (["timeout", "cancelled", "interrupted", "error"].includes(x.result)) cut.set(x.result, (cut.get(x.result) || 0) + 1);
+  for (const x of rows()) if (!x.kind && ["timeout", "cancelled", "interrupted", "error"].includes(x.result)) cut.set(x.result, (cut.get(x.result) || 0) + 1);
   if (cut.size) console.log(`did not end by themselves: ${[...cut].map(([result, n]) => `${n} ${result}`).join(", ")}`);
+  const shared = rows().filter((x) => x.kind === "shared"), sum = (key) => Math.round(shared.reduce((n, x) => n + (x[key] || 0), 0));
+  if (shared.length) console.log(`shared: ${shared.length} asked for a test that was already running and took its result. They waited ${sum("waited")}s in all, and running it themselves would have taken about ${sum("spared")}s`);
   if (why.size) console.log("why they ran:");
   for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
 }

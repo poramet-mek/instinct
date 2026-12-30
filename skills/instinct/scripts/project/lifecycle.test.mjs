@@ -18,7 +18,7 @@ async function worker(root, cmd, more = {}) {
   p.out = "";
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { p.out += d; });
   p.over = new Promise((done) => p.on("exit", (code) => done(code)));
-  p.send({ job: { exec: "abc0123456789def", common: path.join(root, ".git"), where: root, cwd: root, at: root, cmd, tier: "affected", limit: 60, who: null, task: null, ...more } });
+  p.send({ job: { exec: "abc0123456789def", common: path.join(root, ".git"), where: root, cwd: root, at: root, cmd, tier: "affected", limit: 60, inside: [], who: null, task: null, ...more } });
   return p;
 }
 

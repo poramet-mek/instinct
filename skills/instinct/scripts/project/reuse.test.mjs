@@ -160,6 +160,9 @@ test("a pass that began before the failure ended is no rerun of it, whatever ord
   const slow = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "run", "--tier", "full"], { cwd: root, env, stdio: "ignore" });
   const ended = new Promise((done) => slow.on("close", done));
   while (fs.readFileSync(path.join(root, ".state"), "utf8") !== "1 0") await new Promise((r) => setTimeout(r, 50));
+  // Two runs of one check overlap only when one of them comes from a version that knew no line, and so left no ticket.
+  const line = path.join(root, ".git/instinct/running");
+  for (const t of fs.readdirSync(line)) fs.rmSync(path.join(line, t));
   assert.equal(run("test-runs.mjs", ["run", "--tier", "full"], root).status, 1);
   assert.equal(await ended, 0);
   assert.deepEqual(rows(root).map((x) => x.result), ["fail", "pass"], "the slow pass is written last");
@@ -174,8 +177,9 @@ test("runs that end together all leave their record", async () => {
   // A script and not node -e: sh reads the brackets of process.exit(1) as its own and never starts node.
   write(root, "exit.mjs", 'console.log("started"); process.exit(Number(process.argv[2]));\n');
   commit(root, "exit");
+  // Each has a word of its own, since the same test at the same time runs once (share.test.mjs).
   const one = (i) => new Promise((done) => {
-    const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "run", "--tier", "focused", "--", `node exit.mjs ${i % 2}`], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [path.join(here, "test-runs.mjs"), "run", "--tier", "focused", "--", `node exit.mjs ${i % 2} ${i}`], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { out += d; });
     p.on("close", (code) => done({ i, code, out }));

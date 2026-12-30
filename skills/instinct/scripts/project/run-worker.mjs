@@ -6,14 +6,15 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
-import { join, leave, mark, sweep } from "./line.mjs";
-import { environment, folderOf } from "./policy.mjs";
-import { cleanup, leftovers, self, sleep } from "./proc.mjs";
+import { leave, mark, sweep } from "./line.mjs";
+import { folderOf } from "./policy.mjs";
+import { cleanup, leftovers, self } from "./proc.mjs";
 import { append, context, publish, recover, runningDir, runsFile } from "./run-log.mjs";
+import { sayShared, turn } from "./turn.mjs";
 
 // What the caller gets back. 124, 125, 130 and 137 are what timeout(1) and a shell use. A test may end with the same
 // numbers by itself, so nothing reads the result from them: the record and the printed word say which it was.
-export const EXITS = { timeout: 124, error: 125, cancelled: 130, interrupted: 137 };
+export const EXITS = { busy: 75, timeout: 124, error: 125, cancelled: 130, interrupted: 137 };
 const LEAVE_CHECK = 5000; // ms. Looking for leftovers costs a third of a second on Windows, so a short run is not looked at
 
 const say = (text) => console.log(text);
@@ -50,22 +51,21 @@ async function closeDead(file, t) {
 async function main(job) {
   const { exec, common, where, at, cmd, tier, limit } = job;
   const file = runsFile(common), running = runningDir(common), me = await self();
-  const owner = { ...me, exec };
+  const owner = { ...me, exec, who: job.who };
   await sweep(running, (dead) => closeDead(file, dead));
-  let ticket = null;
-  try { ticket = join(running, exec, 1, exec, owner); } catch { /* .git cannot be written, and the record will say so below */ }
-  const done = (code) => { leave(ticket); quit(code); };
-  if (halt.reason) return done(EXITS[halt.reason]);
-
-  const project = lib.findProject(job.cwd);
-  const before = await inputOf(where), env = environment(where, project);
-  if (halt.reason) { say("\nCANCELLED before it started. Nothing ran, and nothing was recorded."); return done(EXITS[halt.reason]); }
+  const got = await turn(job, lib.findProject(job.cwd), { file, running, owner, exec, halt, say, meter, closeDead: (dead) => closeDead(file, dead) });
+  if (got.shared) { sayShared(say, got.shared, got.waited); return quit(got.shared.result === "pass" ? 0 : got.shared.result === "timeout" ? EXITS.timeout : got.shared.exit || 1); }
+  if (got.stopped) {
+    say(got.stopped === "busy" ? `\nBUSY: it did not start, because ${got.why}. That is no result: nothing ran and nothing was recorded.` : `\nCANCELLED before it started${got.waited ? `, after ${got.waited}s of waiting. The run it waited for goes on` : ""}. Nothing ran, and nothing was recorded.`);
+    return quit(EXITS[got.stopped]);
+  }
+  const { state: before, env, ticket, waited } = got.start;
 
   // From here on there is something to record, whatever happens.
   const from = Date.now(), clock = performance.now(), ran = meter();
-  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit };
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit, ...(waited && { queued: waited }) };
   if (ticket) mark(ticket, { started: row.started, row });
-  const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec } });
+  const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
   const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
   tell({ shell: child.pid, from });
   if (ticket && child.pid) mark(ticket, { shell: child.pid, from });
