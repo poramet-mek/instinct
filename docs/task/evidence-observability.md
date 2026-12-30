@@ -18,6 +18,7 @@ The design, with the audit that started it, is in [evidence-observability](../pr
 - [x] One page for the owner, in Thai and English, on a desktop and a phone
 - [x] Numbers with a definition, both parts of each ratio, a source and a limit
 - [x] Round 1.1 after the first external review: kinds of files, evidence from before, equal commits, the age of a page
+- [x] Round 1.2 after the second: a damaged record, the name of a run, and evidence from before without a commit
 - [ ] The external review
 
 ## The cases of the owner
@@ -50,6 +51,22 @@ Each number stands in the name of the test that covers it. O is `observe.test.mj
 
 Sample data comes from `node scripts/evidence-demo.mjs <new folder>`. It runs the real scripts in projects made for it, so each status on its page is a judged one.
 
+## Round 1.2: one meaning of a result
+
+The runner and the evidence read the record of the tests through one function, `readLog` in `run-log.mjs`. It gives the results and every place where a result may be lost. Two rules stand once each and serve all: `beganAfter` says whether a run began when another had ended, and `mends` in `policy.mjs` says whether a pass takes a failure back.
+
+What has to hold, each with a test that fails on the build before:
+
+1. An earlier pass never counts while a newer result on these files may be lost. This is so for `check`, `policy`, `since`, a shared result and the evidence.
+2. A damaged line is harmless only when it proves so itself: it names a run whose result stands whole and does not differ, it names other files, or it is a note and no result. That it begins like another line proves nothing.
+3. A row that reads as JSON and has a wrong type or no result is damage as well. So is a record that cannot be opened.
+4. A run that began after the damage was there settles it. Each run notes how long the record was when it began, so no clock decides this.
+5. A failure counts on the files as they are now, whether it is named, called `before`, found by its task, or left by somebody else with the same check, and with or without a commit.
+6. The owner's word mends no failed test. It is open again when a line after it is damaged.
+7. Nothing repairs or removes a line. A result that could not be added waits beside the record and counts.
+
+`record.test.mjs` cuts a line at every byte and covers 1 to 4 and 7. `agree.test.mjs` plays runs in many orders and compares the evidence, the policy and what truly happened, for 5 and 6.
+
 ## What a run through the runner costs
 
 Six agents that ask twice for the same full test start it 3 times in 3 rounds, where 36 were asked for: 15 share a result and 18 use an earlier one. With a test of 0.7 seconds this took 3.2 seconds for each round, and 1.5 seconds without the runner. So the runner saves work of the machine, and it saves waiting only when a test takes longer than a few seconds. Both were measured on one Windows computer in a repository made for it.
@@ -58,7 +75,10 @@ Six agents that ask twice for the same full test start it 3 times in 3 rounds, w
 
 - A link to a place outside the project counts as unchanged while the link itself does. Nothing recorded what was behind it.
 - A folder that was copied whole, with its `.git`, brings its record of runs. They count there as long as the files are the ones they saw.
-- A damaged line in the worklog or among the decisions of the owner is counted and shown, and its content is lost.
+- A damaged line in the worklog is counted and shown, and its content is lost. One after a decision of the owner opens that decision again.
+- A change that leaves a line whole and readable, such as another letter in the name of its files, is not seen. The lines carry no checksum.
+- When `.git/instinct` as a whole cannot be written, a result has no place to wait. The runner says `NOT RECORDED`, and an earlier pass still stands.
+- A run of an older build notes no place in the record. After damage that no longer says when it happened, only a run of this build settles it.
 - Nothing records which skill an agent opened, how long an agent worked, or how long a person waited. The page says so.
 - An agent that starts a test straight from a shell leaves no record. The skills and the session hook ask for the runner, and nothing forces it.
 - `accept` and `reject` refuse to run under a known agent or without a terminal. A program that hides what it is can pass. This stops an accident and not an attack.

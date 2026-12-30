@@ -87,6 +87,7 @@ A pass counts again only when all of these hold:
 - `run` made it, and no file changed while it ran.
 - Its files were those of the commit by content, not only by `git status`, and none was left out by a sparse checkout. A pass that an older runner recorded does not show that, so it needs one new run.
 - The files, the folder and the environment are the same. A tool whose version cannot be read counts as unknown, and unknown is never the same. A squash keeps a pass, because the files are the same. A tree with uncommitted changes never reuses one.
+- No newer result may be lost. When a line of the record after the pass cannot be read, it may be a failure, so the answer is a run. It names the file and the line. Run the test again and the new result counts. Leave the line as it is, and do not repair or delete anything in the record.
 - Its tier is the one needed or a wider one. A narrower run never stands in for a wider one, even with the same command.
 - It ran the command you need: the same command, or a `&&` chain that has it as a step, as `npm run lint && npm test` has `npm test`. Each step has to start with a known test, lint or build program, such as `npm` or `pytest`. Any other shell sign makes the chain prove nothing. The name of a tier proves nothing. A full pass whose command does not show the `affected` command in it does not stand in for `affected`, so `policy` answers `RUN affected`. To let one full run serve both, record `full` as a chain that names the `affected` command.
 - The same check has no open failure on these files.
