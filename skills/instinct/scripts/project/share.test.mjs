@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach } from "node:test";
 import { append } from "./run-log.mjs";
-import { alive, env, HOME, git, lines, log, pids, policy, put, reap, repo, results, run, running, start, suite, tmp, until } from "./testkit.mjs";
+import { alive, env, git, here, HOME, lines, log, pids, policy, put, reap, repo, results, run, running, start, suite, tmp, until } from "./testkit.mjs";
 
 // Room for all of them: how many run at once is another matter (slots.test.mjs).
 fs.mkdirSync(HOME, { recursive: true });
@@ -200,14 +200,36 @@ test("--fresh runs after the other one, and --again takes only a run that began 
   assert.equal(policy(root, "task-complete", "--cmd", cmd()).failures[0].state, "passed later");
 });
 
-test("a run inside a test waits for nobody, and tickets of the dead hold nobody up", async () => {
+test("a test that asks for itself runs inside itself, and waits neither for its own ticket nor for its own place", async () => {
+  repo("nest", "--weight", "full=heavy", "--timeout", "full=1");
+  run(["machine", "--slots", "1"], tmp, { script: "project.mjs" });
+  try {
+    // The command asks for exactly the test that it is part of. It stops at the second level, whose exit code it hands on.
+    const root = path.join(tmp, "nest"), book = path.join(tmp, "levels"), script = path.join(tmp, "nest.mjs").replace(/\\/g, "/"), nest = `node "${script}"`;
+    fs.writeFileSync(script, `import { spawnSync } from "node:child_process"; import fs from "node:fs";
+const level = process.env.INSTINCT_RUNS.split(" ").length; fs.appendFileSync(${JSON.stringify(book)}, level + "\\n");
+if (level >= 2) process.exit(Number(process.env.ENDS));
+process.exit(spawnSync(process.execPath, [${JSON.stringify(path.join(here, "test-runs.mjs"))}, "run", "--tier", "full", "--", ${JSON.stringify(nest)}], { stdio: "inherit" }).status);`);
+    for (const [ends, result] of [["0", "pass"], ["7", "fail"]]) {
+      for (const f of [book, log(root)]) fs.rmSync(f, { force: true });
+      const r = run(["run", "--tier", "full", "--", nest], root, { env: { ENDS: ends } });
+      assert.equal(r.status, Number(ends), r.stdout + r.stderr);
+      assert.equal(fs.readFileSync(book, "utf8"), "1\n2\n", "it ran twice, one inside the other");
+      const [inner, outer] = results(root);
+      assert.equal(results(root).length, 2);
+      assert.deepEqual([inner.result, inner.exit, inner.queue, outer.result, outer.exit, outer.queue], [result, Number(ends), "inside", result, Number(ends), "controlled"]);
+      assert.deepEqual([inner.cmd, inner.tier, inner.input, inner.cwd], [outer.cmd, outer.tier, outer.input, outer.cwd], "the very same test");
+      assert.notEqual(inner.exec, outer.exec);
+      assert.ok(inner.started >= outer.started, "and the inner one is the first line, because it ended first");
+      assert.ok(!/WAITING|QUEUED|BUSY|SHARED/.test(r.stdout), r.stdout);
+      assert.equal(shared(root).length, 0);
+      assert.deepEqual([running(root), fs.readdirSync(path.join(HOME, "slots"))], [[], []]);
+    }
+  } finally { run(["machine", "--slots", "64"], tmp, { script: "project.mjs" }); }
+});
+
+test("tickets of the dead hold nobody up", async () => {
   const root = repo("inside");
-  // The command asks for the very test that it is part of.
-  fs.writeFileSync(path.join(tmp, "nest.mjs"), `import { spawnSync } from "node:child_process"; import fs from "node:fs"; if (!process.env.DEEP) { const r = spawnSync(process.execPath, [${JSON.stringify(path.join(import.meta.dirname, "test-runs.mjs"))}, "run", "--tier", "affected", "--", process.argv[2]], { env: { ...process.env, DEEP: "1" }, stdio: "inherit" }); process.exit(r.status); }`);
-  const nest = `node "${path.join(tmp, "nest.mjs").replace(/\\/g, "/")}" x`;
-  const r = run(["run", "--tier", "affected", "--", nest], root);
-  assert.equal(r.status, r.status && 1);
-  assert.ok(!/WAITING/.test(r.stdout));
   // Tickets that a crash left, a half written one, and names that are no ticket.
   const dir = path.join(root, ".git/instinct/running"), first = go(root, cmd());
   await until("the first one", () => ran() === 1);

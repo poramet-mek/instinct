@@ -25,11 +25,29 @@ const go = (root, tier = "full") => run(["run", "--tier", tier], root).status;
 const check = (root, tier = "full") => run(["check", "--tier", tier], root).stdout;
 // Everything of the user's that a command must leave alone.
 const own = (root) => crypto.createHash("sha256").update(fs.readFileSync(path.join(root, ".git/index"))).update(fs.readFileSync(path.join(root, ".git/config"))).update(git(root, "ls-files", "-v")).digest("hex");
+// Git keeps the change time of a file as whole seconds. So whether it sees an edit that kept the size and got the old time
+// back depends on the second in which that edit was made. This writes the wanted second into the index, so that no test
+// has to be lucky. a.txt is the first file in it, and its change time the first field.
+function changeTime(root, second) {
+  const file = path.join(root, ".git/index"), b = fs.readFileSync(file).subarray(0, -20);
+  assert.equal(b.toString("latin1", 12 + 62, 12 + 67), "a.txt");
+  if (second === undefined) return b.readUInt32BE(12);
+  b.writeUInt32BE(second, 12);
+  fs.writeFileSync(file, Buffer.concat([b, crypto.createHash("sha1").update(b).digest()]));
+}
+// The configuration of the user tells Git not to compare change times. The runner compares them for its own calls.
+function sameSize(root, text, seen) {
+  git(root, "config", "core.trustctime", "false");
+  put(root, "a.txt", text);
+  fs.utimesSync(path.join(root, "a.txt"), OLD, OLD);
+  // On Windows Git keeps the time of creation there, which an edit does not move.
+  const now = WIN ? changeTime(root) : Math.floor(fs.statSync(path.join(root, "a.txt")).ctimeMs / 1000);
+  changeTime(root, seen ? now - 10 : now);
+}
 const HIDE = {
   "skip-worktree": (root, text) => { git(root, "update-index", "--skip-worktree", "a.txt"); put(root, "a.txt", text); },
   "assume-unchanged": (root, text) => { git(root, "update-index", "--assume-unchanged", "a.txt"); put(root, "a.txt", text); },
-  // On Linux Git compares the change time too, unless it was told not to.
-  "the same size and the old time": (root, text) => { git(root, "config", "core.trustctime", "false"); put(root, "a.txt", text); fs.utimesSync(path.join(root, "a.txt"), OLD, OLD); },
+  "the same size and the old time": (root, text) => sameSize(root, text, false),
 };
 
 test("a change that Git does not list is found, and nothing recorded describes those files", () => {
@@ -53,6 +71,26 @@ test("a change that Git does not list is found, and nothing recorded describes t
     put(root, "a.txt", "1\n");
     assert.match(check(root), /^HIT/, name);
   }
+});
+
+test("an edit that only the change time shows is found by the Git of the runner, whatever the user told Git", () => {
+  const root = project("change time");
+  assert.equal(go(root), 0);
+  assert.match(check(root), /^HIT/);
+  sameSize(root, "2\n", true);
+  assert.equal(git(root, "status", "--porcelain"), "", "the Git of the user sees nothing");
+  const before = own(root);
+  assert.match(check(root), /^MISS: the tree has uncommitted changes/);
+  const d = policy(root, "task-complete");
+  assert.deepEqual([d.decision, d.reuse.valid], ["run", false]);
+  assert.match(d.reuse.why, /uncommitted changes/);
+  assert.equal(go(root), 1);
+  const last = results(root).at(-1);
+  assert.deepEqual([last.result, last.dirty, last.hidden], ["fail", true, undefined], "Git found it, so it was not hidden");
+  assert.ok(last.input.startsWith("dirty2:") && !JSON.stringify(last).includes("a.txt"));
+  assert.equal(own(root), before, "the index and the configuration are as they were");
+  put(root, "a.txt", "1\n");
+  assert.match(check(root), /^HIT/);
 });
 
 test("a pass on hidden changes proves nothing about the commit, and closes none of its failures", () => {
