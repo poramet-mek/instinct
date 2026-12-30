@@ -1,6 +1,7 @@
 // Every test works in its own throwaway folder, with a throwaway home. No real installation is read or changed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -395,17 +396,6 @@ test("a second run waits for the first, and a work folder that is not ours is le
   untouched(tmp, () => assert.match(stops(next, ["claude"], { dir }), /journal/));
 });
 
-test("packages that the installed scripts fetched for themselves go with them", () => {
-  const dir = place("packages"), s = path.join(dir, ".claude/skills/one/node_modules");
-  ok(src, ["claude"], { dir });
-  put(path.join(s, ".poteto-mode-tools-install-key"), "k");
-  put(path.join(s, "commander/index.js"), "x");
-  ok(next, ["claude"], { dir });
-  assert.ok(has(s, "commander/index.js"), "an update leaves them");
-  ok(next, ["claude", "--uninstall"], { dir });
-  assert.ok(!has(dir, ".claude"));
-});
-
 // The user saves a file while the script runs: right before its step AT (a rename, link, copy or delete), as an editor
 // does it, by writing in place or by putting a new file there. WHEN=after does it after the step.
 const saver = path.join(tmp, "saver.cjs");
@@ -546,4 +536,152 @@ test("a run whose plan is out of date stops", () => {
 fs.mkdirSync = (p, ...a) => { if (!once && String(p).endsWith("instinct-install.work")) { once = true; fs.appendFileSync(process.env.RECORD, " "); } return real(p, ...a); };`);
   assert.match(stops(src, ["codex"], { dir, node: ["--require", other], env: { RECORD: record } }), /while this ran/);
   assert.ok(!has(dir, ".codex") && !has(dir, ".agents/instinct-install.work"));
+});
+
+// What bootstrap.ts makes: packages from Bun beside its package.json, and a mark that is a hash of package.json and bun.lock.
+const TOOLS = ".claude/skills/instinct/scripts", MARK = ".poteto-mode-tools-install-key";
+const tools = { "skills/two/SKILL.md": null, "agents/helper.md": null, "agents/a.md": "a\n", "skills/instinct/SKILL.md": "instinct\n", "skills/instinct/scripts/package.json": "{}\n", "skills/instinct/scripts/bun.lock": "lock\n", "skills/instinct/examples/a.md": "a\n" };
+const withTools = source("tools", tools), withTools2 = source("tools2", { ...tools, "skills/instinct/SKILL.md": "instinct, second version\n" });
+const goodMark = `${createHash("sha256").update("{}\n\0lock\n").digest("hex")}\n`;
+function fetched(dir, at = `${TOOLS}/node_modules`, mark = goodMark) {
+  const p = path.join(dir, at);
+  if (mark !== null) put(path.join(p, MARK), mark);
+  put(path.join(p, "commander/package.json"), '{"name":"commander"}');
+  put(path.join(p, "commander/node_modules/deep/index.js"), "deep");
+  return p;
+}
+const inBackup = (dir, rel) => fs.readdirSync(path.join(dir, ".claude/instinct-backup")).map((d) => path.join(dir, ".claude/instinct-backup", d, rel.replace(/^\./, ""))).filter((p) => fs.existsSync(p));
+
+test("packages that the installed scripts fetched go to the backup, and installing again works", () => {
+  const dir = place("packages");
+  ok(withTools, ["claude"], { dir });
+  const s = fetched(dir), before = tree(s);
+  assert.match(ok(withTools2, ["claude"], { dir }), /leave .*node_modules/);
+  assert.deepEqual(tree(s), before, "an update leaves them");
+  const out = ok(withTools2, ["claude", "--uninstall"], { dir });
+  assert.match(out, /back up .*node_modules/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, ".claude")), ["instinct-backup"], "nothing else stays");
+  const [copy, ...more] = inBackup(dir, `${TOOLS}/node_modules`);
+  assert.equal(more.length, 0);
+  assert.deepEqual(tree(copy), before);
+  assert.ok(out.includes(path.join(dir, ".claude/instinct-backup")), "the message says where they are");
+  // Again: no second copy of anything, and the way is free for a new install.
+  untouched(dir, () => assert.match(ok(withTools2, ["claude", "--uninstall"], { dir }), /not installed/));
+  const kept = tree(path.join(dir, ".claude/instinct-backup"));
+  ok(withTools, ["claude"], { dir });
+  ok(withTools, ["claude"], { dir });
+  ok(withTools, ["claude", "--uninstall"], { dir });
+  assert.deepEqual(tree(path.join(dir, ".claude/instinct-backup")), kept);
+});
+
+test("no name and no mark lets the script delete a file in node_modules", () => {
+  const places = { "where bootstrap works": `${TOOLS}/node_modules`, "elsewhere in the skill": ".claude/skills/instinct/examples/node_modules", "another skill": ".claude/skills/one/node_modules", "nested in a folder of the user": `${TOOLS}/mine/node_modules`, "in the docs": ".claude/docs/instinct/node_modules" };
+  const marks = { "the right mark": goodMark, "a wrong mark": "k", "an empty mark": "", "no mark": null };
+  for (const [where, at] of Object.entries(places)) for (const [which, mark] of Object.entries(marks)) for (const how of ["uninstall", "drop"]) {
+    if (how === "drop" && where === "in the docs") continue; // an install never drops the docs
+    const dir = place("owner now"), why = `${where}, ${which}, ${how}`;
+    ok(withTools, ["claude"], { dir });
+    const s = fetched(dir, at, mark);
+    put(path.join(s, "notes.txt"), "USER added");
+    put(path.join(s, "commander/node_modules/deep/notes.txt"), "USER added deep");
+    fs.appendFileSync(path.join(s, "commander/package.json"), "USER edit");
+    const before = tree(s);
+    ok(withTools2, ["claude"], { dir });
+    assert.deepEqual(tree(s), before, `${why}: update`);
+    ok(withTools2, how === "uninstall" ? ["claude", "--uninstall"] : ["claude", "--skills", at.includes("/one/") ? "instinct" : "one"], { dir });
+    assert.ok(!fs.existsSync(s), why);
+    assert.deepEqual(inBackup(dir, at).map(tree), [before], why);
+    ok(withTools, ["claude"], { dir });
+    assert.deepEqual(inBackup(dir, at).map(tree), [before], `${why}: installed again`);
+    fs.rmSync(dir, { recursive: true });
+  }
+  // An old record has no hashes, and the packages are no part of it.
+  const dir = place("owner old");
+  ok(withTools, ["claude"], { dir });
+  oldRecord(dir, "claude", ["skills/one", "skills/instinct", "docs/instinct", "agents/a.md"].map((x) => path.join(dir, ".claude", x)));
+  const before = tree(fetched(dir));
+  ok(withTools, ["claude", "--uninstall"], { dir });
+  assert.deepEqual(inBackup(dir, `${TOOLS}/node_modules`).map(tree), [before]);
+});
+
+test("links in node_modules are kept and never followed", () => {
+  const dir = place("package links"), behind = place("behind packages");
+  put(path.join(behind, "thesis.txt"), "x");
+  put(path.join(behind, MARK), goodMark);
+  ok(withTools, ["claude"], { dir });
+  const s = fetched(dir);
+  fs.symlinkSync(behind, path.join(s, "linked"), "junction");
+  untouched(behind, () => ok(withTools, ["claude", "--uninstall"], { dir }));
+  const [copy] = inBackup(dir, `${TOOLS}/node_modules`);
+  assert.ok(fs.lstatSync(path.join(copy, "linked")).isSymbolicLink());
+  assert.equal(read(copy, "linked/thesis.txt"), "x");
+  ok(withTools, ["claude"], { dir });
+  // node_modules itself is a link: it stays, and after moving it away as the message says the install works again.
+  const door = path.join(dir, TOOLS, "node_modules");
+  fs.symlinkSync(behind, door, "junction");
+  untouched(behind, () => {
+    assert.match(ok(withTools, ["claude", "--uninstall"], { dir }), /leave .*node_modules/);
+    assert.ok(fs.lstatSync(door).isSymbolicLink());
+    assert.match(stops(withTools, ["claude"], { dir }), /in the way/);
+    fs.renameSync(path.join(dir, ".claude/skills/instinct"), path.join(dir, "moved away"));
+    ok(withTools, ["claude"], { dir });
+  });
+});
+
+test("a dry run says what happens to node_modules and changes nothing", () => {
+  const dir = place("package dry");
+  ok(withTools, ["claude"], { dir });
+  put(path.join(fetched(dir), "notes.txt"), "USER");
+  untouched(tmp, () => {
+    assert.match(ok(withTools2, ["claude", "--dry-run"], { dir }), /\[dry-run\] leave .*node_modules/);
+    assert.match(ok(withTools, ["claude", "--uninstall", "--dry-run"], { dir }), /\[dry-run\] back up .*node_modules/);
+  });
+});
+
+test("an uninstall that fails or is killed at any step keeps node_modules whole", () => {
+  const start = place("package break"), at = `${TOOLS}/node_modules`, count = path.join(tmp, "package count");
+  ok(withTools, ["claude"], { dir: start });
+  put(path.join(fetched(start), "notes.txt"), "USER");
+  const before = tree(start), packages = tree(path.join(start, at)), args = ["claude", "--uninstall"];
+  const whole = place("package whole");
+  fs.cpSync(start, whole, { recursive: true });
+  ok(withTools, args, { dir: whole, node: ["--require", saver], env: { SAVE_COUNT: count } });
+  for (let n = 1; n <= Number(read(count)); n++) {
+    const dir = place("package break now");
+    fs.cpSync(start, dir, { recursive: true });
+    if (stopsAt(dir, n)) assert.deepEqual(tree(dir), before, `error at ${n}`);
+    fs.rmSync(dir, { recursive: true });
+    fs.cpSync(start, dir, { recursive: true });
+    run(withTools, args, { dir, node: ["--require", saver], env: { KILL_AT: n } });
+    ok(withTools, args, { dir });
+    assert.deepEqual(inBackup(dir, at).map(tree), [packages], `killed at ${n}`);
+    ok(withTools, ["claude"], { dir });
+    fs.rmSync(dir, { recursive: true });
+  }
+  function stopsAt(dir, n) { return run(withTools, args, { dir, node, env: { BREAK_AT: n } }).code === 1; }
+});
+
+test("a file the user saves in node_modules while the script uninstalls is never lost", () => {
+  const start = place("package save");
+  ok(small, ["claude"], { dir: start });
+  fetched(start, ".claude/skills/one/node_modules");
+  saveAnywhere("packages", start, small, ["claude", "--uninstall"], [[".claude/skills/one/node_modules/commander/package.json", "edit"], [".claude/skills/one/node_modules/notes.txt", "replace"]]);
+});
+
+test("a run of the version before, cut short with node_modules taken away, is finished without a loss", () => {
+  // That version marked the folder as made, and deleted it at the end.
+  const at = `${TOOLS}/node_modules`, step = { rel: at, had: true, made: true, was: null, put: null };
+  for (const name of ["journal.json", "done.json"]) {
+    const dir = place(`made ${name}`), work = path.join(dir, ".claude/instinct-install.work");
+    ok(withTools, ["claude"], { dir });
+    const s = fetched(dir);
+    put(path.join(s, "notes.txt"), "USER");
+    const before = tree(s);
+    put(path.join(work, name), JSON.stringify({ instinctJournal: 1, steps: [step], dirs: [], backup: ".claude/instinct-backup/2026-01-01T00-00-00-000Z" }));
+    fs.mkdirSync(path.dirname(path.join(work, "old", at)), { recursive: true });
+    fs.renameSync(s, path.join(work, "old", at));
+    ok(withTools, ["claude"], { dir });
+    assert.deepEqual(name === "journal.json" ? tree(s) : inBackup(dir, at).map(tree)[0], before, name);
+    assert.ok(!fs.existsSync(work));
+  }
 });

@@ -142,14 +142,14 @@ function target(base, root) {
       seen.add(part);
     }
   };
-  // Everything in a slot. A link or another special thing is named and not entered.
-  const scan = (rel, out = { files: [], other: [], made: [] }) => {
+  // Everything in a slot. A link or another special thing is named and not entered. Neither is node_modules: this script
+  // never writes one, and nothing in it, the mark of skills/instinct/scripts/bootstrap.ts included, tells whose a file is.
+  const scan = (rel, out = { files: [], other: [], packages: [] }) => {
     const s = lstat(at(rel));
     if (!s) return out;
     if (s.isFile()) out.files.push(rel);
     else if (!s.isDirectory()) out.other.push(rel);
-    // Bun put this one there for the installed scripts (skills/instinct/scripts/bootstrap.ts), and left its mark.
-    else if (rel.endsWith("/node_modules") && lstat(at(`${rel}/.poteto-mode-tools-install-key`))?.isFile()) out.made.push(rel);
+    else if (rel.endsWith("/node_modules")) out.packages.push(rel);
     else for (const name of fs.readdirSync(at(rel))) scan(`${rel}/${name}`, out);
     return out;
   };
@@ -216,7 +216,7 @@ function plan(t, record, harness, skills, uninstall) {
   for (const [slot, list] of want) {
     t.noLink(slot);
     const there = t.scan(slot);
-    if (!known.includes(slot) && there.files.length + there.other.length + there.made.length) { blocked.push(slot); continue; }
+    if (!known.includes(slot) && there.files.length + there.other.length + there.packages.length) { blocked.push(slot); continue; }
     const before = p.steps.length;
     for (const [rel, file] of list) {
       t.noLink(rel);
@@ -252,7 +252,8 @@ function plan(t, record, harness, skills, uninstall) {
   for (const slot of [...want.keys(), ...gone]) {
     t.noLink(slot);
     const there = t.scan(slot);
-    if (gone.includes(slot)) { for (const rel of there.made) p.steps.push({ rel, had: true, made: true, was: null, put: null }); p.slots.remove.push(slot); }
+    if (gone.includes(slot)) p.slots.remove.push(slot);
+    for (const rel of there.packages) if (gone.includes(slot)) step(rel, true, null, true); else p.left.push(rel); // moved whole, never entered
     const theirs = [...there.files, ...there.other].filter((rel) => !going.has(rel) && !Object.hasOwn(files, rel) && !p.left.includes(rel));
     for (const rel of theirs) if (gone.includes(slot) && there.files.includes(rel)) step(rel, true, null, true); else p.left.push(rel);
   }
@@ -341,7 +342,7 @@ function apply(t, p, known) {
     fs.writeFileSync(path.join(work, "lock"), String(process.pid));
     if (recordSha(t) !== known) throw recordChanged(t); // another run ended after this one read the record
     const draft = path.join(work, "journal.part");
-    fs.writeFileSync(draft, JOURNAL + JSON.stringify({ steps: p.steps.map(({ rel, had, made, was, put }) => ({ rel, had, made, was, put })), dirs, backup }).slice(1), { flush: true });
+    fs.writeFileSync(draft, JOURNAL + JSON.stringify({ steps: p.steps.map(({ rel, had, was, put }) => ({ rel, had, was, put })), dirs, backup }).slice(1), { flush: true });
     fs.renameSync(draft, path.join(work, "journal.json"));
     for (const s of p.steps) if (s.put) {
       const f = path.join(work, "new", s.rel);
@@ -354,7 +355,7 @@ function apply(t, p, known) {
         fs.mkdirSync(path.dirname(old), { recursive: true });
         try { fs.renameSync(here, old); } catch (error) { throw error.code === "ENOENT" ? new Error(`${here} was taken away while this ran. Run this again.`) : error; }
         // The plan saw this file some time ago. What counts is what was taken away, and nobody can save to it by its name now.
-        if (!s.made && !(isFile(old) && s.was && shaAt(old) === s.was)) {
+        if (!(isFile(old) && s.was && shaAt(old) === s.was)) {
           if (s === p.record) throw recordChanged(t);
           place(old, path.join(t.at(backup), ...plain(s.rel).split("/")));
           if (!s.save) changed.push(here);
@@ -380,7 +381,7 @@ function discard(t, { steps, backup }) {
   const walk = (part, rel) => {
     const file = path.join(work, part, ...rel.split("/")), s = by.get(part === "aside" ? rel.slice(rel.indexOf("/") + 1) : rel);
     if (lstat(file).isDirectory()) {
-      if (part === "old" && s?.made && isFile(path.join(file, ".poteto-mode-tools-install-key"))) return fs.rmSync(file, { recursive: true, force: true });
+      if (part !== "new" && s) return keep(file, s.rel); // node_modules, whole
       for (const name of fs.readdirSync(file)) walk(part, rel ? `${rel}/${name}` : name);
       return fs.rmdirSync(file);
     }
@@ -415,7 +416,7 @@ function undo(t) {
     }
   }
   if (backup) sweep(t.at(backup));
-  const kept = discard(t, { steps: steps.map((s) => ({ ...s, made: false })), backup });
+  const kept = discard(t, { steps, backup });
   prune(t, [...dirs, `${t.root}/${BACKUP}`, t.root]);
   return kept;
 }
@@ -435,7 +436,7 @@ function readJournal(t, file) {
   const ours = Object.keys(layouts).map((h) => placesOf(h, t.root)).filter(Boolean);
   const mayTouch = (rel) => clean(rel) && (rel === `${t.root}/${RECORD}` || ours.some((o) => under(rel, o.docs) || [o.skills, o.agents].some((d) => rel.startsWith(`${d}/`))));
   const sha = (x) => x === null || (typeof x === "string" && SHA.test(x));
-  const good = (s) => mayTouch(s?.rel) && typeof s.had === "boolean" && sha(s.was) && sha(s.put) && (s.made === undefined || (s.made === true && s.rel.endsWith("/node_modules")));
+  const good = (s) => mayTouch(s?.rel) && typeof s.had === "boolean" && sha(s.was) && sha(s.put);
   const inBackup = (d) => clean(d) && path.posix.dirname(d) === `${t.root}/${BACKUP}`;
   let j = null;
   try { j = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* said below */ }
@@ -494,7 +495,7 @@ function main() {
 
   for (const [what, slots] of Object.entries(p.slots)) for (const s of slots) say(`${what} ${t.at(s)}`);
   for (const f of p.kept) say(`keep your edit of ${t.at(f)}: this version did not change that file`);
-  for (const s of p.steps.filter((x) => x.save)) say(`back up ${t.at(s.rel)}: ${record.old ? "the old record cannot tell whether it is yours" : "it is yours, or you changed it"}`);
+  for (const s of p.steps.filter((x) => x.save)) say(`back up ${t.at(s.rel)}: ${s.rel.endsWith("/node_modules") ? "nothing tells which files in it are yours. If none are, you can delete the copy" : record.old ? "the old record cannot tell whether it is yours" : "it is yours, or you changed it"}`);
   for (const f of p.left) say(`leave ${t.at(f)}: this script did not write it, or you changed it`);
   const done = p.steps.length && !o.dryRun ? apply(t, p, record.sha) : { folders: [], changed: [], stays: [] };
   for (const f of done.changed) console.log(`back up ${f}: it changed while this ran`);

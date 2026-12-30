@@ -16,12 +16,16 @@ ticket: NO-TICKET
 - [x] Phase 3C.1, from the external review of 3C:
   - [x] Judge a file by what was taken away, not by the plan, so that a save while the script runs is never lost (C1)
   - [x] Delete from the work folder only what the journal proves by place and hash (C2)
-- [ ] External review of 3C.1
+- [x] External review of 3C.1: C1 to C3 pass, on Windows and Linux
+- [x] Phase 3C.2: never delete a `node_modules` folder. An uninstall, or an install that drops the skill, moves it whole to `instinct-backup/` (C4)
+- [ ] External review of 3C.2
 
 Limits that are known and accepted for now:
 
-- A `node_modules` folder with the mark of `bootstrap.ts` is deleted whole on uninstall. Its files have no record.
+- Packages that `bootstrap.ts` fetched stay in `instinct-backup/` after an uninstall and use disk space until the operator deletes them. The mark is a hash of `package.json` and `bun.lock`, so it says nothing about the files in the folder.
 - A program that holds a file open and writes to it between the last hash and the delete can lose that write. A save by name cannot.
+- A run killed right after it deleted its very last file can leave an empty `.claude/`.
+- Not tested: a real power loss, macOS, and a real installation in every harness.
 
 Not part of this task:
 
