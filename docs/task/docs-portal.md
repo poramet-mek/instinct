@@ -1,6 +1,6 @@
 ---
 type: task
-status: in progress
+status: done
 ticket: NO-TICKET
 ---
 
@@ -15,7 +15,7 @@ ticket: NO-TICKET
 - [x] Fail a test when the page is older than the guide, or a skill has no text.
 - [x] Prove the page from an installed copy, on a wide and a narrow screen.
 - [x] Add the main flow, a page for each of the 28 playbooks, and which skills each one calls.
-- [ ] The owner accepts the flow and playbook pages.
+- [x] The owner accepts the flow and playbook pages.
 
 ## Decisions
 
