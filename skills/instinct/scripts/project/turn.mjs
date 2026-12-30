@@ -10,6 +10,7 @@ import { who } from "./activity.mjs";
 import { inputOf } from "./input.mjs";
 import { append, beganAfter, lostAfter, readLog } from "./run-log.mjs";
 import { lifeOf, sleep } from "./proc.mjs";
+import { studioEngine } from "./studio.mjs";
 import { WEIGHTS } from "./runner.mjs";
 
 const CHANGES = 3; // how often the files may change under a run that waits before it stops looking for company
@@ -53,7 +54,7 @@ async function place(job, at, left, waits) {
     if (Math.min(t.weight, job.slots) >= size) return { queue: "inside" };
     return { stopped: "busy", why: "it needs the whole computer, and it is part of a run that holds only one place. Give the outer test the weight whole (project.mjs set --weight)" };
   }
-  const open = () => { try { return join(dir, "all", WEIGHTS[job.weight], at.exec, { pid: at.owner.pid, born: at.owner.born, host: at.owner.host, boot: at.owner.boot }); } catch (err) { at.say(`UNCONTROLLED: the line for heavy runs cannot be used (${err.code || err.message}), so nothing limits how many run at once now.`); return null; } };
+  const open = () => { try { return join(dir, "all", WEIGHTS[job.weight], at.exec, { pid: at.owner.pid, born: at.owner.born, host: at.owner.host, boot: at.owner.boot }); } catch (err) { if (studioEngine(job.cmd)) return null; at.say(`UNCONTROLLED: the line for heavy runs cannot be used (${err.code || err.message}), so nothing limits how many run at once now.`); return null; } };
   let ticket = open(), told = -Infinity;
   while (ticket) {
     const now = await look(ticket, job.slots);
@@ -64,6 +65,7 @@ async function place(job, at, left, waits) {
     if (now.before && performance.now() - told > 60000) { waits(); at.say(`QUEUED: ${now.before.length} heavy run${now.before.length > 1 ? "s are" : " is"} before this one, and this computer takes ${job.slots} at once. It starts by itself, or gives up in ${Math.ceil(left() / 60000)} minutes.`); told = performance.now(); }
     await Promise.race([sleep(200), at.halt.asked]);
   }
+  if (studioEngine(job.cmd)) return { stopped: "busy", why: "Studio needs a working queue" };
   return { queue: "uncontrolled" };
 }
 

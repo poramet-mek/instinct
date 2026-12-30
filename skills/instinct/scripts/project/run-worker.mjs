@@ -2,6 +2,7 @@
 // the end of its processes and the record. It is a process of its own, because on Windows a stopped caller leaves the test
 // running, and nothing could then stop or record it. The caller holds one end of a channel. When that breaks, the
 // caller is gone, and this one stops the test. There is no service: it ends with its run.
+import { startStudio, studioEngine } from "./studio.mjs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { who } from "./activity.mjs";
@@ -72,9 +73,12 @@ async function main(job) {
   }
   if (ticket) mark(ticket, { started: row.started, row });
   const early = clock();
-  const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
+  const options = { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } };
+  const engine = studioEngine(cmd);
+  const adapter = engine && startStudio(engine, limit, options);
+  const child = adapter ? adapter.child : spawn(cmd, options);
   const root = child.pid && rootOf(child.pid, early);
-  const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
+  const ended = new Promise((done) => { child.on(adapter ? "close" : "exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
   if (root) tell({ root });
   if (ticket && root) mark(ticket, { shell: root.pid, id: root.id, from: root.from });
   const beat = setInterval(() => tell({ alive: true }), 1000);
@@ -91,7 +95,14 @@ async function main(job) {
   clearTimeout(timer);
   const seconds = Math.round((performance.now() - begun) / 100) / 10, until = clock();
   // Only what this script did itself is a timeout or a stop. Whatever else ends the command is a failure of the command.
-  const result = first.result || (first.ended.err ? "error" : first.ended.code === 0 ? "pass" : "fail");
+  let result = first.result || (first.ended.err ? "error" : first.ended.code === 0 ? "pass" : "fail");
+  if (adapter && result === "pass") {
+    const checked = adapter.inspect();
+    row.studio = checked.studio;
+    result = checked.result;
+    say("Studio " + engine + ": " + (row.studio.reason || row.studio.passed + " tests passed"));
+    if (result !== "pass") first.ended.code = EXITS[result] || 1;
+  }
   let steady = false, after = null;
   if (["pass", "fail", "timeout"].includes(result)) {
     after = await inputOf(where);
@@ -106,7 +117,7 @@ async function main(job) {
   const run = { exec, root: root && { ...root, until }, worker: { pid: process.pid, until: Infinity } };
   let swept = null;
   if (first.result) {
-    run.root.held = child.exitCode === null && child.signalCode === null;
+    if (run.root) run.root.held = child.exitCode === null && child.signalCode === null;
     swept = await cleanup(run, { hurry: () => halt.hurry });
     if (child.exitCode === null && child.signalCode === null && swept.state === "unknown") child.kill("SIGKILL"); // our own child, whatever the list said
     try { append(file, { kind: "cleanup", at: new Date().toISOString(), of: exec, state: swept.state, stopped: swept.stopped, left: swept.left.length, unsure: swept.unsure.length, took: swept.took }); } catch { /* said below */ }

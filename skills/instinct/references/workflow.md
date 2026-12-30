@@ -2,6 +2,12 @@
 
 Use this inside Instinct for implementation work. For a prose-only correction, use the docs check directly. Keep the two JSON files in the task's private scratch folder. The commands read files relative to the working directory or `--dir`. No command in this workflow runs project code, records a PASS or approves delivery.
 
+## Project profiles
+
+Read the project profiles from project.mjs show. Select only the involved profiles in the plan (game, general, backoffice), including backoffice for all approval or administrative work. For a game, choose activities from map-systems, design-system, balance-check, playtest-report, scope-check, vertical-slice and test-evidence-review. Default to test-evidence-review. Follow the returned briefs with the existing playbooks. These are roles, not automatic worker launches. Use a separate reviewer for independent checks. Record each activity's performedBy, details, evidence, revision and pass, fail or unassessed result. Do not invent missing playtests.
+
+For a trusted Game-Studios project use the runner's studio:web, studio:unity or studio:unreal command from the root with a finite deadline. Never count the helper's process exit alone as a test pass.
+
 ## Before editing
 
 Choose the primary kind by the user's goal. A repeated bug is recurring. A rule choosing a verdict is decision. Other kinds are bug, feature, refactor, performance, large and docs. Pick the widest affected impact. Add every relevant risk from integrity, installer, deletion, verdict and multi-system. Include concrete inputs and observable outcomes for each requirement. Every plan needs normal. Decisions, core, release and any listed risk also need invalid and recovery.

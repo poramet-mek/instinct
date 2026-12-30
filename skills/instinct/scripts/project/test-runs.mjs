@@ -3,6 +3,7 @@
 // Each run also notes its branch, its task and when the branch's code was written, which is what the dashboard
 // reads to say when a task was coded and when it was tested.
 // Usage: test-runs.mjs policy|run|record|void|check|since|stats [flags]. See references/test-scope.md.
+import { rawHelper, studioEngine } from "./studio.mjs";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -30,6 +31,7 @@ const { command, o } = lib.readArgs(process.argv.slice(2), {
   since [--every <number>]
   stats
 A tier is ${lib.TIERS.join(", ")}. An event is ${EVENTS.join(", ")}.
+Use studio:web, studio:unity or studio:unreal as the command for a counted Game Studios run at the project root.
 A heavy run waits for its turn, over every project on this computer (project.mjs machine). BUSY means that it never started.
 A run is stopped after its limit: --timeout, else the one recorded for the project, else 60 minutes.
 When the same test already runs on the same committed files, run waits and takes its result. --fresh runs it anyway, after it.
@@ -107,7 +109,12 @@ if (command === "policy") {
   // The recorded command runs at the top of the repository, and one you give runs where you are.
   const at = again ? path.join(where, again.cwd || ".") : o.rest.length ? cwd : where;
   const cmd = again ? again.cmd : !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
-  const limit = limitOf(project, t, o.timeout), weight = weightOf(project, t), { slots, queue } = machine();
+  if (rawHelper(cmd)) lib.misuse("A Studio test-run.sh exit is not a verdict. Use studio:web, studio:unity or studio:unreal.");
+  const studio = studioEngine(cmd);
+  if (/^studio:/i.test(cmd.trim()) && !studio) lib.misuse("Expected studio:web, studio:unity or studio:unreal without extra arguments.");
+  const limit = limitOf(project, t, o.timeout), weight = studio ? "whole" : weightOf(project, t), { slots, queue } = machine();
+  if (studio && (!limit || !slots || lib.norm(at) !== lib.norm(where)))
+    lib.misuse("Studio needs a finite deadline, enabled machine queue and project root.");
   if (o["dry-run"]) {
     console.log(`DRY RUN: nothing ran and nothing was recorded.\ncommand: ${cmd}\ntier:    ${t}\nfolder:  ${at}\nlimit:   ${limit === null ? "none" : `${limit / 60} minutes`}\nweight:  ${weight}`);
     console.log(`not checked: the files, the environment${project?.testEnv?.length ? ` (not run: ${project.testEnv.join(", ")})` : ""}, and whether an earlier or a running test already answers this. policy says what is needed.`);
@@ -115,6 +122,7 @@ if (command === "policy") {
   }
   await throughWorker({ exec: crypto.randomBytes(8).toString("hex"), common, where, cwd, at, cmd, tier: t, limit, weight, slots, queue, fresh: Boolean(o.fresh), after: again?.at || null, inside: (process.env.INSTINCT_RUNS || "").split(" ").filter((x) => /^[0-9a-f]{16}$/.test(x)), who: typeof o.who === "string" ? o.who : null, task: o.task ?? null });
 } else if (command === "record") {
+  if (rawHelper(o.cmd) || studioEngine(o.cmd)) lib.misuse("Use run to collect Studio evidence.");
   const t = o.tier;
   // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
   const ci = typeof o.ci === "string", { proof, ...s } = kept(await inputOf(where));

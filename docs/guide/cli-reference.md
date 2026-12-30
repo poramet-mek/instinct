@@ -1,7 +1,7 @@
 # ดัชนีคำสั่ง Instinct
 [กลับไปคู่มือหลัก](manual.md)
 
-คัดจากผล --help ของซอร์ส 670c4ec เก็บชื่อและรูปแบบเดิมเพื่อให้เทียบกับ Terminal ได้ ในโปรเจกต์ใช้ node ตามด้วยพาธเต็มของสคริปต์แล้วตามด้วยคำสั่งย่อย แทนค่าภายใน < > ตัดวงเล็บเหลี่ยมออกเมื่อเลือกใช้ option เครื่องหมาย | ให้เลือกอย่างใดอย่างหนึ่ง และ ... หมายถึงใส่ซ้ำได้ ตรวจ --help อีกครั้งเมื่ออัปเดตรุ่น
+คัดจากผล --help ของซอร์ส ฉบับรองรับโปรไฟล์ เก็บชื่อและรูปแบบเดิมเพื่อให้เทียบกับ Terminal ได้ ในโปรเจกต์ใช้ node ตามด้วยพาธเต็มของสคริปต์แล้วตามด้วยคำสั่งย่อย แทนค่าภายใน < > ตัดวงเล็บเหลี่ยมออกเมื่อเลือกใช้ option เครื่องหมาย | ให้เลือกอย่างใดอย่างหนึ่ง และ ... หมายถึงใส่ซ้ำได้ ตรวจ --help อีกครั้งเมื่ออัปเดตรุ่น
 
 ## install · ติดตั้ง อัปเดต และถอน
 
@@ -20,7 +20,7 @@ Usage: project.mjs <command> [--dir <folder>]
   workflow --plan <file.json> [--report <file.json>]
   show [--json]
   detect
-  set --name <n> [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified]
+  set --name <n> [--profile game,general,backoffice|none] [--group <g>] [--tracker jira|lark|github|none] [--lang th|en] [--mode ask|auto] [--land never|verified]
       [--trunk <branch>] [--upstream <branch>|none] [--release <branch>|none] [--full-on <from:to,release,deploy>|none] [--test-env <command>]...
       [--forge github|gitlab|bitbucket|other|none|auto] [--pr ready|draft|none] [--merge-method squash|merge|rebase] [--reviewers <a,b>]
       [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--timeout <tier>=<minutes>|none|default]... [--weight <tier>=light|heavy|whole|default]... [--read <place>=<what it holds>]...
@@ -47,6 +47,7 @@ Usage: test-runs.mjs <command> [--dir <folder>]
   since [--every <number>]
   stats
 A tier is focused, affected, full. An event is task-start, task-complete, task-merge, integration, promote, pr-create, pr-update, release, deploy, explicit-request.
+Use studio:web, studio:unity or studio:unreal as the command for a counted Game Studios run at the project root.
 A heavy run waits for its turn, over every project on this computer (project.mjs machine). BUSY means that it never started.
 A run is stopped after its limit: --timeout, else the one recorded for the project, else 60 minutes.
 When the same test already runs on the same committed files, run waits and takes its result. --fresh runs it anyway, after it.

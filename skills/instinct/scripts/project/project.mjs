@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Record what setup learns about a project: its name, group, ticket system, where its docs live, and its test commands.
 // Usage: project.mjs show|detect|set|list|audit|workflow|order [flags]. See references/docs-map.md and the setup-project skill.
+import { profileList } from "./domains.mjs";
 import { workflow } from "./workflow.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -118,6 +119,7 @@ function show(o) {
     console.log("To record this project, run the setup-project skill.");
     return;
   }
+  if (project.profiles) console.log("profiles: " + project.profiles.join(", "));
   console.log(`project: ${project.name}   group: ${project.group}   tickets: ${project.tracker}   report language: ${project.lang || "not set"}`);
   const forge = lib.forgeOf(workRoot, project);
   console.log(`mode: ${project.mode}   land: ${project.land}   trunk: ${lib.trunkOf(workRoot, project) || "not found"}${project.upstream ? `   upstream: ${project.upstream}` : ""}   forge: ${forge.forge}${forge.host ? ` (${forge.host})` : ""}`);
@@ -186,6 +188,11 @@ function set(o) {
   if (current && current.name !== name) lib.fail(`This folder already belongs to "${current.name}". Remove its root from ${lib.registryPath()} first.`);
   const isNew = !reg.projects[name];
   const rec = reg.projects[name] || { group: "ungrouped", tracker: "none", roots: [] };
+  if (o.profile === "none") delete rec.profiles;
+  else if (o.profile !== undefined) {
+    try { rec.profiles = profileList(o.profile.split(",").map(x => x.trim())); }
+    catch (err) { lib.misuse(err.message); }
+  }
   if (!rec.roots.some((root) => lib.norm(root) === lib.norm(r.idRoot))) rec.roots.push(r.idRoot.replace(/\\/g, "/"));
   for (const key of ["tracker", "lang", "mode", "land", "pr"]) if (o[key] !== undefined) rec[key] = o[key];
   // A branch name, none for "there is none", or an empty value to forget the answer.
@@ -344,7 +351,7 @@ if (lib.isMain(import.meta.url)) {
   workflow --plan <file.json> [--report <file.json>]
   show [--json]
   detect
-  set --name <n> [--group <g>] [--tracker ${lib.TRACKERS.join("|")}] [--lang ${lib.LANGS.join("|")}] [--mode ${lib.MODES.join("|")}] [--land ${lib.LANDS.join("|")}]
+  set --name <n> [--profile game,general,backoffice|none] [--group <g>] [--tracker ${lib.TRACKERS.join("|")}] [--lang ${lib.LANGS.join("|")}] [--mode ${lib.MODES.join("|")}] [--land ${lib.LANDS.join("|")}]
       [--trunk <branch>] [--upstream <branch>|none] [--release <branch>|none] [--full-on <from:to,release,deploy>|none] [--test-env <command>]...
       [--forge ${lib.FORGES.join("|")}|auto] [--pr ${lib.PR_POLICIES.join("|")}] [--merge-method ${lib.MERGE_METHODS.join("|")}] [--reviewers <a,b>]
       [--report-skill <skill>|none] [--report-dir <folder>|none] [--docs <type>=<place>]... [--test <tier>=<command>]... [--timeout <tier>=<minutes>|none|default]... [--weight <tier>=light|heavy|whole|default]... [--read <place>=<what it holds>]...
@@ -353,10 +360,10 @@ if (lib.isMain(import.meta.url)) {
   audit
   order --what <what> --quote <the operator's words> [--minutes 30] | order --clear`,
     options: {
-      plan: "value", report: "value", json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
+      profile: "value", plan: "value", report: "value", json: "flag", name: "value", group: "value", tracker: lib.TRACKERS, lang: lib.LANGS, mode: lib.MODES, land: lib.LANDS, trunk: "value", upstream: "value", release: "value", "full-on": "value", forge: [...lib.FORGES, "auto"], pr: lib.PR_POLICIES, "merge-method": lib.MERGE_METHODS,
       reviewers: "value?", "test-env": "many?", "report-skill": "value", "report-dir": "value", docs: "many", test: "many", timeout: "many", weight: "many", slots: "value", "queue-minutes": "value", read: "many", what: "value", quote: "value", minutes: "number", by: "value", clear: "flag",
     },
-    commands: { workflow: "plan report", show: "json", detect: "", set: "name group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout weight read", machine: "slots queue-minutes", list: "", audit: "", order: "what quote minutes by clear" },
+    commands: { workflow: "plan report", show: "json", detect: "", set: "name profile group tracker lang mode land trunk upstream release full-on forge pr merge-method reviewers test-env report-skill report-dir docs test timeout weight read", machine: "slots queue-minutes", list: "", audit: "", order: "what quote minutes by clear" },
     oneOf: [["clear", "what"], ["clear", "quote"], ["clear", "minutes"]],
   });
   if (command === "workflow") {

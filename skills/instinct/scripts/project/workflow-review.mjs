@@ -44,6 +44,15 @@ export function review(plan, report) {
     if (row.result === "fail") blockers.push(`Failed case: ${row.id}.`);
   });
 
+  if (plan.domain?.activities.length) {
+    if (!Array.isArray(report.activities)) throw Error("Expected an array for activities.");
+    match(plan.domain.activities, report.activities, "name", blockers, (row, item) => {
+      fields(row, "revision performedBy");
+      choice(row.result, ["pass", "fail", "unassessed"]);
+      if (row.result === "pass") fields(row.details, item.fields.join(" "));
+      if (row.revision !== report.revision || row.result !== "pass") blockers.push("Missing current evidence: " + row.name);
+    });
+  }
   const results = new Map(plan.checks.map(check => [check, "missing"]));
   for (const run of report.runs) {
     fields(run, "check revision evidence");
@@ -62,9 +71,12 @@ export function review(plan, report) {
     choice(check.result, ["pass", "fail"]);
     if (check.result === "fail") blockers.push("Reviewer requested changes.");
     if (check.revision !== report.revision || check.scope !== plan.scope) blockers.push("Review scope or revision differs.");
-    if (plan.independent && check.reviewer.trim().toLowerCase() === report.implementer.trim().toLowerCase()) {
+    const sameReviewer = name => check.reviewer.trim().toLowerCase() === name.trim().toLowerCase();
+    if ((plan.independent || plan.domain?.activities.length) && sameReviewer(report.implementer)) {
       blockers.push("The implementer cannot supply independent review.");
     }
+    if (plan.domain?.activities.length && report.activities.some(row => sameReviewer(row.performedBy)))
+      blockers.push("A game activity author cannot supply its independent review.");
   } else if (plan.independent) blockers.push("Missing independent review.");
 
   for (const finding of report.findings) {

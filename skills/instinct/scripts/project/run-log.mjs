@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
+import { validStudioPass } from "./studio.mjs";
 import { lifeOf } from "./proc.mjs";
 
 export const runsFile = (common) => path.join(common, "instinct", "test-runs.jsonl");
@@ -95,6 +96,10 @@ export function readLog(file) {
   try { buf = fs.readFileSync(file); } catch (err) { if (err.code !== "ENOENT") waiting.push(unread(err)); }
   const lose = (place, why, has = {}) => damage.push({ why, ...Object.fromEntries(["exec", "tree", "at", "result"].filter((k) => word(has[k]) && !has[k].includes("\ufffd")).map((k) => [k, has[k]])), [PLACE]: place });
   const keep = (x, place) => {
+    if (!validStudioPass(x)) {
+      lose(place, "unverified Studio observation", x);
+      return;
+    }
     x[PLACE] = place;
     // What its writer left was half a result. It is known that there was one, and not which.
     if (x.torn) lose(place, `result of run ${x.exec} was not written to its end`, { tree: x.tree, at: x.at });

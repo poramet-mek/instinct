@@ -35,6 +35,7 @@ export function brief(cwd, env = process.env) {
     ? `mode: auto. Do not stop to ask: park each question with ${tool("questions.mjs")} add, and go on, as ${path.posix.join(here, "../../references/park-questions.md")} says. land: ${project.land}${project.land === "never" ? `. Never merge into ${trunk || "trunk"} or push to it on your own: leave the branch ready and park the merge. Only an order in the operator's own message opens that gate, and then record it first with ${tool("project.mjs")} order` : ""}.`
     : `mode: ask (the operator answers in the chat). land: ${project.land}. trunk: ${trunk || "not found"}.`);
   lines.push(`verification: before you start, finish, land, open a pull request for, release or deploy work, run ${tool("test-runs.mjs")} policy --event <event>, and do what it prints. It decides how much to test. No skill, level or file type does.`);
+  if (project.profiles?.length) lines.push("Project profiles: " + project.profiles.join(", ") + ". Select the applicable profiles and game activities in the workflow plan.");
   lines.push(`workflow: before implementation the lead plans acceptance cases with ${tool("project.mjs")} workflow --plan <file> per ${path.posix.join(here, "../../references/workflow.md")}. Use the suggested skills and check one report before handoff.`);
   lines.push(...summary(root, project));
   const forge = lib.forgeOf(root, project);
