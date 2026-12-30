@@ -8,7 +8,7 @@ ticket: NO-TICKET
 
 **Goal:** a recorded pass counts for a set of files only when those files are the ones it tested, also when `git status` says that nothing changed.
 
-**P1, confirmed and fixed. It waits for review.** Checked on Windows only: the reviewer runs Linux. What was built is in section 17 of [test-run-safety](../proposals/test-run-safety.md).
+**P1, confirmed and fixed. It waits for review.** Checked on Windows and Linux. What was built is in section 17 of [test-run-safety](../proposals/test-run-safety.md).
 
 ## The problem
 
@@ -18,7 +18,7 @@ ticket: NO-TICKET
 |---|---|---|---|---|
 | `skip-worktree`, then an edit | clean | fails | HIT | Windows, and Linux by the reviewer |
 | `assume-unchanged`, then an edit | clean | fails | HIT | Windows, and Linux by the reviewer |
-| An edit of the same size with the old modification time put back | clean | fails | HIT | Windows. Not tried on Linux, where Git also compares the change time |
+| An edit of the same size with the old modification time put back | clean | fails | HIT | Windows, and Linux when the edit falls in the same second as the index entry. Git keeps the change time in whole seconds there |
 | A plain edit (control) | modified | fails | MISS | Windows |
 
 The first two are the confirmed P1. The third was found while the first two were checked. It is rarer, because a tool has to put the time back.
@@ -55,12 +55,12 @@ It also goes wrong the other way round. A run on such files records its pass aga
 
 ## Acceptance criteria
 
-- [ ] An edit under either flag gives MISS from `check` and no REUSE from `policy`, on Windows and Linux. Windows is done, Linux is for the reviewer
+- [x] An edit under either flag gives MISS from `check` and no REUSE from `policy`, on Windows and Linux
 - [x] A run on such files never records a pass that counts for the commit, and never closes a failure of the commit
 - [x] An edit under a flag during a run makes the run unsteady
 - [x] A flagged file whose content matches the commit does not block reuse
 - [x] A sparse checkout behaves as decided, with a test for a file left out and for one that exists again
-- [x] A flagged file that cannot be read, and a list of flags that cannot be read, stop reuse with a clear reason
+- [x] A flagged file that cannot be read, and a list of flags that cannot be read, stop reuse with a clear reason. On Linux this ran as a user who is not root
 - [x] The flags, the index and the configuration are the same before and after every command
 - [x] The case with the time put back is closed, or stated as a limit in the guide
 - [x] Effects on `run`, `check`, `policy`, `since`, RECHECK, `--again` and old history are each covered by a test
