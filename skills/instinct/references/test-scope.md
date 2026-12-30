@@ -111,7 +111,7 @@ Read the source or the docs of a script you do not know before you try it, also 
 |---|---|---|
 | `WAITING`, `QUEUED` | | It starts or answers by itself. Let it wait, or do other work |
 | `SHARED PASS`, `SHARED FAIL` | As the run | Another agent's run of the same test on the same committed files answered. Use it as your own. `--fresh` runs it anyway |
-| `TIMEOUT` | 124 | It was stopped at its limit, and stands in the way as a failure does. Find out what it waits for before any rerun. Raise `--timeout` only for a suite that is known to need longer |
+| `TIMEOUT` | 124 | It was stopped at its limit, and stands in the way as a failure does. Find out what it waits for before any rerun, also when `policy` names the rerun on a `next:` line. While the cause is not fixed, report the check as open and do not land. The limit goes by the tier, whatever the command. Raise `--timeout` only for a suite that is known to need longer |
 | `CANCELLED`, `INTERRUPTED`, `ERROR` | 130, 137, 125 | It did not finish, so report that check as not done |
 | `BUSY` | 75 | It never started. Try later, or do `focused` work first. Never go around the runner to get past it |
 

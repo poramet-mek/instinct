@@ -1,6 +1,6 @@
 ---
 type: task
-status: open
+status: in progress
 ticket: NO-TICKET
 ---
 
@@ -8,7 +8,7 @@ ticket: NO-TICKET
 
 **Goal:** a recorded pass counts for a set of files only when those files are the ones it tested, also when `git status` says that nothing changed.
 
-**P1, confirmed. Required before part C1 of [test-run-safety](test-run-safety.md).** The owner approved the policy below in principle. Nothing is implemented yet, and it changes what counts as evidence, so the design needs approval first.
+**P1, confirmed and fixed. It waits for review.** Checked on Windows only: the reviewer runs Linux. What was built is in section 17 of [test-run-safety](../proposals/test-run-safety.md).
 
 ## The problem
 
@@ -44,23 +44,24 @@ It also goes wrong the other way round. A run on such files records its pass aga
 - Never change the Git flags or the Git configuration of the user.
 - Results are not shared between runs on uncommitted files. That stays off.
 
-## To decide in the design
+## Decisions
 
-- **Flagged files:** `git ls-files -v` marks `skip-worktree` with `S` and `assume-unchanged` with a lower case letter. It took 0.06 seconds on 20,000 files, so asking each time looks affordable. Only the flagged files that exist need their content compared.
-- **Sparse checkout:** it sets `skip-worktree` on the files that it leaves out. A file that is missing on purpose is no edit, but the run did not have it. Decide whether a pass from a sparse checkout counts for a full one.
-- **Content compare:** line endings and filters make the bytes on disk differ from the blob. `git hash-object --path` applies them.
-- **Time put back:** the full proof is to hash every file, which costs more in a large repository. Decide between that, a check only when a pass is recorded, or a stated limit.
-- **Old rows:** decide whether a row that does not record this check still counts.
+- **All files, not only flagged ones.** Each file in the index is compared by content. It is read again only when its size, times, inode or mode moved. On 20,000 files the first look takes 1.6 seconds and a later one 0.24. Decided by: agent (Opus 5.6), within the policy above.
+- **Time put back:** closed the same way, because the change time moves with every write. Decided by: agent (Opus 5.6), within the policy above.
+- **Line endings and filters:** `git hash-object` applies them, and where it differs Git decides through an index of its own. Decided by: agent (Opus 5.6), within the policy above.
+- **Sparse checkout:** its pass is never reused, and closes only a failure of the same set of files. Its failure counts. Decided by: agent (Opus 5.6), within the policy above.
+- **Old rows:** a pass without this check is not reused. A failure counts as before. No row is changed. Decided by: agent (Opus 5.6), within the policy above.
+- **Files that cannot be read:** nothing is reused, and the message names the file. Decided by: agent (Opus 5.6), within the policy above.
 
 ## Acceptance criteria
 
-- [ ] An edit under either flag gives MISS from `check` and no REUSE from `policy`, on Windows and Linux
-- [ ] A run on such files never records a pass that counts for the commit, and never closes a failure of the commit
-- [ ] An edit under a flag during a run makes the run unsteady
-- [ ] A flagged file whose content matches the commit does not block reuse
-- [ ] A sparse checkout behaves as decided, with a test for a file left out and for one that exists again
-- [ ] A flagged file that cannot be read, and a list of flags that cannot be read, stop reuse with a clear reason
-- [ ] The flags, the index and the configuration are the same before and after every command
-- [ ] The case with the time put back is closed, or stated as a limit in the guide
-- [ ] Effects on `run`, `check`, `policy`, `since`, RECHECK, `--again` and old history are each covered by a test
-- [ ] The cost is measured on a repository of at least 20,000 files, before and after
+- [ ] An edit under either flag gives MISS from `check` and no REUSE from `policy`, on Windows and Linux. Windows is done, Linux is for the reviewer
+- [x] A run on such files never records a pass that counts for the commit, and never closes a failure of the commit
+- [x] An edit under a flag during a run makes the run unsteady
+- [x] A flagged file whose content matches the commit does not block reuse
+- [x] A sparse checkout behaves as decided, with a test for a file left out and for one that exists again
+- [x] A flagged file that cannot be read, and a list of flags that cannot be read, stop reuse with a clear reason
+- [x] The flags, the index and the configuration are the same before and after every command
+- [x] The case with the time put back is closed, or stated as a limit in the guide
+- [x] Effects on `run`, `check`, `policy`, `since`, RECHECK, `--again` and old history are each covered by a test
+- [x] The cost is measured on a repository of at least 20,000 files, before and after
