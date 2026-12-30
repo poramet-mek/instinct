@@ -77,7 +77,7 @@ Six agents that ask twice for the same full test start it 3 times in 3 rounds, w
 - A folder that was copied whole, with its `.git`, brings its record of runs. They count there as long as the files are the ones they saw.
 - A damaged line in the worklog is counted and shown, and its content is lost. One after a decision of the owner opens that decision again.
 - A change that leaves a line whole and readable, such as another letter in the name of its files, is not seen. The lines carry no checksum.
-- When `.git/instinct` as a whole cannot be written, a result has no place to wait. The runner says `NOT RECORDED`, and an earlier pass still stands.
+- Before starting a command the runner reserves space for its result in `.git/instinct/done`. If that fails, it exits 125 with `NOT STARTED`. If publication fails later, the reservation blocks earlier passes for that tree. Restore write access and rerun the check. A clean content proof with a missing tree or conflicting input cannot establish a pass.
 - A run of an older build notes no place in the record. After damage that no longer says when it happened, only a run of this build settles it.
 - Nothing records which skill an agent opened, how long an agent worked, or how long a person waited. The page says so.
 - An agent that starts a test straight from a shell leaves no record. The skills and the session hook ask for the runner, and nothing forces it.

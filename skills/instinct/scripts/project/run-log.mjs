@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
+import { lifeOf } from "./proc.mjs";
 
 export const runsFile = (common) => path.join(common, "instinct", "test-runs.jsonl");
 export const runningDir = (common) => path.join(common, "instinct", "running");
@@ -17,9 +18,13 @@ const RESULTS = new Set(["pass", "fail", "timeout", "cancelled", "interrupted", 
 const word = (x) => typeof x === "string" && x !== "", none = (x) => x === undefined || x === null;
 const flag = (x) => none(x) || typeof x === "boolean";
 const object = (text) => { try { const x = JSON.parse(text); return x && typeof x === "object" && !Array.isArray(x) ? x : null; } catch { return null; } };
-// Whether every field that decides something has a value it can have. One that was cut off decides nothing. A row with a kind is a note about a run, or a kind of
-// a later version, and is no result.
-const sound = (x) => (none(x.kind) ? RESULTS.has(x.result) && word(x.at) && (!["pass", "fail", "timeout"].includes(x.result) || (word(x.tier) && word(x.cmd))) && (none(x.exec) || word(x.exec)) && [x.tree, x.input, x.started, x.cwd, x.proof].every((v) => none(v) || typeof v === "string") && [x.dirty, x.steady].every(flag) : word(x.kind));
+// A clean proof must identify its tree. If the two names disagree, neither can scope a failure.
+function badTree(x) {
+  if (x.proof !== "content") return false;
+  if (!word(x.tree)) return true;
+  return word(x.input) && x.input !== x.tree && !(word(x.sparse) && x.input === `${x.tree}+sparse:${x.sparse}`);
+}
+const sound = (x) => !badTree(x) && (none(x.kind) ? RESULTS.has(x.result) && word(x.at) && (!["pass", "fail", "timeout"].includes(x.result) || (word(x.tier) && word(x.cmd))) && (none(x.exec) || word(x.exec)) && [x.tree, x.input, x.started, x.cwd, x.proof].every((v) => none(v) || typeof v === "string") && [x.dirty, x.steady].every(flag) : word(x.kind));
 
 const readDone = (file, exec) => { try { const x = object(fs.readFileSync(path.join(doneDir(file), `${exec}.json`), "utf8")); return x && sound(x) ? x : null; } catch { return null; } };
 
@@ -50,11 +55,28 @@ export function beginning(text) {
 }
 
 const unread = (err) => ({ why: `cannot be read (${err.code || err.message})`, all: true });
+// Reserve a record before spawning. If publication fails, the reservation survives
+// the worker and blocks older passes until the next worker records the gap.
+const reservation = (file, exec) => path.join(doneDir(file), `${exec}.start`);
+export function reserve(file, owner, tree) {
+  fs.mkdirSync(doneDir(file), { recursive: true });
+  const to = reservation(file, owner.exec), tmp = to + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify({ owner, tree }), { flag: "wx" });
+  try { fs.renameSync(tmp, to); } catch (err) { fs.rmSync(tmp, { force: true }); throw err; }
+}
+
 // Results that were published and not yet added to the file.
 function pending(file) {
   let names;
-  try { names = fs.readdirSync(doneDir(file)).filter((n) => /^[0-9a-f]+\.json$/.test(n)); } catch (err) { return err.code === "ENOENT" ? [] : [unread(err)]; }
+  try { names = fs.readdirSync(doneDir(file)).filter((n) => /^[0-9a-f]+\.(json|start)$/.test(n)); } catch (err) { return err.code === "ENOENT" ? [] : [unread(err)]; }
   return names.flatMap((n) => {
+    if (n.endsWith(".start")) {
+      const exec = n.slice(0, -6);
+      try {
+        const x = object(fs.readFileSync(reservation(file, exec), "utf8"));
+        return [{ why: `run ${exec} has no confirmed result yet`, has: { exec, tree: x?.tree } }];
+      } catch (err) { return err.code === "ENOENT" ? [] : [unread(err)]; }
+    }
     const exec = n.slice(0, -5);
     try { const text = fs.readFileSync(path.join(doneDir(file), n), "utf8"), row = object(text); return [row && sound(row) ? { row } : { why: `result of run ${exec} was not written to its end`, has: { ...beginning(text), exec } }]; } catch (err) { return err.code === "ENOENT" ? [] : [{ why: `result of run ${exec} cannot be read (${err.code})`, has: { exec } }]; }
   });
@@ -93,7 +115,7 @@ export function readLog(file) {
     const x = object(text);
     if (x && sound(x) && (whole || isUtf8(buf.subarray(from, to)))) { keep(x, place); continue; }
     const has = x || beginning(text);
-    if (!word(has.kind)) lose(place, `line ${line} cannot be read`, has);
+    if (!word(has.kind)) lose(place, `line ${line} cannot be read`, x && badTree(x) ? { exec: x.exec, result: x.result } : has);
   }
   for (const w of waiting) { const place = { line: ++line, byte: buf.length }; if (w.row) keep(w.row, place); else lose(w.all ? { line: Infinity, byte: Infinity } : place, w.why, w.has); }
   const settled = (d) => { const x = d.exec && rows[at.get(d.exec)]; return x && (x.result !== "interrupted" || d.result === "interrupted") && (!d.result || d.result === "interrupted" || d.result === x.result); };
@@ -161,15 +183,26 @@ function settle(file, exec, mine) {
   const next = won || { ...mine, result: "interrupted", torn: true };
   if (!stands || (stands.result === "interrupted" && next.result !== "interrupted")) append(file, (stands = next));
   fs.rmSync(path.join(doneDir(file), `${exec}.json`), { force: true, maxRetries: 10, retryDelay: 20 });
+  fs.rmSync(reservation(file, exec), { force: true, maxRetries: 10, retryDelay: 20 });
   return stands;
 }
 
 // Adds what waits and has nobody left to add it, such as a result from when the record could not be opened. busy: the runs that
 // still have a ticket, whose own writer does it. Without this it would stand behind every later run and never be older than one.
-export function adopt(file, busy) {
+export async function adopt(file, busy) {
   let names = [];
-  try { names = fs.readdirSync(doneDir(file)).filter((n) => /^[0-9a-f]+\.json$/.test(n)); } catch { return; }
-  for (const exec of names.map((n) => n.slice(0, -5))) if (!busy.has(exec)) try { settle(file, exec, readDone(file, exec) || { exec, at: new Date().toISOString() }); } catch { /* the next run tries again */ }
+  try { names = fs.readdirSync(doneDir(file)).filter((n) => /^[0-9a-f]+\.(json|start)$/.test(n)); } catch { return; }
+  for (const name of names) {
+    const exec = name.split(".")[0];
+    if (busy.has(exec)) continue;
+    try {
+      if (name.endsWith(".start")) {
+        const x = object(fs.readFileSync(reservation(file, exec), "utf8"));
+        if (x?.owner && await lifeOf(x.owner) !== "dead") continue;
+        settle(file, exec, { exec, tree: x?.tree, at: new Date().toISOString() });
+      } else settle(file, exec, readDone(file, exec) || { exec, at: new Date().toISOString() });
+    } catch { /* the next run tries again */ }
+  }
 }
 
 // The ticket of a run that is proven dead. Its result stands when it left one. A run that had started and left none was

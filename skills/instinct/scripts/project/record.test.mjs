@@ -14,7 +14,7 @@ const WIN = process.platform === "win32", CMD = "npm test -- ชื่อไท�
 const T = (s) => new Date(Date.UTC(2026, 0, 5, 9, 0, s)).toISOString();
 const id = (n) => n.toString(16).padStart(16, "0");
 // A row as the runner writes it now, and as versions before wrote it: with its times first and its name far behind.
-const now = (n, result, more) => ({ exec: id(n), at: T(n * 10 + 5), started: T(n * 10), tree: TREE, tier: "full", cmd: CMD, cwd: ".", head: "abc", dirty: false, input: TREE, proof: "content", env, steady: true, result, seconds: 5, ...more });
+const now = (n, result, more) => ({ exec: id(n), at: T(n * 10 + 5), started: T(n * 10), tree: TREE, tier: "full", cmd: CMD, cwd: ".", head: "abc", dirty: false, input: more?.tree ?? TREE, proof: "content", env, steady: true, result, seconds: 5, ...more });
 const then = (n, result, more) => { const { exec, at, started, tier, cmd, cwd, tree, ...rest } = now(n, result, more); return { at, started, tier, cmd, cwd, tree, head: rest.head, dirty: rest.dirty, input: rest.input, proof: rest.proof, env: rest.env, exec, ...rest }; };
 const dir = path.join(tmp, "record"), file = path.join(dir, "test-runs.jsonl"), done = path.join(dir, "done");
 const bytes = (x) => (Buffer.isBuffer(x) ? x : Buffer.from(typeof x === "string" ? x : JSON.stringify(x)));
@@ -90,7 +90,7 @@ test("a row that reads as JSON and is no result counts as lost, and rows of ever
     assert.equal(hit(l), null, JSON.stringify(bad));
     assert.equal(hit(record([now(1, "pass"), bad, now(3, "pass", { log: true })])), id(3), JSON.stringify(bad));
   }
-  assert.equal(hit(record([now(1, "pass"), { ...f, tree: OTHER, dirty: "x" }])), id(1), "it still names other files");
+  assert.equal(hit(record([now(1, "pass"), { ...f, tree: OTHER, input: OTHER, dirty: "x" }])), id(1), "it still names other files");
   const old = { at: T(1), tier: "full", cmd: CMD, tree: TREE, head: "abc", dirty: false, result: "pass", seconds: null };
   const l = record([old, old, { ...old, result: "fail", tree: null }, { ...old, started: null, cwd: ".", branch: null, task: null, work: null, ci: "https://ci/1" }, now(1, "pass"), { kind: "of a later version", at: T(20), what: { ever: 1 } }, { ...now(2, "interrupted"), cmd: undefined }]);
   assert.deepEqual([l.damage.length, l.rows.length, hit(l)], [0, 7, id(1)]);
@@ -146,7 +146,7 @@ test("a pass takes a failure back only when it began after it, whatever the cloc
   assert.equal(hit(record([now(1, "pass"), now(2, "fail"), JSON.stringify({ kind: "void", at: T(30), voids: runId(now(2, "fail")) }).slice(0, -2)])), null, "a void that was cut sets nothing aside");
 });
 
-test("a result that waits to be added counts, also half written, and never against the record", () => {
+test("a result that waits to be added counts, also half written, and never against the record", async () => {
   const wait = (name, text) => fs.writeFileSync(path.join(done, `${name}.json`), text);
   record([now(1, "pass")]); wait(id(2), JSON.stringify(now(2, "fail")));
   assert.equal(hit(readLog(file)), null, "a failure that nobody added yet");
@@ -167,7 +167,7 @@ test("a result that waits to be added counts, also half written, and never again
   assert.ok(fs.readFileSync(file, "utf8").trim().split("\n").at(-1).startsWith(`{"exec":"${id(3)}"`), "its name stands first in the line");
   // What waits and belongs to nobody any more is added by the next run, or it would stay newer than every run.
   record([now(1, "pass")]); wait(id(2), half); wait(id(3), half.slice(0, 40)); wait(id(4), JSON.stringify(now(4, "fail")));
-  adopt(file, new Set([id(4)]));
+  await adopt(file, new Set([id(4)]));
   assert.deepEqual(fs.readdirSync(done), [`${id(4)}.json`], "the writer of that one is still there");
   assert.deepEqual(readLog(file).rows.map((x) => x.result), ["pass", "fail", "interrupted", "fail"]);
   fs.rmSync(path.join(done, `${id(4)}.json`));
@@ -267,4 +267,51 @@ test("many readers and writers at once: no answer is a pass while a failure stan
   const l = readLog(f);
   assert.deepEqual([l.rows.length, l.damage.length, lines.length > 0], [121, 0, true]);
   assert.equal(lostAfter(l, l.rows[0]), null);
+});
+
+test("a result with input proof but no matching tree cannot revive an earlier pass", () => {
+  for (const tree of [undefined, null, "", OTHER]) {
+    const bad = now(2, "fail", { tree, input: TREE });
+    assert.equal(hit(record([now(1, "pass"), bad])), null, String(tree));
+    record([now(1, "pass")]);
+    fs.writeFileSync(path.join(done, id(2) + ".json"), JSON.stringify(bad));
+    assert.equal(hit(readLog(file)), null, "pending failure: " + String(tree));
+    assert.equal(hit(record([now(1, "pass"), bad, now(3, "pass", { log: true })])), id(3));
+  }
+});
+
+test("no command starts without a place for its result", () => {
+  const r = repo("no-room"), dir = path.join(path.dirname(log(r)), "done");
+  const mark = path.join(tmp, "ran-now");
+  put(tmp, "mark.cjs", 'require("fs").writeFileSync(' + JSON.stringify(mark) + ', "ran");');
+  const args = ["run", "--tier", "focused", "--", 'node "' + path.join(tmp, "mark.cjs").replace(/\\/g, "/") + '"'];
+  put(path.dirname(dir), "done", "occupied");
+  const x = run(args, r);
+  assert.equal(fs.existsSync(mark), false, x.stdout + x.stderr);
+  assert.equal(x.status, 125);
+  assert.match(x.stdout + x.stderr, /not started/i);
+  assert.equal(fs.readFileSync(dir, "utf8"), "occupied");
+  fs.unlinkSync(dir);
+  assert.equal(run(args, r).status, 0);
+  assert.ok(fs.existsSync(mark));
+});
+
+test("losing write access during a failure blocks reuse until another check", (t) => {
+  if (WIN || process.getuid() === 0) return t.skip("needs POSIX permissions and a regular user");
+  const script = path.join(tmp, "lose.mjs"), flag = path.join(tmp, "lose-now");
+  const r = repo("lose", "--test", 'full=node "' + script + '"');
+  const dir = path.join(path.dirname(log(r)), "done");
+  put(tmp, "lose.mjs", 'import fs from "node:fs"; if(fs.existsSync(' + JSON.stringify(flag) + ')){fs.chmodSync(' + JSON.stringify(dir) + ',0o555);process.exit(1)}');
+  const testIt = () => run(["run", "--tier", "full"], r);
+  const check = () => run(["check", "--tier", "full"], r).stdout;
+  assert.equal(testIt().status, 0);
+  assert.match(check(), /^HIT/);
+  fs.writeFileSync(flag, "");
+  try { assert.equal(testIt().status, 1); } finally { fs.chmodSync(dir, 0o755); }
+  assert.match(check(), /^MISS/);
+  assert.equal(policy(r, "explicit-request", "--scope", "full").decision, "run");
+  fs.unlinkSync(flag);
+  assert.equal(testIt().status, 0);
+  assert.match(check(), /^HIT/);
+  assert.deepEqual(fs.readdirSync(dir), []);
 });

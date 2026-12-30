@@ -194,7 +194,7 @@ test("runs that end together all leave their record", async () => {
 
 test("a failure counts for its own files, and only a pass in the environment asked about closes it", () => {
   const root = repo("where");
-  seed(root, ["full", "pass"], ["affected", "fail", { dirty: true }], ["affected", "fail", { tree: "f".repeat(40) }]);
+  seed(root, ["full", "pass"], ["affected", "fail", { dirty: true }], ["affected", "fail", { tree: "f".repeat(40), input: "f".repeat(40) }]);
   assert.equal(answer(policy(root, "promote")), "reuse full");
   const there = { env: { os: "other-os" } };
   seed(root, ["full", "pass"], ["affected", "fail"], ["affected", "pass", there]);
