@@ -62,13 +62,13 @@ function locked(file, fn) {
 }
 
 function add(o) {
+  const text = one(o.text), blocks = one(o.blocks), taken = one(o.default), undo = one(o.undo);
+  if (!text) lib.misuse("--text is required: the question in one or two plain sentences, readable without the chat");
+  if (!blocks && !taken) lib.misuse("Say what the question costs: --blocks <what waits for the answer>, or --default <what you did instead> with --undo <how to take it back>.");
+  if (taken && !undo) lib.misuse("--default needs --undo <how to take it back>. A choice with no way back is not a default: park it with --blocks.");
   const cwd = path.resolve(o.dir || process.cwd());
   const project = lib.findProject(cwd);
   if (!project) return console.log("skipped: this project is not recorded, so it has no queue. Put the question in your reply.");
-  const text = one(o.text), blocks = one(o.blocks), taken = one(o.default), undo = one(o.undo);
-  if (!text) lib.fail("--text is required: the question in one or two plain sentences, readable without the chat");
-  if (!blocks && !taken) lib.fail("Say what the question costs: --blocks <what waits for the answer>, or --default <what you did instead> with --undo <how to take it back>.");
-  if (taken && !undo) lib.fail("--default needs --undo <how to take it back>. A choice with no way back is not a default: park it with --blocks.");
   const file = questionsFile(project);
   const id = locked(file, () => {
     const id = `Q${readJsonl(file).filter((r) => r.kind === "ask").length + 1}`;
@@ -140,7 +140,7 @@ function oneProject(o) {
 }
 
 function answer(o) {
-  if (!/^Q\d+$/i.test(String(o._[0] || "")) || !one(o.text)) lib.fail('Usage: questions.mjs answer <id> --text "<the answer>" [--by <who>] [--project <name>]');
+  if (!/^Q\d+$/i.test(String(o._[0] || "")) || !one(o.text)) lib.misuse('Usage: questions.mjs answer <id> --text "<the answer>" [--by <who>] [--project <name>]');
   const r = giveAnswer(oneProject(o), o._[0], o.text, { by: o.by });
   if (r.error) lib.fail(r.error);
   console.log(`${r.q.id} answered by ${r.by}: ${r.text}`);
@@ -150,7 +150,7 @@ function answer(o) {
 // The run that acted on a dashboard answer says so, and the answer stops showing as waiting for an agent.
 function applied(o) {
   const id = String(o._[0] || "").toUpperCase();
-  if (!/^Q\d+$/.test(id)) lib.fail("Usage: questions.mjs applied <id> [--note <what the run did with the answer>] [--project <name>]");
+  if (!/^Q\d+$/.test(id)) lib.misuse("Usage: questions.mjs applied <id> [--note <what the run did with the answer>] [--project <name>]");
   const project = oneProject(o);
   const file = questionsFile(project);
   const r = locked(file, () => {
@@ -166,12 +166,11 @@ function applied(o) {
 }
 
 if (lib.isMain(import.meta.url)) {
-  const o = lib.parseArgs(process.argv.slice(3), ["choice"]);
-  const command = process.argv[2];
-  const run = (fn) => { try { fn(o); } catch (err) { lib.fail(err.message); } };
-  if (command === "add") run(add);
-  else if (command === "list") list(o);
-  else if (command === "answer") run(answer);
-  else if (command === "applied") run(applied);
-  else lib.fail('Usage: questions.mjs add --text <question> (--blocks <what waits> | --default <what you did> --undo <how>) [--task <name>] [--ticket <id>] [--choice <option>]... [--recommend <option>] [--context <why>]\n       questions.mjs list [--answered | --unapplied | --every] [--project <name> | --group <group> | --all] [--task <name>] [--json]\n       questions.mjs answer <id> --text <answer> [--by <who>] [--project <name>]\n       questions.mjs applied <id> [--note <what the run did>] [--project <name>]   (all take --dir <folder>)');
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: 'Usage: questions.mjs add --text <question> (--blocks <what waits> | --default <what you did> --undo <how>) [--task <name>] [--ticket <id>] [--choice <option>]... [--recommend <option>] [--context <why>]\n       questions.mjs list [--answered | --unapplied | --every] [--project <name> | --group <group> | --all] [--task <name>] [--json]\n       questions.mjs answer <id> --text <answer> [--by <who>] [--project <name>]\n       questions.mjs applied <id> [--note <what the run did>] [--project <name>]   (all take --dir <folder>)',
+    options: { text: "value", blocks: "value", default: "value", undo: "value", task: "value", ticket: "value", choice: "many", recommend: "value", context: "value", session: "value", answered: "flag", unapplied: "flag", every: "flag", project: "value", group: "value", all: "flag", json: "flag", by: "value", note: "value" },
+    commands: { add: "text blocks default undo task ticket choice recommend context session", list: "answered unapplied every project group all task json", answer: "<id> text by project group all", applied: "<id> note project group all" },
+    oneOf: [["answered", "unapplied", "every"], ["project", "group", "all"]],
+  });
+  try { ({ add, list, answer, applied })[command](o); } catch (err) { lib.fail(err.message); }
 }

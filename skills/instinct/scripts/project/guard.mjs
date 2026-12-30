@@ -260,18 +260,21 @@ function gitHook(kind) {
 }
 
 if (lib.isMain(import.meta.url) && process.argv[2]) {
-  const command = process.argv[2];
-  const o = lib.parseArgs(process.argv.slice(3));
+  // Git calls these two, and adds words of its own to some hooks.
+  if (["git-ref", "git-push"].includes(process.argv[2])) { gitHook(process.argv[2]); process.exit(); }
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: "Usage: guard.mjs install | remove | status   [--dir <folder>]\nWith no command it reads a Claude Code PreToolUse payload from stdin.",
+    options: {}, commands: { install: "", remove: "", status: "" },
+  });
   const cwd = path.resolve(o.dir || process.cwd());
-  if (command === "git-ref" || command === "git-push") gitHook(command);
-  else if (command === "install" || command === "remove") install(cwd, command === "remove");
-  else if (command === "status") {
+  if (command === "install" || command === "remove") install(cwd, command === "remove");
+  else {
     const { common } = lib.roots(cwd);
     const hooks = common ? path.resolve(cwd, lib.git(["rev-parse", "--git-path", "hooks"], cwd) || path.join(common, "hooks")) : null;
     const on = hooks && Object.keys(STUBS).every((name) => fs.existsSync(path.join(hooks, name)) && fs.readFileSync(path.join(hooks, name), "utf8").includes(MARK));
     const project = lib.findProject(cwd);
     console.log(`git hooks: ${on ? "installed" : "not installed"}. ${project ? `mode ${project.mode}, land ${project.land}${lib.liveOrder(project) ? ", an operator's order is live" : ""}` : "project not recorded"}.`);
-  } else lib.fail("Usage: guard.mjs install | remove | status   (all take --dir <folder>). With no command it reads a Claude Code PreToolUse payload from stdin.");
+  }
 } else if (lib.isMain(import.meta.url)) {
   try {
     const input = JSON.parse(fs.readFileSync(0, "utf8"));

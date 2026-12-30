@@ -413,12 +413,19 @@ export function serve(o = {}, env = process.env) {
 }
 
 if (lib.isMain(import.meta.url)) {
-  const o = lib.parseArgs(process.argv.slice(2));
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: `Usage: dashboard.mjs [--group <g> | --project <n> | --all] [--days 7] [--lang ${lib.LANGS.join("|")}] [--out <file> | --text | --json] [--dir <folder>]
+       dashboard.mjs serve [--port 4747] [--open] [--hours 12] [the same scope, days and language]
+The first writes one page. serve keeps a page open on this machine until its hours are over.`,
+    options: { group: "value", project: "value", all: "flag", days: "number", lang: lib.LANGS, out: "value", text: "flag", json: "flag", port: "number", open: "flag", hours: "number" },
+    commands: { page: "group project all days lang out text json", serve: "group project all days lang port open hours" }, fallback: "page",
+    oneOf: [["group", "project", "all"], ["out", "text", "json"]],
+  });
+  const port = Number(o.port ?? 4747), hours = Number(o.hours ?? 12);
+  if (!Number.isInteger(port) || port > 65535) lib.misuse("--port is a number from 0 to 65535. 0 picks a free one.");
+  if (!(hours > 0)) lib.misuse("--hours needs a positive number");
   const data = gather(o);
-  if (o._[0] === "serve") {
-    const port = o.port === undefined ? 4747 : Number(o.port), hours = Number(o.hours ?? 12);
-    if (!Number.isInteger(port) || port < 0 || port > 65535) lib.fail("--port is a number from 0 to 65535. 0 picks a free one.");
-    if (!(hours > 0)) lib.fail("--hours needs a positive number");
+  if (command === "serve") {
     const server = serve(o);
     server.on("error", (err) => lib.fail(err.code === "EADDRINUSE" ? `Port ${port} is in use: a dashboard may already be open at http://127.0.0.1:${port}/. Pass --port <n> for another one, or --port 0 for a free one.` : err.message));
     server.listen(port, "127.0.0.1", () => {

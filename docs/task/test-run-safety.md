@@ -20,15 +20,15 @@ Three of its causes were reproduced in `test-runs.mjs` on Windows, with a suite 
 
 There is also no time limit on a run. `docs-check.mjs --help` and `dashboard.mjs --help` do their normal work, which is light.
 
-**Design written, waiting for the owner. No code is changed.** The design of all four parts is in [test-run-safety](../proposals/test-run-safety.md). The six points of the first proposal are all in the four parts below.
+**Part A is done and waits for review. B, C and D wait for approval.** The design of all four parts, with the decisions of the owner, is in [test-run-safety](../proposals/test-run-safety.md). The six points of the first proposal are all in the four parts below.
 
 ## A. No run by accident
 
-- [ ] Check for unknown options before any side effect
-- [ ] Answer `--help` and `-h` in every command line script it concerns
-- [ ] `--dry-run` never runs a test
-- [ ] Pass everything after `--` to the command as it is
-- [ ] Tell agents to read the usage or the code of an unknown script before they try `--help` on it
+- [x] Check for unknown options before any side effect
+- [x] Answer `--help` and `-h` in every command line script it concerns
+- [x] `--dry-run` never runs a test
+- [x] Pass everything after `--` to the command as it is
+- [ ] (with part D) Tell agents to read the usage or the code of an unknown script before they try `--help` on it
 
 ## B. Time limit and process life
 

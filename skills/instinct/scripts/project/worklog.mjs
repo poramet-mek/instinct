@@ -43,11 +43,11 @@ function ownerOf(o, cwd) {
 
 function add(o) {
   const cwd = path.resolve(o.dir || process.cwd());
-  if (!KINDS.includes(o.kind)) lib.fail(`--kind is one of ${KINDS.join(", ")}`);
-  if (typeof o.text !== "string" || !o.text.trim()) lib.fail("--text is required: one or two plain sentences");
+  if (!o.kind) lib.misuse(`--kind is required, one of ${KINDS.join(", ")}`);
+  if (typeof o.text !== "string" || !o.text.trim()) lib.misuse("--text is required: one or two plain sentences");
   // A date alone is a day of the operator's own calendar, so it must not slip to the day before.
   const at = typeof o.at === "string" ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(o.at) ? `${o.at}T12:00:00` : o.at) : new Date();
-  if (Number.isNaN(at.getTime())) lib.fail("--at is not a date");
+  if (Number.isNaN(at.getTime())) lib.misuse("--at is not a date");
   const project = ownerOf(o, cwd);
   const entry = {
     ts: at.toISOString(),
@@ -165,7 +165,7 @@ function gaps(events) {
 export function collect(o, env = process.env) {
   const to = typeof o.to === "string" ? new Date(`${o.to}T23:59:59.999`) : new Date();
   const from = typeof o.from === "string" ? new Date(`${o.from}T00:00:00`) : new Date(to.getTime() - 7 * 864e5);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) lib.fail("--from and --to take YYYY-MM-DD");
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) lib.misuse("--from and --to take YYYY-MM-DD");
   const reg = lib.readRegistry(env);
   const cwd = path.resolve(o.dir || process.cwd());
   const unrecorded = loose(reg, env);
@@ -226,24 +226,23 @@ function lastReport(o) {
   console.log(`${files[0].f}   ${Math.floor((Date.now() - files[0].t) / 864e5)} days old${by}`);
 }
 function reportPath(o) {
+  if (!o.name) lib.misuse("--name is required, such as 2026-W52 or 2026-12");
   const group = groupOf(o);
   if (!group) lib.fail("Pass --group <group>, or run this inside a recorded project.");
-  if (typeof o.name !== "string") lib.fail("--name is required, such as 2026-W52 or 2026-12");
   const dir = reportsDir(group);
   fs.mkdirSync(dir, { recursive: true });
   console.log(path.join(dir, `${lib.slug(o.name)}.md`));
 }
 
 if (lib.isMain(import.meta.url)) {
-  const o = lib.parseArgs(process.argv.slice(3), ["evidence"]);
-  const command = process.argv[2];
-  if (command === "add") add(o);
-  else if (command === "query") query(o);
-  else if (command === "last-report") lastReport(o);
-  else if (command === "report-path") reportPath(o);
-  else lib.fail(`Usage:
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: `Usage:
   worklog.mjs add --kind ${KINDS.join("|")} --text <sentence> [--task <name>] [--ticket <id>] [--evidence <pointer>]...
   worklog.mjs query [--project <p> | --group <g> | --all] [--task <t>] [--ticket <id>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--json] [--no-derive] [--all-authors]
   worklog.mjs last-report [--group <g>]
-  worklog.mjs report-path --name <period> [--group <g>]`);
+  worklog.mjs report-path --name <period> [--group <g>]`,
+    options: { kind: KINDS, text: "value", task: "value", ticket: "value", evidence: "many", project: "value", group: "value", at: "value", session: "value", all: "flag", from: "value", to: "value", json: "flag", "no-derive": "flag", "all-authors": "flag", name: "value" },
+    commands: { add: "kind text task ticket evidence project group at session", query: "project group all task ticket from to json no-derive all-authors", "last-report": "group", "report-path": "name group" },
+  });
+  ({ add, query, "last-report": lastReport, "report-path": reportPath })[command](o);
 }

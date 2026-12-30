@@ -303,7 +303,7 @@ test("the answer explains itself, and names what it did not check", () => {
   const text = run("test-runs.mjs", ["policy", "--event", "task-merge"], root).stdout;
   assert.match(text, /^RUN affected   task-merge   feat -> develop-ann\nwhy: /);
   assert.match(text, /not checked: everything outside the change.*develop-ann -> develop covers it/);
-  assert.equal(run("test-runs.mjs", ["policy", "--event", "bogus"], root).status, 1);
+  assert.equal(run("test-runs.mjs", ["policy", "--event", "bogus"], root).status, 2);
 });
 
 test("setup suggests from the repository and records nothing", () => {

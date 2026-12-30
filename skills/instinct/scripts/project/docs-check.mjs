@@ -115,9 +115,10 @@ export function check(root, project, strict = false) {
 }
 
 if (lib.isMain(import.meta.url)) {
-  const argv = process.argv.slice(2);
-  const command = argv[0] && !argv[0].startsWith("--") ? argv.shift() : "check";
-  const o = lib.parseArgs(argv);
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: "Usage: docs-check.mjs [check] [--strict] | index   (both take --dir <folder>)\ncheck reads the docs and changes nothing. index writes the task index from the task files.",
+    options: { strict: "flag" }, commands: { check: "strict", index: "" }, fallback: "check",
+  });
   const cwd = path.resolve(o.dir || process.cwd());
   const { workRoot } = lib.roots(cwd);
   const project = lib.findProject(cwd);
@@ -127,11 +128,11 @@ if (lib.isMain(import.meta.url)) {
     if (!rows.length) { console.log(`no task files in ${taskDir}`); process.exit(0); }
     fs.writeFileSync(path.join(workRoot, taskDir, "README.md"), indexText(rows));
     console.log(`wrote ${posix(path.join(taskDir, "README.md"))}: ${rows.length} task${rows.length > 1 ? "s" : ""}`);
-  } else if (command === "check") {
+  } else {
     const { errors, warnings } = check(workRoot, project, Boolean(o.strict));
     for (const w of warnings) console.log(`warning: ${w}`);
     for (const e of errors) console.log(`error: ${e}`);
     console.log(`${errors.length} error${errors.length === 1 ? "" : "s"}, ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
     process.exit(errors.length ? 1 : 0);
-  } else lib.fail("Usage: docs-check.mjs [check] [--strict] | index   (both take --dir <folder>)");
+  }
 }

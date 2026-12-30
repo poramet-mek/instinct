@@ -76,9 +76,9 @@ function addAll(project, file, reports) {
 }
 
 function add(o) {
-  const { project, file } = here(o);
   const text = one(o.text);
-  if (!text) lib.fail("--text is required: the symptom in one or two plain sentences, what happens and what should happen");
+  if (!text) lib.misuse("--text is required: the symptom in one or two plain sentences, what happens and what should happen");
+  const { project, file } = here(o);
   const [r] = addAll(project, file, [{ text, detail: one(o.detail), ticket: one(o.ticket) || lib.NO_TICKET, source: one(o.source) || "operator", url: one(o.url) }]);
   console.log(r.added ? `${r.id} added to the bug inbox of ${project.name}: ${text}` : `already in the inbox as ${r.id} (${r.state}); nothing added`);
 }
@@ -131,14 +131,14 @@ function next(o) {
 }
 
 function done(o) {
-  const { project, file } = here(o);
   const id = String(o._[0] || "").toUpperCase();
   const result = one(o.result);
-  if (!/^B\d+$/.test(id) || !RESULTS.includes(result)) lib.fail(`Usage: bugs.mjs done <id> --result <${RESULTS.join("|")}> [--pr <url> | --branch <name>] [--question <Q id>] [--note <text>]`);
+  if (!/^B\d+$/.test(id) || !result) lib.misuse(`Usage: bugs.mjs done <id> --result <${RESULTS.join("|")}> [--pr <url> | --branch <name>] [--question <Q id>] [--note <text>]`);
   const pr = one(o.pr), branch = one(o.branch), question = one(o.question)?.toUpperCase() || null, note = one(o.note);
-  if (result === "fixed" && !pr && !branch) lib.fail("--result fixed needs --pr <url> or --branch <name>: where the fix waits for review");
-  if (["not-reproduced", "gave-up", "needs-operator"].includes(result) && !question) lib.fail(`--result ${result} needs --question <Q id>: park what you tried and what you need with questions.mjs add, then pass its id`);
-  if (["duplicate", "not-a-bug"].includes(result) && !note) lib.fail(`--result ${result} needs --note: of what it is a duplicate, or why it is not a bug`);
+  if (result === "fixed" && !pr && !branch) lib.misuse("--result fixed needs --pr <url> or --branch <name>: where the fix waits for review");
+  if (["not-reproduced", "gave-up", "needs-operator"].includes(result) && !question) lib.misuse(`--result ${result} needs --question <Q id>: park what you tried and what you need with questions.mjs add, then pass its id`);
+  if (["duplicate", "not-a-bug"].includes(result) && !note) lib.misuse(`--result ${result} needs --note: of what it is a duplicate, or why it is not a bug`);
+  const { project, file } = here(o);
   // A refusal is returned, not thrown from inside the lock: exiting there would leave the lock file behind.
   const refused = locked(file, () => {
     const bug = read(project).bugs.find((b) => b.id === id);
@@ -151,10 +151,10 @@ function done(o) {
 }
 
 function release(o) {
-  const { project, file } = here(o);
   const id = String(o._[0] || "").toUpperCase();
   const why = one(o.note);
-  if (!/^B\d+$/.test(id) || !why) lib.fail("Usage: bugs.mjs release <id> --note <why it goes back to the inbox>");
+  if (!/^B\d+$/.test(id) || !why) lib.misuse("Usage: bugs.mjs release <id> --note <why it goes back to the inbox>");
+  const { project, file } = here(o);
   const refused = locked(file, () => {
     const bug = read(project).bugs.find((b) => b.id === id);
     if (bug?.state !== "working") return `${id} is not in hand`;
@@ -180,30 +180,32 @@ function list(o) {
 }
 
 function limits(o) {
-  const { project, file } = here(o);
   const set = {};
   for (const key of ["concurrent", "daily", "minutes", "tries"]) {
     if (o[key] === undefined) continue;
     const n = Number(o[key]);
-    if (!Number.isInteger(n) || n < 1) lib.fail(`--${key} needs a whole number of 1 or more`);
+    if (!Number.isInteger(n) || n < 1) lib.misuse(`--${key} needs a whole number of 1 or more`);
     set[key] = n;
   }
   if (typeof o.label === "string") set.label = o.label.trim();
+  const { project, file } = here(o);
   if (Object.keys(set).length) locked(file, () => append(file, { kind: "limits", limits: set }));
   const l = read(project).limits;
   console.log(`${project.name}: ${l.concurrent} at once, ${l.daily} attempts a day, ${l.minutes} minutes each, ${l.tries} tries for one report, GitHub label "${l.label}"`);
 }
 
 if (lib.isMain(import.meta.url)) {
-  const o = lib.parseArgs(process.argv.slice(3));
-  const run = { add, pull, next, done, release, list, limits }[process.argv[2]];
-  if (run) run(o);
-  else lib.fail(`Usage: bugs.mjs add --text <symptom> [--ticket <id>] [--source <where>] [--url <link>] [--detail <text>]
+  const { command, o } = lib.readArgs(process.argv.slice(2), {
+    usage: `Usage: bugs.mjs add --text <symptom> [--ticket <id>] [--source <where>] [--url <link>] [--detail <text>]
        bugs.mjs pull [--label <label>] [--limit 30]        GitHub issues with the label, when the project tracks work there
        bugs.mjs next [--json]                              take the next report, if the limits allow one
        bugs.mjs done <id> --result <${RESULTS.join("|")}> [--pr <url> | --branch <name>] [--question <Q id>] [--note <text>]
        bugs.mjs release <id> --note <why>                  give a report back untried
        bugs.mjs list [--state open|new|working|closed|all] [--json]
        bugs.mjs limits [--concurrent 2] [--daily 6] [--minutes 45] [--tries 2] [--label bug]
-       every command takes --project <name> to act on another recorded project`);
+       every command takes --project <name> to act on another recorded project`,
+    options: { project: "value", text: "value", ticket: "value", source: "value", url: "value", detail: "value", label: "value", limit: "number", json: "flag", result: RESULTS, pr: "value", branch: "value", question: "value", note: "value", state: ["open", "new", "working", "closed", "all"], concurrent: "number", daily: "number", minutes: "number", tries: "number" },
+    commands: { add: "project text ticket source url detail", pull: "project label limit", next: "project json", done: "<id> project result pr branch question note", release: "<id> project note", list: "project state json", limits: "project concurrent daily minutes tries label" },
+  });
+  ({ add, pull, next, done, release, list, limits })[command](o);
 }

@@ -80,7 +80,7 @@ The result of the **check-impact** skill names the modules for `affected`.
 
 ## Reuse a result
 
-Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> -- "<command>"`, or leave out the `--` part to run the recorded command. When the command has quotes of its own, leave out the outer ones: `-- node --test "--name=a b"`. PowerShell drops quotes inside quotes. It runs the command unchanged, times it, and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` and `check` read those results.
+Run every test through `node ../scripts/project/test-runs.mjs run --tier <tier> -- "<command>"`, or leave out the `--` part to run the recorded command. When the command has quotes of its own, leave out the outer ones: `-- node --test "--name=a b"`. PowerShell drops quotes inside quotes. `--dry-run` before the `--` shows what would run and runs nothing. Exit code 2 with "Nothing was done" means that the command line itself is wrong, so correct it and ask again. The runner runs the command unchanged, times it, and records the result against the tree it ran on, in a file every worktree of the repository shares. `policy` and `check` read those results.
 
 A pass counts again only when all of these hold:
 

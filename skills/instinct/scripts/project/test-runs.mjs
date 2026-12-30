@@ -10,7 +10,28 @@ import path from "node:path";
 import * as lib from "./lib.mjs";
 import { decide, environment, EVENTS, explain, folderOf, hasBlank, judge, readRuns, rerun, runId, runsFile, TEST_RUNS } from "./policy.mjs";
 
-const o = lib.parseArgs(process.argv.slice(3));
+const { command, o } = lib.readArgs(process.argv.slice(2), {
+  usage: `Usage: test-runs.mjs <command> [--dir <folder>]
+  policy --event <event> [--from <branch>] [--to <branch>] [--scope <tier>] [--cmd <command>] [--json]
+  run --tier <tier> [--task <name>] [--who <name>] [--dry-run] [-- <command>]    without a command, the recorded one
+  run --again <id> [--dry-run]                                                   one failed run, exactly as it was
+  record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds <n>] [--task <name>] [--who <name>]
+  void --run <id> --why <reason>
+  check --tier <tier> [--cmd <command>]
+  since [--every <number>]
+  stats
+A tier is ${lib.TIERS.join(", ")}. An event is ${EVENTS.join(", ")}.
+--dry-run says what would run, and runs nothing. Everything after -- belongs to the command.`,
+  options: { event: EVENTS, from: "value", to: "value", scope: lib.TIERS, cmd: "value", json: "flag", tier: lib.TIERS, task: "value", who: "value", again: "value", "dry-run": "flag", ci: "value", result: ["pass", "fail"], seconds: "number", run: "value", why: "value", every: "number" },
+  commands: { policy: "event from to scope cmd json", run: "tier task who again dry-run --", record: "tier cmd result ci seconds task who", void: "run why", check: "tier cmd", since: "every", stats: "" },
+  oneOf: [["again", "tier"]],
+});
+const needs = { policy: ["event"], run: o.again === undefined ? ["tier"] : [], record: ["tier", "cmd", "result"], void: ["run", "why"], check: ["tier"] }[command] || [];
+for (const key of needs) if (typeof o[key] !== "string" || !o[key].trim()) lib.misuse(`${command} needs --${key}${key === "tier" ? ` (${lib.TIERS.join(", ")})` : key === "event" ? ` (${EVENTS.join(", ")})` : key === "why" ? ": what made it fail, if not the code" : ""}. Nothing was done.`);
+if (o.again !== undefined && o.rest.length) lib.misuse("--again takes its command from the record, so nothing goes after --. Nothing was done.");
+const every = o.every === undefined ? null : Number(o.every);
+if (every !== null && (!Number.isInteger(every) || every < 1)) lib.misuse("--every is a whole number from 1. Nothing was done.");
+
 const cwd = path.resolve(o.dir || process.cwd());
 const { common } = lib.roots(cwd);
 if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is the key of a run.");
@@ -18,7 +39,6 @@ if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is th
 const file = runsFile(common);
 const where = lib.roots(cwd).workRoot;
 const rows = () => readRuns(file);
-const tier = () => (lib.TIERS.includes(o.tier) ? o.tier : lib.fail(`--tier is one of ${lib.TIERS.join(", ")}`));
 // input names the exact files: the tree when it is clean, else a hash of the tree and what differs from it.
 // Two runs with the same input tested the same files, which is how stats tells a repeat from a run after a change.
 function state() {
@@ -64,23 +84,24 @@ function record(entry) {
   fs.appendFileSync(file, JSON.stringify({ at: at.toISOString(), started, ...entry, ...context() }) + "\n");
 }
 
-const command = process.argv[2];
 if (command === "policy") {
-  if (!EVENTS.includes(o.event)) lib.fail(`--event is one of ${EVENTS.join(", ")}`);
-  if (o.scope !== undefined && !lib.TIERS.includes(o.scope)) lib.fail(`--scope is one of ${lib.TIERS.join(", ")}`);
-  const text = (v) => (typeof v === "string" ? v : undefined);
-  const d = decide({ cwd, event: o.event, from: text(o.from), to: text(o.to), scope: text(o.scope), cmd: text(o.cmd) });
+  const d = decide({ cwd, event: o.event, from: o.from, to: o.to, scope: o.scope, cmd: o.cmd });
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
   // --again takes a failed run by its id, so its words, quotes and folder come from the record and not from a shell.
   const again = o.again === undefined ? null : rows().find((x) => x.result === "fail" && !x.ci && runId(x) === o.again) || lib.fail(`There is no failed run ${o.again} here to run again. Its id is on the "open failure" line of policy.`);
-  const t = again ? again.tier : tier();
+  const t = again ? again.tier : o.tier;
   const project = lib.findProject(cwd);
   const own = project?.tests?.[t];
   if (!again && !o.rest.length && (!own || hasBlank(own))) lib.fail(own ? `The recorded ${t} command has a blank to fill in: ${own}\nPut the whole command after --.` : `No ${t} command is recorded. Put it after --, such as: test-runs.mjs run --tier ${t} -- "npm test"`);
   // The recorded command runs at the top of the repository, and one you give runs where you are.
   const at = again ? path.join(where, again.cwd || ".") : o.rest.length ? cwd : where;
   const cmd = again ? again.cmd : !o.rest.length ? own : o.rest.length === 1 ? o.rest[0] : o.rest.map(word).join(" ");
+  if (o["dry-run"]) {
+    console.log(`DRY RUN: nothing ran and nothing was recorded.\ncommand: ${cmd}\ntier:    ${t}\nfolder:  ${at}`);
+    console.log(`not checked: the files, the environment${project?.testEnv?.length ? ` (not run: ${project.testEnv.join(", ")})` : ""}, and whether an earlier or a running test already answers this. policy says what is needed.`);
+    process.exit(0);
+  }
   const before = state();
   const env = environment(where, project);
   const start = Date.now(), started = new Date(start).toISOString();
@@ -94,9 +115,7 @@ if (command === "policy") {
   if (!steady && !before.dirty) console.log(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || `HEAD moved to ${after.head}`).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
   process.exit(r.status ?? 1);
 } else if (command === "record") {
-  const t = tier();
-  if (!["pass", "fail"].includes(o.result)) lib.fail("--result is pass or fail");
-  if (typeof o.cmd !== "string") lib.fail("--cmd is required: the command that ran");
+  const t = o.tier;
   // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
   const ci = typeof o.ci === "string", s = state();
   record({ tier: t, cmd: o.cmd, ...s, ...(ci ? { dirty: false, input: s.tree } : { cwd: folderOf(cwd), env: environment(where, lib.findProject(cwd)) }), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(ci && { ci: o.ci }) });
@@ -105,8 +124,7 @@ if (command === "policy") {
 } else if (command === "void") {
   // Sets one failure aside, for a run that failed for a reason outside the code. It adds a line and changes none.
   const failed = rows().find((x) => x.result === "fail" && runId(x) === o.run);
-  if (!failed) lib.fail(`There is no failed run ${o.run === undefined ? "named" : o.run} here. --run takes the id that policy prints on an "open failure" line.`);
-  if (typeof o.why !== "string" || !o.why.trim()) lib.fail("--why is required: what made it fail, if not the code");
+  if (!failed) lib.fail(`There is no failed run ${o.run} here. --run takes the id that policy prints on an "open failure" line.`);
   if (rows().some((x) => x.kind === "void" && x.voids === o.run)) lib.fail(`${o.run} is already set aside.`);
   // An agent's shell has no terminal, and says whose shell it is. This keeps an honest agent from deciding for the operator.
   const agent = ["CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI"].some((k) => process.env[k]);
@@ -117,7 +135,7 @@ if (command === "policy") {
   fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), kind: "void", voids: o.run, why: o.why.trim(), by: "operator" }) + "\n");
   console.log(`set aside ${o.run}`);
 } else if (command === "check") {
-  const t = tier();
+  const t = o.tier;
   const now = state();
   if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
   const project = lib.findProject(cwd);
@@ -131,8 +149,6 @@ if (command === "policy") {
   for (const f of failures) if (f.state === "open") console.log(`still red: ${f.cmd} (${f.tier}, failed at ${f.at}). This answer does not cover it.`);
 } else if (command === "since") {
   // What landed on this branch since the nearest full pass, which is what an integration check has to cover.
-  const every = o.every === undefined ? null : Number(o.every);
-  if (every !== null && (!Number.isInteger(every) || every < 1)) lib.fail("--every is a whole number from 1");
   const project = lib.findProject(cwd);
   const ref = (name) => [`refs/remotes/origin/${name}`, `refs/heads/${name}`].find((r) => lib.git(["rev-parse", "--verify", "-q", r], cwd) !== null);
   const landedSince = (from) => (lib.git(["log", "--first-parent", "--format=%h%x09%s", `${from}..HEAD`], cwd) || "").split("\n").filter(Boolean).map((l) => l.split("\t"));
@@ -165,7 +181,7 @@ if (command === "policy") {
   const shared = [...by].filter(([, shas]) => shas.length > 1);
   if (shared.length) console.log("changed by two or more of them:");
   for (const [f, shas] of shared) console.log(`  ${f}: ${shas.join(", ")}`);
-} else if (command === "stats") {
+} else {
   const groups = new Map();
   for (const x of rows().filter((x) => typeof x.seconds === "number")) (groups.get(`${x.tier}\t${x.cmd}`) || groups.set(`${x.tier}\t${x.cmd}`, []).get(`${x.tier}\t${x.cmd}`)).push(x.seconds);
   if (!groups.size) console.log("no timed runs recorded yet");
@@ -187,6 +203,4 @@ if (command === "policy") {
   }
   if (why.size) console.log("why they ran:");
   for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
-} else {
-  lib.fail("Usage: test-runs.mjs policy --event <event> [--from <branch>] [--to <branch>] [--cmd <command>] [--json] | run --tier <tier> [--task <name>] [-- <command>] | run --again <id> | record --tier <tier> --cmd <command> --result pass|fail [--ci <run address>] [--seconds n] [--task <name>] | void --run <id> --why <reason> | check --tier <tier> [--cmd <command>] | since [--every <number>] | stats   (all take --dir <folder>)");
 }

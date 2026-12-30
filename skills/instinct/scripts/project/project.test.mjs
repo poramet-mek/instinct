@@ -38,8 +38,8 @@ test("frontmatter reads the block and ignores a file with none", () => {
   assert.equal(lib.frontmatter("# x\n---\ntype: spec\n---"), null);
 });
 
-test("parseArgs keeps repeated keys and the command after --", () => {
-  const o = lib.parseArgs(["--tier", "full", "--docs", "a=b", "--docs", "c=d", "--json", "--", "npm", "test"], ["docs"]);
+test("readArgs keeps repeated keys and the command after --", () => {
+  const { o } = lib.readArgs(["run", "--tier", "full", "--docs", "a=b", "--docs", "c=d", "--json", "--", "npm", "test"], { usage: "", options: { tier: lib.TIERS, docs: "many", json: "flag" }, commands: { run: "tier docs json --" } });
   assert.deepEqual([o.tier, o.docs, o.json, o.rest], ["full", ["a=b", "c=d"], true, ["npm", "test"]]);
 });
 
@@ -59,7 +59,7 @@ test("show on a folder nobody recorded reports the folders it finds and does not
 test("set records the project, and every worktree of the repository resolves to it", () => {
   const root = repo("app one", { "docs/decisions/x.md": "# x\n" });
   const bad = run("project.mjs", ["set", "--name", "app-one", "--tracker", "trello"], root);
-  assert.equal(bad.status, 1);
+  assert.equal(bad.status, 2);
   assert.match(bad.stderr, /jira, lark, github, none/);
   const r = run("project.mjs", ["set", "--name", "app-one", "--group", "shop", "--tracker", "jira", "--lang", "th", "--docs", "adr=docs/decisions", "--docs", "confirmed=docs/confirmed", "--test", "full=npm test", "--read", "docs/confirmed=answers the client signed off"], root);
   assert.equal(r.status, 0, r.stderr);
@@ -124,7 +124,7 @@ test("query merges hand-written entries with commits and task file history, and 
   const add = run("worklog.mjs", ["add", "--kind", "problem", "--task", "refund-rounding", "--ticket", "PAY-12", "--text", "The sandbox returned stale totals,   so the repro used a recorded response.", "--evidence", "src/a.js:1"], root);
   assert.equal(add.status, 0, add.stderr);
   assert.equal(run("worklog.mjs", ["add", "--kind", "blocked", "--task", "refund-rounding", "--text", "Waiting for the finance rule on negative totals."], root).status, 0);
-  assert.equal(run("worklog.mjs", ["add", "--kind", "loud", "--text", "x"], root).status, 1);
+  assert.equal(run("worklog.mjs", ["add", "--kind", "loud", "--text", "x"], root).status, 2);
 
   const other = repo("quiet", { "x.txt": "1\n" });
   assert.equal(run("project.mjs", ["set", "--name", "quiet", "--group", "tools"], other).status, 0);
@@ -247,7 +247,7 @@ test("a pass is reused only for the same clean tree, and a wider tier covers a n
   const ok = 'node -e "process.exit(0)"', bad = 'node -e "process.exit(3)"';
   assert.equal(run("project.mjs", ["set", "--name", "runs", "--group", "g", ...lib.TIERS.flatMap((t) => ["--test", `${t}=${ok}`])], root).status, 0);
   assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1);
-  assert.equal(run("test-runs.mjs", ["run", "--tier", "bogus", "--", ok], root).status, 1);
+  assert.equal(run("test-runs.mjs", ["run", "--tier", "bogus", "--", ok], root).status, 2);
   const failed = run("test-runs.mjs", ["run", "--tier", "full", "--", bad], root);
   assert.equal(failed.status, 3);
   assert.equal(run("test-runs.mjs", ["check", "--tier", "full"], root).status, 1, "a failed run is never a hit");
@@ -357,8 +357,8 @@ test("set records mode, land and trunk, refuses unknown values, and show names w
   git(root, "branch", "develop");
   assert.equal(run("project.mjs", ["set", "--name", "moded", "--group", "shop"], root).status, 0);
   assert.match(run("project.mjs", ["show"], root).stdout, /mode: ask {3}land: never {3}trunk: main {3}forge: none/);
-  assert.equal(run("project.mjs", ["set", "--mode", "yolo"], root).status, 1);
-  assert.equal(run("project.mjs", ["set", "--land", "always"], root).status, 1);
+  assert.equal(run("project.mjs", ["set", "--mode", "yolo"], root).status, 2);
+  assert.equal(run("project.mjs", ["set", "--land", "always"], root).status, 2);
   git(root, "remote", "add", "origin", "git@github.com:someone/moded.git");
   const set = run("project.mjs", ["set", "--mode", "auto", "--land", "verified", "--trunk", "develop"], root);
   assert.equal(set.status, 0, set.stderr);
@@ -379,8 +379,8 @@ test("a parked question keeps its number, says what waits or what was done, and 
 
   const root = repo("queued");
   assert.equal(run("project.mjs", ["set", "--name", "queued", "--group", "shop", "--mode", "auto"], root).status, 0);
-  assert.equal(q(["add", "--text", "Which rounding?"], root).status, 1, "a question says what it costs");
-  assert.equal(q(["add", "--text", "Which rounding?", "--default", "half up"], root).status, 1, "a default names its way back");
+  assert.equal(q(["add", "--text", "Which rounding?"], root).status, 2, "a question says what it costs");
+  assert.equal(q(["add", "--text", "Which rounding?", "--default", "half up"], root).status, 2, "a default names its way back");
 
   const first = q(["add", "--task", "vat", "--ticket", "PAY-7", "--text", "Round VAT half up  or half even?", "--default", "half up, as the spec's example does", "--undo", "revert commit abc123", "--choice", "half up", "--choice", "half even", "--context", "the spec gives one example only"], root);
   assert.equal(first.status, 0, first.stderr);
@@ -671,9 +671,9 @@ test("a project that tracks work in GitHub issues records its pull request polic
 
   const root = repo("hosted", { ".github/pull_request_template.md": "## What\n", ".github/CODEOWNERS": "* @nok\n" });
   git(root, "remote", "add", "origin", "https://git.example.co.th/team/hosted.git");
-  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--pr", "sometimes"], root).status, 1);
-  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--merge-method", "octopus"], root).status, 1);
-  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--forge", "sourcehut"], root).status, 1);
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--pr", "sometimes"], root).status, 2);
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--merge-method", "octopus"], root).status, 2);
+  assert.equal(run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--forge", "sourcehut"], root).status, 2);
   const first = run("project.mjs", ["set", "--name", "hosted", "--group", "shop", "--tracker", "github"], root);
   assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /tickets: github/);
@@ -746,7 +746,7 @@ test("the operator's order lets the guard through, and git itself refuses to lan
   const pull = tryGit(root, "pull", "-q", "--ff-only", "origin", "main");
   assert.equal(pull.status, 0, pull.stderr);
 
-  assert.equal(run("project.mjs", ["order", "--what", "merge work into main"], root).status, 1, "an order quotes the operator");
+  assert.equal(run("project.mjs", ["order", "--what", "merge work into main"], root).status, 2, "an order quotes the operator");
   assert.ok(verdict("git merge work", root, env), "the command guard holds before the order");
   const order = run("project.mjs", ["order", "--what", "merge work into main", "--quote", "merge work into main now"], root);
   assert.equal(order.status, 0, order.stderr);
@@ -1032,7 +1032,7 @@ test("a gathering branch names the branch above it, and since says what landed t
   const two = run("test-runs.mjs", ["since"], root).stdout;
   assert.match(two, /^2 landed since the full pass at \S+ on head \w+\. A full run belongs before this branch goes up to develop\.\n  \w+ land three\n  \w+ land two\nchanged by two or more of them:\n  src\/a\.txt: \w+, \w+\n$/, "an affected pass does not count, and the task files are left out");
   assert.match(run("test-runs.mjs", ["since", "--every", "2"], root).stdout, /^DUE: 2 landed/);
-  assert.equal(run("test-runs.mjs", ["since", "--every", "0"], root).status, 1);
+  assert.equal(run("test-runs.mjs", ["since", "--every", "0"], root).status, 2);
   assert.ok(!/upstream: /.test(run("project.mjs", ["set", "--upstream", "none"], root).stdout));
 
   // The run looked green, and then its captures turned out to show nothing.
