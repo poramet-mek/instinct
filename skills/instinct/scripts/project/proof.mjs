@@ -56,9 +56,12 @@ export function pointer(given, cwd) {
   return { type: "note", note: rest, ...more };
 }
 
-// Evidence that came after its entry, and what the owner decided. Lines are only ever added.
+// Evidence that came after its entry, and what the owner decided. Lines are only ever added. A line that cannot be read may
+// hold a newer decision, so an older one is in doubt until the owner decides again.
 export const evidenceFile = (project, env) => path.join(lib.homeDir(env), "evidence", lib.slug(project.group), `${lib.slug(project.name)}.jsonl`);
 export function readEvidence(project, env) {
-  const { rows, bad } = readLines(evidenceFile(project, env)), ids = new Set();
-  return { rows: rows.filter((x) => x.id && x.for && !ids.has(x.id) && ids.add(x.id)), bad };
+  const { rows, bad, cut } = readLines(evidenceFile(project, env)), ids = new Set();
+  const whole = (x) => [x.id, x.for, x.type].every((v) => typeof v === "string" && v) && (x.type !== "approval" || (["accept", "reject"].includes(x.verdict) && typeof x.at === "string"));
+  const from = Math.max(cut, rows.findLastIndex((x) => !whole(x)));
+  return { rows: rows.flatMap((x, i) => (whole(x) && !ids.has(x.id) && ids.add(x.id) ? [i < from && x.type === "approval" ? { ...x, doubt: true } : x] : [])), bad: bad + rows.filter((x) => !whole(x)).length };
 }

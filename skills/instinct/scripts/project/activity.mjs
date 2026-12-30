@@ -13,14 +13,19 @@ const SEEN_EVERY = 60 * 60 * 1000, SAME_WITHIN = 10 * 60 * 1000, TAIL = 64 << 10
 export const activityDir = (env = process.env) => path.join(lib.homeDir(env), "activity");
 export const hash = (...parts) => crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
 
-// Every JSON line of a file. bad counts the lines nobody can read. A last line without its end is one that is being
-// written right now, or that a crash cut short.
+// Every JSON line of a file. bad counts the lines nobody can read, and cut is how many rows stand before the last of them.
+// A last line without its end is one that is being written right now, or that a crash cut short.
 export function readLines(file) {
-  let text;
-  try { text = fs.readFileSync(file, "utf8"); } catch (err) { return { rows: [], bad: err.code === "ENOENT" ? 0 : 1 }; }
-  let bad = 0;
-  const rows = text.split("\n").filter((l) => l.trim()).flatMap((l) => { try { const x = JSON.parse(l); if (x && typeof x === "object" && !Array.isArray(x)) return [x]; } catch { /* counted */ } bad++; return []; });
-  return { rows, bad };
+  let text, bad = 0, cut = 0;
+  const rows = [];
+  try { text = fs.readFileSync(file, "utf8"); } catch (err) { return { rows, bad: err.code === "ENOENT" ? 0 : 1, cut }; }
+  for (const l of text.split("\n")) {
+    if (!l.trim()) continue;
+    let x = null;
+    try { x = JSON.parse(l); } catch { /* counted */ }
+    if (x && typeof x === "object" && !Array.isArray(x)) rows.push(x); else { bad++; cut = rows.length; }
+  }
+  return { rows, bad, cut };
 }
 
 // Credentials that have a known shape. It is a net and no promise: the rule stays that nobody writes one down.

@@ -7,10 +7,10 @@ import path from "node:path";
 import { who } from "./activity.mjs";
 import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
-import { leave, mark, sweep } from "./line.mjs";
+import { leave, mark, sweep, ticketsIn } from "./line.mjs";
 import { folderOf } from "./policy.mjs";
 import { cleanup, clock, leftovers, meter, rootOf, self } from "./proc.mjs";
-import { append, context, publish, recover, runningDir, runsFile } from "./run-log.mjs";
+import { adopt, append, context, lengthOf, publish, recover, runningDir, runsFile } from "./run-log.mjs";
 import { sayShared, turn } from "./turn.mjs";
 
 // What the caller gets back. 124, 125, 130 and 137 are what timeout(1) and a shell use. A test may end with the same
@@ -51,6 +51,7 @@ async function main(job) {
   const file = runsFile(common), running = runningDir(common), me = await self();
   const owner = { ...me, exec, who: job.who };
   await sweep(running, (dead) => closeDead(file, dead));
+  adopt(file, new Set(ticketsIn(running).map((t) => t.exec)));
   const got = await turn(job, lib.findProject(job.cwd), { file, running, owner, exec, halt, say, meter, closeDead: (dead) => closeDead(file, dead) });
   if (got.shared) { sayShared(say, got.shared, got.waited); return quit(got.shared.result === "pass" ? 0 : got.shared.result === "timeout" ? EXITS.timeout : got.shared.exit || 1); }
   if (got.stopped) {
@@ -61,7 +62,7 @@ async function main(job) {
 
   // From here on there is something to record, whatever happens.
   const from = Date.now(), begun = performance.now(), ran = meter();
-  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, ...who(), env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }) };
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, ...who(), env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }), log: lengthOf(file) };
   if (ticket) mark(ticket, { started: row.started, row });
   const early = clock();
   const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
@@ -93,7 +94,7 @@ async function main(job) {
   let stands = null, lost = null;
   try {
     stands = publish(file, { at: new Date(new Date(row.started).getTime() + Math.round(seconds * 1000)).toISOString(), ...row, steady, result, seconds, over: Math.max(0, Math.round(performance.now() / 100 - (seconds + (waited || 0)) * 10) / 10), exit: first.ended?.code ?? null, ...(first.ended?.signal && { signal: first.ended.signal }) });
-  } catch (err) { lost = err.message; }
+  } catch (err) { lost = err; }
 
   const run = { exec, root: root && { ...root, until }, worker: { pid: process.pid, until: Infinity } };
   let swept = null;
@@ -101,7 +102,7 @@ async function main(job) {
     run.root.held = child.exitCode === null && child.signalCode === null;
     swept = await cleanup(run, { hurry: () => halt.hurry });
     if (child.exitCode === null && child.signalCode === null && swept.state === "unknown") child.kill("SIGKILL"); // our own child, whatever the list said
-    try { append(file, { at: new Date().toISOString(), kind: "cleanup", of: exec, state: swept.state, stopped: swept.stopped, left: swept.left.length, unsure: swept.unsure.length, took: swept.took }); } catch { /* said below */ }
+    try { append(file, { kind: "cleanup", at: new Date().toISOString(), of: exec, state: swept.state, stopped: swept.stopped, left: swept.left.length, unsure: swept.unsure.length, took: swept.took }); } catch { /* said below */ }
   }
   clearInterval(beat);
   leave(ticket);
@@ -118,7 +119,7 @@ async function main(job) {
   if (result === "error") say(`The command could not start: ${first.ended.err.message}`);
   if (["cancelled", "interrupted"].includes(result)) say("It did not finish, so it says nothing about the files.");
   if (swept) say(`${{ done: `processes: stopped ${swept.stopped}, and found no other of this run`, partial: `processes: stopped ${swept.stopped}. THESE WOULD NOT STOP: ${people(swept.left)}`, unknown: swept.unsure.length ? `processes: stopped ${swept.stopped}. These started during the run and have lost their parent, so nothing shows whose they are, and they were left alone: ${people(swept.unsure)}. Look at them before you start the test again` : `processes: stopped ${swept.stopped}, and could not check what is left` }[swept.state]}.`);
-  if (lost) say(`NOT RECORDED: ${file} could not be written (${lost}). Nobody can use this result again.`);
+  if (lost) say(lost.waits ? `NOT ADDED: ${file} could not be used (${lost.message}). The result waits beside it, and it counts as soon as the record can be read.` : `NOT RECORDED: ${file} could not be written (${lost.message}). Nobody can use this result again, and an earlier one may still stand there.`);
   if (stands && stands.result !== result) say(`The record already says ${stands.result} for this run, and that stands.`);
   if (["pass", "fail"].includes(result) && (process.platform !== "win32" || (tier !== "focused" && seconds * 1000 >= LEAVE_CHECK))) {
     const { mine: left = [], suspects: unsure = [] } = (await leftovers(run)) || {};

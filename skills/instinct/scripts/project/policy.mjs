@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inputOf } from "./input.mjs";
 import * as lib from "./lib.mjs";
-import { readRuns, runsFile } from "./run-log.mjs";
+import { beganAfter, inOrder, lostAfter, readLog, runsFile } from "./run-log.mjs";
 
 export const EVENTS = ["task-start", "task-complete", "task-merge", "integration", "promote", "pr-create", "pr-update", "release", "deploy", "explicit-request"];
 const RULE_EVENTS = ["release", "deploy"];
@@ -99,8 +99,14 @@ export function envGap(then = {}, now) {
   return changed.length ? { changed } : null;
 }
 
+// Whether pass p takes failure f back, as far as the two runs can say it. Whoever asks has to know that both saw the same
+// files. The same rule holds for policy, for a shared result and for the evidence of the work.
+export const mends = (p, f) => p.result === "pass" && p.steady === true && p.proof === "content" && !p.dirty && !p.ci && sameCheck(p, f) && beganAfter(p, f) && !(p.env?.os && f.env?.os && p.env.os !== f.env.os);
+// How to say that a newer result may be lost. The line stays as it is: nobody repairs the record by itself.
+export const lostWords = (file, d) => `${d.why} in ${file.replace(/\\/g, "/")}, and it may be a newer failure`;
+
 // Every failure recorded on these files, and what became of it. A failure stays open until the same check passes in a
-// run that began after the failure ended, on the same system. The time decides and not the line in the file, because a slow run that began
+// run that began after the failure ended, on the same system. When it began decides and not only the line in the file, because a slow run that began
 // first is written last. Nothing else closes one: not another check, not a wider one, not a pass somebody typed.
 // Without env, a pass in any environment closes it. A pass whose files were not compared with the commit closes none, and
 // one from a sparse checkout closes only what failed without the same files.
@@ -110,11 +116,11 @@ export function failuresOn(rows, tree, env) {
   // A CI failure is answered by a later note about the same CI run, never by a run here.
   const job = (x) => x.ci?.replace(/\/attempts\/\d+$/, "");
   const closes = (p, f) => p.result === "pass" && p.cmd === f.cmd && (f.ci
-    ? job(p) === job(f) && p.at > f.at
-    : p.steady === true && p.proof === "content" && (!p.sparse || p.sparse === f.sparse) && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && !(env && envGap(p.env, env)));
+    ? job(p) === job(f) && p.at > f.at && inOrder(p, f) > 0
+    : mends(p, f) && (!p.sparse || p.sparse === f.sparse) && !(env && envGap(p.env, env)));
   return on.filter(isRed).map((f) => {
     const id = runId(f), by = aside.get(id);
-    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, result: f.result, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
+    return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, result: f.result, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f) && !aside.has(runId(p))) ? "passed later" : "open", ...(by && { why: by.why }) };
   });
 }
 
@@ -144,9 +150,9 @@ const elsewhere = (f) => f.ci || f.os;
 // lockfiles and test config included, and stays the same when a squash or a cherry-pick changes the commit. cmd and cwd
 // name the tests the caller needs. Without them the project's recorded command does, and full always means that one.
 // ships: the step takes everything on the branch along, so a failure of any width counts. env null skips that comparison.
-export function judge({ rows, tree, tier, project, cmd, cwd = ".", env, ships = false }) {
+export function judge({ log, tree, tier, project, cmd, cwd = ".", env, ships = false }) {
   if (!tree) return { hit: null, why: "the files could not be read", failures: [] };
-  const own = project?.tests?.[tier];
+  const { rows } = log, own = project?.tests?.[tier];
   const want = cmd && tier !== "full" ? { cmd, cwd } : { cmd: own, cwd: "." };
   const failures = failuresOn(rows, tree, env).map((f) => ({ ...f, blocks: f.state === "open" && (ships || tier === "full" || sameCheck(f, want) || (tier !== "focused" && rank(f.tier) <= rank(tier))) }));
   const refuse = (x) => {
@@ -162,16 +168,19 @@ export function judge({ rows, tree, tier, project, cmd, cwd = ".", env, ships = 
     const gap = env && envGap(x.env, env);
     if (gap?.unknown) return `the environment could not be read, now or at ${pass}: ${gap.unknown.join(", ")}`;
     if (gap) return `the environment changed since ${pass}: ${gap.changed.map((k) => `${k} ${x.env?.[k] ?? "absent"} -> ${env[k] ?? "absent"}`).join(", ")}`;
+    const cut = lostAfter(log, x);
+    if (cut) return `${pass} is not enough: ${lostWords(log.file, cut)}. A new run counts again, and the line can stay as it is`;
     return failures.some((f) => f.state === "open" && !elsewhere(f) && sameCheck(f, x)) ? `${x.cmd} failed on the same files, and has not passed in a run that began after that` : null;
   };
-  const same = rows.filter((x) => x.result === "pass" && !x.dirty && x.tree === tree && rank(x.tier) >= rank(tier)).reverse();
+  const aside = new Set(rows.filter((x) => x.kind === "void").map((x) => x.voids));
+  const same = rows.filter((x) => x.result === "pass" && !x.dirty && x.tree === tree && rank(x.tier) >= rank(tier) && !(aside.size && aside.has(runId(x)))).reverse();
   let why = null;
   for (const x of same) {
     const no = refuse(x);
     if (!no) return { hit: x, why: x.cmd === want.cmd ? "the files, the command, the folder and the environment are the same" : `the files, the folder and the environment are the same, and ${want.cmd} is a step of ${x.cmd}, which stops at its first failure`, failures };
     why ||= no;
   }
-  return { hit: null, why: why || `no recorded pass of ${lib.TIERS.slice(rank(tier)).join(" or ")} for tree ${tree.slice(0, 10)}`, failures };
+  return { hit: null, why: why || `no recorded pass of ${lib.TIERS.slice(rank(tier)).join(" or ")} for tree ${tree.slice(0, 10)}${log.damage.length ? `, and ${log.damage.at(-1).why} in ${log.file.replace(/\\/g, "/")}` : ""}`, failures };
 }
 
 // How to run a tier so that the result is recorded. The path is full, because the reader may be in any folder.
@@ -358,9 +367,10 @@ export async function decide({ cwd, event, from, to, scope, cmd, env = process.e
   if (here?.dirty) out.reuse = { valid: false, why: `${here.why}, so no recorded run describes it` };
   else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${fromLabel} conflicts with ${toLabel}` : `the files of ${fromLabel} could not be read` };
   else {
-    const { hit, why, failures } = judge({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
+    const log = readLog(runsFile(common)), { hit, why, failures } = judge({ log, tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
     out.failures = failures;
-    out.unfinished = unfinished(readRuns(runsFile(common)), ship.tree);
+    out.unfinished = unfinished(log.rows, ship.tree);
+    if (hit && log.damage.some((d) => !d.tree || d.tree === ship.tree)) out.not_checked.push(`what a damaged part of ${log.file.replace(/\\/g, "/")} said. The pass began after it`);
     out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd, exec: hit.exec, seconds: hit.seconds } }) };
   }
   const elsewhereRun = tier !== "full" && cmd && folderOf(cwd) !== "."; // the same words in another folder are another check

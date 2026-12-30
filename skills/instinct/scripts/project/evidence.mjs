@@ -12,9 +12,9 @@ import { hash, readActivity, redact } from "./activity.mjs";
 import { taskRows } from "./docs-check.mjs";
 import { changesNow, compareNow, indexOf, LOOK, look } from "./input.mjs";
 import * as lib from "./lib.mjs";
-import { isRed, runId, sameCheck, TEST_RUNS } from "./policy.mjs";
+import { isRed, lostWords, mends, runId, sameCheck, TEST_RUNS } from "./policy.mjs";
 import { evidenceFile, fileHash, inside, pointer, readEvidence, WORK } from "./proof.mjs";
-import { append, cutAfter, readRuns, runsFile } from "./run-log.mjs";
+import { append, inOrder, lostAfter, readLog, runsFile } from "./run-log.mjs";
 import { entriesOf, loose } from "./worklog.mjs";
 
 export const STATUSES = ["FAILED", "STALE", "PENDING OWNER REVIEW", "REPORTED", "UNVERIFIED", "VERIFIED"]; // the first needs the owner most
@@ -33,7 +33,7 @@ export const WHY = {
   "pass-full": ["It is the full test of the project, and the tested files hold this work.", "เป็นชุดเต็มของโปรเจกต์ และไฟล์ที่ตรวจมีงานนี้อยู่"],
   "red": ["The newest result of this check is {result}: {cmd}", "ผลล่าสุดของการตรวจนี้คือ {result}: {cmd}"],
   "red-before": ["The same check failed before the work and passes with it.", "การตรวจเดียวกันเคยล้มก่อนแก้ และผ่านหลังแก้"],
-  "full-red-later": ["The full test of the project failed later, on other files. It may be another change.", "ชุดเต็มของโปรเจกต์ล้มในภายหลังบนไฟล์ชุดอื่น อาจมาจากงานอื่น"],
+  "full-red-later": ["The full test of the project or this same check failed later, with other files changed as well. It may be another change.", "ชุดเต็มหรือการตรวจเดียวกันนี้ล้มในภายหลัง หลังจากไฟล์อื่นเปลี่ยนไปด้วย อาจมาจากงานอื่น"],
   "files-changed": ["{n} files of this work changed after the check: {files}", "ไฟล์ของงานนี้เปลี่ยนหลังการตรวจ {n} ไฟล์: {files}"],
   "files-edited": ["{n} files of this work have edits that are not committed: {files}", "ไฟล์ของงานนี้มีการแก้ที่ยังไม่ commit {n} ไฟล์: {files}"],
   "files-gone": ["{n} files of this work are not in the folder any more: {files}", "ไฟล์ของงานนี้หายไปจากโฟลเดอร์ {n} ไฟล์: {files}"],
@@ -42,7 +42,7 @@ export const WHY = {
   "files-mode": ["{n} files of this work can be started as a program now and could not before, or the other way round: {files}", "ไฟล์ของงานนี้เปลี่ยนสิทธิ์การสั่งรัน {n} ไฟล์: {files}"],
   "files-new": ["The work names no commit, and {n} files that are in no commit came after the check: {files}", "งานนี้ไม่ได้ระบุ commit และมีไฟล์ใหม่ที่ยังไม่ commit {n} ไฟล์หลังการตรวจ: {files}"],
   "files-unread": ["The check passed, but nothing proves that the files are still the ones it saw: {why}", "การตรวจเคยผ่าน แต่พิสูจน์ไม่ได้ว่าไฟล์ยังเป็นชุดเดิม: {why}"],
-  "runs-damaged": ["The check passed, but a line of the test record that came after it cannot be read, and may be a newer result. Run the check again.", "การตรวจเคยผ่าน แต่บันทึก test หลังจากนั้นมีบรรทัดที่อ่านไม่ได้ ซึ่งอาจเป็นผลที่ใหม่กว่า ให้รันการตรวจอีกครั้ง"],
+  "runs-damaged": ["The check passed, but {where}. Run the check again.", "การตรวจเคยผ่าน แต่บันทึก test หลังจากนั้นมีส่วนที่อ่านไม่ได้ ({where}) ซึ่งอาจเป็นผลล้มที่ใหม่กว่า ให้รันการตรวจอีกครั้ง ไม่ต้องแก้บันทึก"],
   "partly": ["Part of what the agent named is not here, so the work as a whole is not proven.", "บางส่วนที่ agent อ้างไม่อยู่ที่นี่ จึงยังพิสูจน์งานทั้งก้อนไม่ได้"],
   "before-only": ["Run {run} was given as the state before the work. It does not show that the work is right.", "การรัน {run} ถูกระบุว่าเป็นผลก่อนแก้ จึงไม่ยืนยันว่างานหลังแก้ถูกต้อง"],
   "tree-moved": ["The project changed after the check, and the work names no commit, so nothing shows whether its files are among them.", "โปรเจกต์เปลี่ยนหลังการตรวจ และงานนี้ไม่ได้ระบุ commit จึงบอกไม่ได้ว่าไฟล์ของงานเปลี่ยนด้วยหรือไม่"],
@@ -62,6 +62,7 @@ export const WHY = {
   "owner-settles": ["Work of this kind has no test. The owner settles it.", "งานชนิดนี้ไม่มี test เจ้าของเป็นผู้ตัดสิน"],
   "accepted": ["The owner accepted it on {at}.", "เจ้าของรับงานเมื่อ {at}"],
   "rejected": ["The owner did not accept it: {why}", "เจ้าของไม่รับงาน: {why}"],
+  "decision-damaged": ["A line after the owner's decision cannot be read, and it may be a newer decision. The owner decides again.", "หลังคำตัดสินของเจ้าของมีบรรทัดที่อ่านไม่ได้ ซึ่งอาจเป็นคำตัดสินที่ใหม่กว่า ให้เจ้าของตัดสินอีกครั้ง"],
   "decision-old": ["The work changed after the owner decided.", "งานเปลี่ยนหลังจากเจ้าของตัดสิน"],
   "not-landed": ["It is not on {trunk} yet. It is on {branch}.", "ยังไม่อยู่บน {trunk} อยู่บน {branch}"],
   "nowhere": ["Its commits are on no branch now.", "commit ของงานนี้ไม่อยู่บน branch ใดแล้ว"],
@@ -100,15 +101,20 @@ class Repo {
     this.taskDir = `${lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
     this.full = project.tests?.full || null;
     this.trunk = lib.trunkOf(root, project);
-    this.refs = new Map(this.must(["for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads", "refs/remotes/origin"]).split("\n").filter(Boolean).map((l) => l.split("\t")));
+    const refs = this.must(["for-each-ref", "--format=%(refname)%09%(objectname)%09%(tree)", "refs/heads", "refs/remotes/origin"]).split("\n").filter(Boolean).map((l) => l.split("\t"));
+    this.refs = new Map(refs.map(([ref, commit]) => [ref, commit]));
+    this.heads = new Map(refs.map(([, commit, tree]) => [commit, tree]));
     this.trunkRef = [`refs/heads/${this.trunk}`, `refs/remotes/origin/${this.trunk}`].filter((x) => this.refs.has(x));
     this.worktrees = this.must(["worktree", "list", "--porcelain"]).split("\n\n").map((b) => ({ path: b.match(/^worktree (.+)$/m)?.[1], head: b.match(/^HEAD (.+)$/m)?.[1], ref: b.match(/^branch (.+)$/m)?.[1] || null, gone: /^prunable/m.test(b), bare: /^bare$/m.test(b), known: new Map() })).filter((w) => w.path && !w.bare && !(w.gone && !fs.existsSync(w.path)));
-    const rows = readRuns(runsFile(r.common));
+    this.log = readLog(runsFile(r.common));
+    const { rows } = this.log;
+    this.gaps = this.log.damage.length;
     this.voids = new Set(rows.filter((x) => x.kind === "void").map((x) => x.voids));
     this.shared = rows.filter((x) => x.kind === "shared");
     this.cleanups = rows.filter((x) => x.kind === "cleanup");
     this.runs = rows.filter((x) => !x.kind && x.result && x.at).map((x) => ({ ...x, id: x.exec || runId(x) }));
-    this.unsure = cutAfter(runsFile(r.common));
+    this.passes = this.runs.filter((x) => x.result === "pass" && !weak(x) && !(this.voids.size && this.voids.has(runId(x))));
+    this.reds = this.runs.filter(against);
     const fullTrees = uniq(this.runs.filter((x) => this.isFull(x) && x.tree).map((x) => x.tree).reverse());
     this.recent = new Set(fullTrees.slice(0, MAX_FULL));
   }
@@ -246,25 +252,29 @@ function weak(x) {
   if (x.sparse) return "a sparse checkout left out some files";
   return x.tree ? null : "nothing says which files it tested";
 }
+// Whether a run can speak against work. It need not be steady for that.
+const against = (x) => isRed(x) && !x.dirty && !x.ci;
 const holds = (tree, blobs) => Boolean(tree) && blobs.size > 0 && [...blobs].every(([f, b]) => (tree.get(f) ?? null) === b);
-const covers = (repo, x, blobs) => holds(repo.tree(x.tree), blobs);
+const covers = (repo, tree, blobs) => holds(repo.tree(tree), blobs);
 const publicRun = (x, link) => ({ id: x.id, at: iso(x.at), started: iso(x.started), tier: x.tier || null, cmd: redact(x.cmd), cwd: x.cwd || ".", result: x.result, seconds: typeof x.seconds === "number" ? x.seconds : null, queued: x.queued || null, link, ...(link === "before" && { before: true }), seen: !weak(x), weak: weak(x), harness: x.harness || null, who: x.who || null, branch: x.branch || null, commit: x.head || null, os: x.env?.os || null });
 
-// What the checks say about work whose files are known. now: what the files are now. was: what the work made them.
-// A run that was given as the state before the work never speaks for the work, whatever it says and however it was found.
-// It can still speak against it, or the word "before" would hide a failure on the files as they are now.
-function weigh(repo, linked, was, now, last) {
-  const live = linked.filter(({ x }) => !repo.voids.has(runId(x))), after = live.filter(({ link }) => link !== "before"), strong = after.filter(({ x }) => !weak(x));
-  const passOn = (blobs) => strong.filter(({ x }) => x.result === "pass" && covers(repo, x, blobs)).sort((a, b) => byTime(a.x, b.x)).at(-1) || null;
-  const pass = passOn(now), old = pass || passOn(was);
-  const closes = (p, f) => p.result === "pass" && !weak(p) && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && covers(repo, p, now);
-  const reds = live.filter(({ x, link }) => isRed(x) && !x.dirty && !x.ci && covers(repo, x, now) && !after.some(({ x: p }) => closes(p, x))
-    // The full test covers everybody's work. It speaks against this one only on the very files that this one left or passed on.
-    && (link !== "same files" || x.tree === last || x.tree === pass?.x.tree)).sort((a, b) => byTime(a.x, b.x));
-  const later = live.some(({ x, link }) => link === "same files" && isRed(x) && !x.dirty && covers(repo, x, now) && !after.some(({ x: p }) => closes(p, x)) && !reds.some((r) => r.x === x));
-  // The full test may have failed for the work of anybody, so only a run that belongs to this work shows its fault.
-  const before = pass && live.filter(({ x, link }) => link !== "same files" && repo.tree(x.tree) && isRed(x) && x.at < pass.x.at && sameCheck(x, pass.x) && x.tree !== pass.x.tree && !covers(repo, x, was)).sort((a, b) => byTime(a.x, b.x))[0];
-  return { pass, old, red: reds.at(-1) || null, later, before: before || null };
+// What the checks say about work. held: whether the files of a tree are the ones that count. same: whether a tree is one that
+// the work itself left or passed on. A check that nobody tied to this work speaks against it only there, because it may have
+// failed for the work of somebody else.
+//
+// A run that was given as the state before the work never speaks for it, whatever it says and however it was found. It can
+// still speak against it: "before" says what a run is meant to show, and takes no failure back. A failure of this
+// work ends only by a pass of the same check that belongs to it as well and began after it. One of somebody else ends as it
+// does for policy, by any such pass on the same files.
+// head: the files of the branch now. The same check failing there, with something else changed as well, is told and not judged.
+function weigh(repo, linked, held, same, head, wasHeld = () => false) {
+  const live = linked.filter(({ x }) => !repo.voids.has(runId(x))).sort((a, b) => inOrder(a.x, b.x)), after = live.filter(({ link }) => link !== "before"), strong = after.filter(({ x }) => !weak(x));
+  const passOn = (on) => strong.filter(({ x }) => x.result === "pass" && on(x.tree)).at(-1) || null;
+  const pass = passOn(held), old = pass || passOn(wasHeld), mine = new Set(live.map(({ x }) => x)), told = new Set(live.filter(({ link }) => link === "before").map(({ x }) => x));
+  const others = pass ? repo.reds.filter((x) => !mine.has(x) && !repo.voids.has(runId(x)) && ((x.tree === pass.x.tree && (sameCheck(x, pass.x) || repo.isFull(x))) || (x.tree === head && sameCheck(x, pass.x)))).map((x) => ({ x, link: "same files" })) : [];
+  const open = [...live, ...others].filter(({ x }) => against(x) && held(x.tree) && !repo.passes.some((p) => mends(p, x) && !told.has(p) && (mine.has(x) ? mine.has(p) && held(p.tree) : p.tree === x.tree)));
+  const reds = open.filter(({ x, link }) => link !== "same files" || same(x.tree) || x.tree === pass?.x.tree);
+  return { live, strong, pass, old, red: reds.at(-1) || null, later: open.length > reds.length };
 }
 
 const HOW = { edit: "files-edited", mode: "files-mode", type: "files-type", gone: "files-gone", back: "files-back", new: "files-new" };
@@ -294,12 +304,12 @@ function judge(u, repos, project, others) {
     for (const { x, link } of linked) if (link === "declared" && weak(x)) add("run-weak", { run: x.id, why: weak(x) });
     for (const { x, link } of linked) if (link !== "same files" && ["cancelled", "interrupted"].includes(x.result) && !linked.some(({ x: y }) => sameCheck(x, y) && y.at > x.at && !weak(y))) add("unfinished", { result: x.result });
 
-    let got, doubt = null;
+    let got, held, doubt = null;
     // Nothing that rests on an answer that git did not give is proven, and neither is a pass that a newer result may have ended.
     const settle = (state) => {
       const why = doubt || repo.blind;
       if (state === "VERIFIED" && why) add("files-unread", { why });
-      else if (state === "VERIFIED" && repo.unsure.has(got.pass.x.id)) add("runs-damaged");
+      else if (state === "VERIFIED" && lostAfter(repo.log, got.pass.x, held)) add("runs-damaged", { where: lostWords(repo.log.file, lostAfter(repo.log, got.pass.x, held)) });
       else return states.push(state);
       unproven = true;
       return states.push("UNPROVEN");
@@ -328,27 +338,37 @@ function judge(u, repos, project, others) {
       const changed = [...was].filter(([f, b]) => now.get(f) !== b).map(([f]) => f);
       const disk = place ? repo.edited(place, now) : { off: [] }, edits = disk.off || [];
       doubt = disk.unread || (place && !tree ? "git does not have the files of the branch" : !place ? "its commits are on no branch, so nothing says what became of the files" : null);
-      got = weigh(repo, linked, was, now, last.tree);
+      held = (t) => covers(repo, t, now);
+      got = weigh(repo, linked, held, (t) => t === last.tree, repo.heads.get(place?.tree), (t) => covers(repo, t, was));
+      const pass = got.pass?.x;
+      // The full test may have failed for the work of anybody, so only a run that belongs to this work shows its fault.
+      got.before = pass && got.live.find(({ x, link }) => link !== "same files" && repo.tree(x.tree) && isRed(x) && x.at < pass.at && sameCheck(x, pass) && x.tree !== pass.tree && !covers(repo, x.tree, was));
       for (const c of mine) {
         commits.push({ commit: c.commit, at: c.at, subject: c.subject, parent: c.parent, repo: repo.root });
         for (const [f, v] of c.files) { const e = files.get(f) || files.set(f, { path: f, plus: 0, minus: 0, status: v.status }).get(f); e.plus = v.plus == null ? null : (e.plus ?? 0) + v.plus; e.minus = v.minus == null ? null : (e.minus ?? 0) + v.minus; e.status = v.status; }
       }
-      for (const { x, link } of linked) if (link === "declared" && !weak(x) && !covers(repo, x, was) && !covers(repo, x, now)) add("run-other-files", { run: x.id });
+      for (const { x, link } of linked) if (link === "declared" && !weak(x) && !covers(repo, x.tree, was) && !held(x.tree)) add("run-other-files", { run: x.id });
       basis.push([...was].map(([f]) => [f, now.get(f)]));
       if (got.red) states.push("FAILED");
       else if (edits.length || (changed.length && !got.pass)) { states.push(got.old ? "STALE" : "REPORTED"); if (edits.length) differ(edits); else add(got.old ? "files-changed" : "changed-unchecked", named(changed)); } else settle(got.pass ? "VERIFIED" : "REPORTED");
       if (!got.old) add("commit-only");
     } else {
       // No commit is named, so the only files that are known to be tested are all of them, as they were.
-      const strong = linked.filter(({ x, link }) => !weak(x) && link !== "before" && !repo.voids.has(runId(x))).sort((a, b) => byTime(a.x, b.x));
+      const live = linked.filter(({ x }) => !repo.voids.has(runId(x))).sort((a, b) => inOrder(a.x, b.x)), strong = live.filter(({ x, link }) => !weak(x) && link !== "before");
       const latest = strong.filter(({ x }, i) => !strong.slice(i + 1).some(({ x: y }) => sameCheck(x, y)));
-      const pass = latest.filter(({ x }) => x.result === "pass").at(-1) || null, red = latest.filter(({ x }) => isRed(x)).at(-1) || null;
-      got = { pass, old: pass, red, later: false, before: pass && linked.find(({ x }) => !weak(x) && isRed(x) && x.at < pass.x.at && x.tree !== pass.x.tree && sameCheck(x, pass.x)) };
-      if (red) states.push("FAILED");
+      const pass = latest.filter(({ x }) => x.result === "pass").at(-1) || null;
+      const alike = (a, b) => { if (a === b) return Boolean(a); const [t, then] = [repo.tree(a), repo.tree(b)]; return Boolean(t && then) && [...t, ...then].every(([f]) => f.startsWith(repo.taskDir) || t.get(f) === then.get(f)); };
+      const placeOf = (x) => [...[x.branch && `refs/heads/${x.branch}`, ...repo.trunkRef].filter((r) => r && repo.refs.has(r)).map((r) => repo.at(r)), repo.detached(x.head)].find((p) => p && alike(p.tree, x.tree));
+      const about = pass || (u.done && live.findLast(({ x }) => against(x) && placeOf(x))) || null, place = about && placeOf(about.x);
+      // The files that count are those of the pass. Without a pass they are the ones there now, or no failure would be left to tell.
+      held = (t) => Boolean(about) && alike(t, about.x.tree);
+      got = weigh(repo, linked, held, () => false, null);
+      // The newest word of each check of this work counts as well, whatever files it saw.
+      got.red ||= latest.filter(({ x }) => isRed(x)).at(-1) || null;
+      Object.assign(got, { pass, old: pass, later: false, before: pass && live.find(({ x }) => !weak(x) && isRed(x) && x.at < pass.x.at && !alike(x.tree, pass.x.tree) && sameCheck(x, pass.x)) });
+      if (got.red) states.push("FAILED");
       else if (pass) {
-        const refs = [pass.x.branch && `refs/heads/${pass.x.branch}`, ...repo.trunkRef].filter((r) => r && repo.refs.has(r)), then = repo.tree(pass.x.tree);
-        const alike = (p) => { const t = p && repo.tree(p.tree); return t && then && [...t, ...then].every(([f]) => f.startsWith(repo.taskDir) || t.get(f) === then.get(f)); };
-        const place = [...refs.map((r) => repo.at(r)), repo.detached(pass.x.head)].find(alike), disk = place ? repo.loose(place) : {};
+        const disk = place ? repo.loose(place) : {};
         basis.push([pass.x.tree]);
         doubt = disk.unread;
         if (place && !disk.off?.length) settle("VERIFIED"); else { states.push("STALE"); if (place) differ(disk.off); else add("tree-moved"); }
@@ -399,12 +419,14 @@ function judge(u, repos, project, others) {
   if (verification === "REPORTED" && !why.length) add("reported-only");
   if (!u.done && verification === "UNVERIFIED") add("not-done");
 
+  // A run that the work names and that is gone from a damaged record may have been a failure, and no word of the owner mends one.
+  const doubted = why.some((w) => w.code === "run-missing") && repos.some((r) => r.gaps);
   // The owner's word holds for the work as it was then.
   const key = hash(basis), last = u.decisions.at(-1) || null, current = last && last.basis === key;
-  let approval = !last ? "none" : !current ? "outdated" : last.verdict === "accept" ? "accepted" : "rejected";
-  if (approval === "accepted") { add("accepted", { at: last.at.slice(0, 10) }); if ((settles === "owner" || settles === "either" || (!settles && seen.length)) && !unproven && ["REPORTED", "UNVERIFIED"].includes(verification)) verification = "VERIFIED"; }
+  let approval = !last ? "none" : !current || (last.doubt && last.verdict === "accept") ? "outdated" : last.verdict === "accept" ? "accepted" : "rejected";
+  if (approval === "accepted") { add("accepted", { at: last.at.slice(0, 10) }); if ((settles === "owner" || settles === "either" || (!settles && seen.length)) && !unproven && !doubted && ["REPORTED", "UNVERIFIED"].includes(verification)) verification = "VERIFIED"; }
   if (approval === "rejected") { add("rejected", { why: redact(last.why) }); verification = "FAILED"; }
-  if (approval === "outdated") add("decision-old");
+  if (approval === "outdated") add(current ? "decision-damaged" : "decision-old");
   const looks = u.done && !tested && seen.length && settles !== "test", kindAsks = u.done && ["investigation", "decision"].includes(u.work) && !tested;
   const waits = ["none", "outdated"].includes(approval) && (u.owner || looks || kindAsks);
   if (waits) { approval = approval === "outdated" ? "outdated" : "waiting"; if (u.owner) add("asked-owner"); if (looks) add("look", { paths: seen.slice(0, 3).map((a) => a.path).join(", ") }); else if (kindAsks) add("owner-settles"); }
@@ -498,7 +520,7 @@ export function inspect(project, env = process.env, others = () => null) {
       entries: u.entries, said: u.proof.map(({ sha256, size, basis, ...q }) => ({ ...q, ...(q.note && { note: redact(q.note) }), by: q.source === "operator" ? "owner" : "agent" })), guesses, timeline: line, again: againOf(j),
     };
   });
-  return { works, notes, repos, bad: log.bad + kept.bad, twice: log.twice, orphans };
+  return { works, notes, repos, bad: log.bad + kept.bad + repos.reduce((n, r) => n + r.gaps, 0), twice: log.twice, orphans };
 }
 
 // What a person can type to check it again. It is text for the owner to read and copy, and nothing here runs it.

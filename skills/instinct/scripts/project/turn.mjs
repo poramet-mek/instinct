@@ -8,7 +8,7 @@ import { join, leave, look, readTicket, ticketsIn } from "./line.mjs";
 import { environment, envGap, folderOf, isRed, runId, sameCheck } from "./policy.mjs";
 import { who } from "./activity.mjs";
 import { inputOf } from "./input.mjs";
-import { append, readRuns } from "./run-log.mjs";
+import { append, beganAfter, lostAfter, readLog } from "./run-log.mjs";
 import { lifeOf, sleep } from "./proc.mjs";
 import { WEIGHTS } from "./runner.mjs";
 
@@ -26,8 +26,8 @@ function nameOf(state, env, job) {
 }
 
 // Whether the run that this one waited for answers for it. The record is read again, with the rules for any other evidence.
-function answers(rows, exec, state, env, job) {
-  const x = rows.find((r) => r.exec === exec && !r.kind);
+function answers(log, exec, state, env, job) {
+  const { rows } = log, x = rows.find((r) => r.exec === exec && !r.kind);
   if (!x || !["pass", "fail", "timeout"].includes(x.result) || x.steady !== true || x.proof !== "content" || x.dirty) return null;
   if (x.input !== state.input || x.tier !== job.tier || x.cmd !== job.cmd || x.cwd !== folderOf(job.at) || envGap(x.env, env)) return null;
   // A run that may take longer than the one that was stopped can still pass.
@@ -35,7 +35,8 @@ function answers(rows, exec, state, env, job) {
   // To run a failure again takes a run that began after it.
   if (job.after && !(x.started >= job.after)) return null;
   // Runs from an older version do not stand in this line, so a failure may have come while this one passed.
-  if (x.result === "pass" && rows.some((r) => isRed(r) && !r.ci && r !== x && !r.dirty && r.tree === x.tree && sameCheck(r, x) && r.at > x.started)) return null;
+  // The same holds when a result may be lost that is not older than this pass.
+  if (x.result === "pass" && (lostAfter(log, x) || rows.some((r) => isRed(r) && !r.ci && r !== x && !r.dirty && r.tree === x.tree && sameCheck(r, x) && !beganAfter(x, r)))) return null;
   return x;
 }
 
@@ -112,14 +113,14 @@ export async function turn(job, project, at) {
         for (const x of there) seen.add(x);
         // Whoever left the line may have left an answer.
         // So may a run that began and ended since this one was asked for, while it stood in another line.
-        const since = now.ready && waited && !job.fresh ? readRuns(file).filter((x) => x.exec && !x.kind && x.started >= asked).map((x) => x.exec) : [];
+        const log = job.fresh ? null : readLog(file), since = now.ready && waited && log ? log.rows.filter((x) => x.exec && !x.kind && x.started >= asked).map((x) => x.exec) : [];
         for (const x of [...seen, ...since]) if (!there.has(x) && !done.has(x)) {
           done.add(x);
-          const row = !job.fresh && answers(readRuns(file), x, state, env, job);
+          const row = log && answers(log, x, state, env, job);
           if (!row) continue;
           if (nameOf(await inputOf(job.where), environment(job.where, project), job) !== name) { moved = true; break; }
           leave(ticket);
-          try { append(file, { at: new Date().toISOString(), kind: "shared", of: x, task: job.task, ...who(), gave: row.result, waited: seconds(), spared: row.seconds }); } catch { /* the answer is as good without it */ }
+          try { append(file, { kind: "shared", at: new Date().toISOString(), of: x, task: job.task, ...who(), gave: row.result, waited: seconds(), spared: row.seconds }); } catch { /* the answer is as good without it */ }
           return { shared: row, waited: seconds() };
         }
       }

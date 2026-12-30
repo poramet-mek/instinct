@@ -591,7 +591,7 @@ test("the dashboard shows each task once from the right branch, with the questio
   ].map((r) => JSON.stringify(r)).join("\n") + "\n");
   fs.writeFileSync(path.join(shared, "test-runs.jsonl"), [
     { at, tier: "full", result: "pass", seconds: 10 }, { at, tier: "full", result: "pass", seconds: 30 }, { at, tier: "full", result: "fail", seconds: 5 }, { at, tier: "focused", result: "pass", seconds: 1 },
-  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  ].map((r) => JSON.stringify({ cmd: "npm test", ...r })).join("\n") + "\n");
 
   const data = JSON.parse(run("dashboard.mjs", ["--json"], root).stdout);
   assert.equal(data.scope, "group panel");

@@ -142,7 +142,7 @@ export function measure(s, activity, { days = 30, now = new Date() } = {}) {
   const kinds = {};
   for (const w of done) if (typeof w.minutes === "number") kinds[w.work || "not said"] = (kinds[w.work || "not said"] || 0) + 1;
   return {
-    from: since.toISOString(), to: now.toISOString(), days,
+    from: since.toISOString(), to: now.toISOString(), days, damaged: repos.reduce((n, r) => n + (r.gaps || 0), 0),
     metrics: Object.entries(METRICS).map(([id, [group, unit, how, name, means, limit, source]]) => ({ id, group, unit, how, name, means, limit, source, ...values[id], trend: trends[id] || null })),
     // Whether there is anything to compare a later month with. The target of 30% stays a guess until both groups are full.
     target: { goal: 30, need: NEED, have: took.length, kinds, ready: Object.values(kinds).some((n) => n >= NEED), proven: null },
@@ -156,6 +156,7 @@ export function text(d) {
     out.push("", `## ${name}`);
     for (const m of d.metrics.filter((x) => x.group === g)) out.push(`${m.name[0].padEnd(44)} ${shown(m).padEnd(20)} ${m.how}, ${m.never ? m.limit[0] : m.id === "saved" && m.value !== null ? `${m.num}s not repeated less ${m.den}s added, ${m.n} results` : `${m.num ?? 0} of ${m.den ?? 0}`}`);
   }
+  if (d.damaged) out.push("", `${d.damaged} results in the record of the tests cannot be read. They are in no number, so each count of runs is the least there was.`);
   out.push("", `The target of ${d.target.goal}% less time is a guess and not proven. It needs ${d.target.need} timed tasks of one kind on each side, and there are ${d.target.have} in all.`);
   return out.join("\n");
 }

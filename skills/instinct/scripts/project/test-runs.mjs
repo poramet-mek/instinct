@@ -12,9 +12,9 @@ import { note, who } from "./activity.mjs";
 import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { readTicket, ticketsIn } from "./line.mjs";
-import { decide, environment, EVENTS, explain, folderOf, isRed, hasBlank, judge, rerun, runId, TEST_RUNS } from "./policy.mjs";
+import { decide, environment, EVENTS, explain, folderOf, isRed, hasBlank, judge, lostWords, rerun, runId, TEST_RUNS } from "./policy.mjs";
 import { cleanup, clock } from "./proc.mjs";
-import { append, context, readRuns, recover, runningDir, runsFile } from "./run-log.mjs";
+import { append, context, readLog, recover, runningDir, runsFile } from "./run-log.mjs";
 import { limitOf, machine, weightOf } from "./runner.mjs";
 
 const { command, o } = lib.readArgs(process.argv.slice(2), {
@@ -50,7 +50,10 @@ if (!common) lib.fail("test-runs.mjs needs a git repository: the tree hash is th
 // Inside .git, so it is never committed and every worktree of the repository shares it.
 const file = runsFile(common);
 const where = lib.roots(cwd).workRoot;
-const rows = () => readRuns(file);
+// Read once: what one command says all comes from one moment.
+let once = null;
+const log = () => (once ??= readLog(file)), rows = () => log().rows;
+const damaged = () => { const d = log().damage.at(-1); if (d) console.log(`note: ${lostWords(file, d)}${log().damage.length > 1 ? `. ${log().damage.length} places are damaged` : ""}. What was there is not counted. Nothing repairs it, and a new run counts again.`); };
 // One argument is a whole shell command and runs as it is. Several are words the caller's shell already split,
 // so a word with a space or a sign in it needs its quotes back.
 const word = (w) => (/^[\w@%+=:,./\\-]+$/.test(w) ? w : process.platform === "win32" ? `"${w.replace(/"/g, '\\"')}"` : `'${w.replace(/'/g, "'\\''")}'`);
@@ -96,7 +99,7 @@ if (command === "policy") {
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
   // --again takes a failed run by its id, so its words, quotes and folder come from the record and not from a shell.
-  const again = o.again === undefined ? null : rows().find((x) => isRed(x) && !x.ci && runId(x) === o.again) || lib.fail(`There is no failed run ${o.again} here to run again. Its id is on the "open failure" line of policy.`);
+  const again = o.again === undefined ? null : rows().find((x) => isRed(x) && !x.ci && runId(x) === o.again) || lib.fail(`There is no failed run ${o.again} here to run again. Its id is on the "open failure" line of policy.${log().damage.length ? ` ${log().damage.length} places in the record cannot be read, and it may stand there. Then run its tier with its command.` : ""}`);
   const t = again ? again.tier : o.tier;
   const project = lib.findProject(cwd);
   const own = project?.tests?.[t];
@@ -130,7 +133,7 @@ if (command === "policy") {
   console.log(`${failed.tier}  ${failed.cmd}\nfailed at ${failed.at} on ${failed.head}. Reason to set it aside: ${o.why}\nIt will not count as a pass. Type ${o.run} to go on:`);
   const typed = Buffer.alloc(100);
   if (typed.toString("utf8", 0, fs.readSync(0, typed)).trim() !== o.run) lib.fail("Not confirmed. Nothing was recorded.");
-  append(file, { at: new Date().toISOString(), kind: "void", voids: o.run, why: o.why.trim(), by: "operator" });
+  append(file, { kind: "void", at: new Date().toISOString(), voids: o.run, why: o.why.trim(), by: "operator" });
   console.log(`set aside ${o.run}`);
 } else if (command === "check") {
   const t = o.tier;
@@ -139,7 +142,7 @@ if (command === "policy") {
   const project = lib.findProject(cwd);
   const own = project?.tests?.full;
   if (t === "full" && typeof o.cmd === "string" && (o.cmd !== own || folderOf(cwd) !== ".")) lib.fail(`full is always the recorded command at the top of the repository, ${own || "and none is recorded"}. Nothing here says whether this passed: ${o.cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`}. Leave out --cmd, or check it as focused or affected.`);
-  const { hit, why, failures } = judge({ rows: rows(), tree: now.tree, tier: t, project, cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, project) });
+  const { hit, why, failures } = judge({ log: log(), tree: now.tree, tier: t, project, cmd: typeof o.cmd === "string" ? o.cmd : null, cwd: folderOf(cwd), env: environment(where, project) });
   if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
   const red = failures.filter((f) => f.blocks);
   if (red.length) { console.log(`MISS: ${hit.tier} passed at ${hit.at}, but ${red.map((f) => f.cmd).join(" and ")} failed on the same files. Run only what failed, then check again:\n${red.map((f) => `  ${rerun(where, project, f)}`).join("\n")}`); process.exit(1); }
@@ -153,7 +156,7 @@ if (command === "policy") {
   const landedSince = (from) => (lib.git(["log", "--first-parent", "--format=%h%x09%s", `${from}..HEAD`], cwd) || "").split("\n").filter(Boolean).map((l) => l.split("\t"));
   // Only a pass that policy would trust, whatever the tools were then: the question here is what landed after it.
   const all = rows();
-  const trusted = (x) => { const { hit, failures } = judge({ rows: all, tree: x.tree, tier: "full", project, env: null }); return hit && !failures.some((f) => f.blocks) ? hit : null; };
+  const trusted = (x) => { const { hit, failures } = judge({ log: log(), tree: x.tree, tier: "full", project, env: null }); return hit && !failures.some((f) => f.blocks) ? hit : null; };
   // The proof is the run itself, also when it ran on another commit that holds the same files, as after a squash.
   const history = (lib.git(["log", "--no-show-signature", "--first-parent", "--format=%H%x09%T%x09%h%x09%s", "HEAD"], cwd) || "").split("\n").map((l) => l.split("\t"));
   const byTree = new Map();
@@ -171,6 +174,7 @@ if (command === "policy") {
   const landed = passes[0]?.landed || (base ? landedSince(base) : []);
   const from = passes.length ? `since the full pass at ${passes[0].run.at} on head ${passes[0].run.head}${passes[0].on.startsWith(passes[0].run.head) ? "" : ` (${passes[0].on} holds the same files)`}` : base ? `since it left ${project.upstream}, with no full pass recorded` : null;
   console.log(`${every && landed.length >= every ? "DUE: " : ""}${from ? `${landed.length} landed ${from}.` : "No full pass is recorded on this branch."} A full run belongs before this branch goes up${project?.upstream ? ` to ${project.upstream}` : ""}${every ? `, or at ${every} landed` : ""}.`);
+  damaged();
   const taskDir = lib.docsMap(project).task.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
   const by = new Map();
   for (const [sha, subject] of landed) {
@@ -212,4 +216,5 @@ if (command === "policy") {
   if (shared.length) console.log(`shared: ${shared.length} asked for a test that was already running and took its result. They waited ${sum("waited")}s in all, and running it themselves would have taken about ${sum("spared")}s`);
   if (why.size) console.log("why they ran:");
   for (const [reason, { runs, seconds }] of [...why].sort((a, b) => b[1].runs - a[1].runs)) console.log(`  ${String(runs).padStart(4)}  ${Math.round(seconds)}s  ${reason}`);
+  damaged();
 }
