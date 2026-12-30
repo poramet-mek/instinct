@@ -41,7 +41,7 @@ const T = (s) => new Date(Date.UTC(2026, 0, 5, 9, 0, s)).toISOString();
 // Writes the record a run would leave: [tier, result, more]. Runs follow each other unless `more` gives a time.
 function seed(root, ...list) {
   const tree = git(root, "rev-parse", "HEAD^{tree}"), head = git(root, "rev-parse", "--short=10", "HEAD");
-  const text = list.map(([tier, result, more], i) => JSON.stringify({ at: T(i * 10 + 5), started: T(i * 10), tier, cmd: CMD[tier], cwd: ".", tree, head, dirty: false, input: tree, steady: true, result, seconds: 5, who: null, env: { os: `${process.platform}-${process.arch}` }, branch: "develop-ann", task: null, work: null, ...more }));
+  const text = list.map(([tier, result, more], i) => JSON.stringify({ at: T(i * 10 + 5), started: T(i * 10), tier, cmd: CMD[tier], cwd: ".", tree, head, dirty: false, input: tree, steady: true, proof: "content", result, seconds: 5, who: null, env: { os: `${process.platform}-${process.arch}` }, branch: "develop-ann", task: null, work: null, ...more }));
   write(root, ".git/instinct/test-runs.jsonl", text.join("\n") + "\n");
 }
 const policy = (root, event, ...args) => { const r = run("test-runs.mjs", ["policy", "--event", event, ...args, "--json"], root); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };

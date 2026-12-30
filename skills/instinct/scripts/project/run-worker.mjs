@@ -4,7 +4,7 @@
 // caller is gone, and this one stops the test. There is no service: it ends with its run.
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { inputOf } from "./input.mjs";
+import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { join, leave, mark, sweep } from "./line.mjs";
 import { environment, folderOf } from "./policy.mjs";
@@ -63,7 +63,7 @@ async function main(job) {
 
   // From here on there is something to record, whatever happens.
   const from = Date.now(), clock = performance.now(), ran = meter();
-  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...before, who: job.who, env, exec, limit };
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit };
   if (ticket) mark(ticket, { started: row.started, row });
   const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec } });
   const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
@@ -108,7 +108,9 @@ async function main(job) {
   const word = { timeout: "TIMEOUT", cancelled: "CANCELLED", interrupted: "INTERRUPTED", error: "ERROR" }[result] || result.toUpperCase();
   const code = first.ended?.code;
   say(`\n${word} ${tier} in ${seconds}s at ${before.head}${result === "fail" && code !== 1 ? ` (${code === null ? `ended by ${first.ended.signal}` : `exit code ${code}`} of the command itself)` : ""}${before.dirty ? " (dirty tree, not reusable)" : steady || !after ? "" : " (files changed during the run, not reusable)"}: ${cmd}`);
-  if (after && !steady && !before.dirty) say(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || `HEAD moved to ${after.head}`).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
+  if (before.dirty && !before.why.startsWith("the tree has uncommitted changes")) say(`It counts for no commit: ${before.why}.`);
+  if (before.sparse) say(`This checkout leaves out ${before.left} files of the commit, so the result counts for no other checkout.`);
+  if (after && !steady && !before.dirty) say(`Changed since it started: ${(lib.git(["status", "--porcelain"], where) || (after.head !== before.head ? `HEAD moved to ${after.head}` : after.why || "files that Git does not list")).split("\n").slice(0, 5).map((l) => l.trim()).join(", ")}`);
   if (result === "timeout") say(`It ran longer than its limit of ${limit / 60} minutes and was stopped. That is no pass and no failed assertion. Find out what it waits for before you run it again. --timeout <minutes> gives one run another limit.`);
   if (result === "error") say(`The command could not start: ${first.ended.err.message}`);
   if (["cancelled", "interrupted"].includes(result)) say("It did not finish, so it says nothing about the files.");

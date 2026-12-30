@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { inputOf } from "./input.mjs";
+import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { readTicket, ticketsIn } from "./line.mjs";
 import { decide, environment, EVENTS, explain, folderOf, isRed, hasBlank, judge, rerun, runId, TEST_RUNS } from "./policy.mjs";
@@ -86,7 +86,7 @@ function throughWorker(job) {
 }
 
 if (command === "policy") {
-  const d = decide({ cwd, event: o.event, from: o.from, to: o.to, scope: o.scope, cmd: o.cmd });
+  const d = await decide({ cwd, event: o.event, from: o.from, to: o.to, scope: o.scope, cmd: o.cmd });
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
   // --again takes a failed run by its id, so its words, quotes and folder come from the record and not from a shell.
@@ -108,7 +108,8 @@ if (command === "policy") {
 } else if (command === "record") {
   const t = o.tier;
   // A CI job ran the commit, in a place of its own, whatever this checkout and this machine hold.
-  const ci = typeof o.ci === "string", s = await inputOf(where);
+  const ci = typeof o.ci === "string", { proof, ...s } = kept(await inputOf(where));
+  // Whoever types a result in shows nothing about the files it ran on.
   record({ tier: t, cmd: o.cmd, ...s, ...(ci ? { dirty: false, input: s.tree } : { cwd: folderOf(cwd), env: environment(where, lib.findProject(cwd)) }), result: o.result, seconds: Number(o.seconds) || null, who: typeof o.who === "string" ? o.who : null, ...(ci && { ci: o.ci }) });
   if (!ci && s.dirty) console.log("The tree has uncommitted changes, so this says nothing about the commit.");
   console.log(`recorded ${o.result} ${t}${o.result === "pass" ? ". It is a note: only a pass from test-runs.mjs run is reused" : ""}`);
@@ -128,7 +129,7 @@ if (command === "policy") {
 } else if (command === "check") {
   const t = o.tier;
   const now = await inputOf(where);
-  if (now.dirty) { console.log("MISS: the tree has uncommitted changes, so no recorded run describes it."); process.exit(1); }
+  if (now.dirty) { console.log(`MISS: ${now.why}, so no recorded run describes it.`); process.exit(1); }
   const project = lib.findProject(cwd);
   const own = project?.tests?.full;
   if (t === "full" && typeof o.cmd === "string" && (o.cmd !== own || folderOf(cwd) !== ".")) lib.fail(`full is always the recorded command at the top of the repository, ${own || "and none is recorded"}. Nothing here says whether this passed: ${o.cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`}. Leave out --cmd, or check it as focused or affected.`);

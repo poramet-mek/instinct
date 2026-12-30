@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inputOf } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { readRuns, runsFile } from "./run-log.mjs";
 
@@ -101,7 +102,8 @@ function envGap(then = {}, now) {
 // Every failure recorded on these files, and what became of it. A failure stays open until the same check passes in a
 // run that began after the failure ended, on the same system. The time decides and not the line in the file, because a slow run that began
 // first is written last. Nothing else closes one: not another check, not a wider one, not a pass somebody typed.
-// Without env, a pass in any environment closes it.
+// Without env, a pass in any environment closes it. A pass whose files were not compared with the commit closes none, and
+// one from a sparse checkout closes only what failed without the same files.
 export function failuresOn(rows, tree, env) {
   const aside = new Map(rows.filter((x) => x.kind === "void").map((x) => [x.voids, x]));
   const on = rows.filter((x) => x.tree === tree && !x.dirty);
@@ -109,7 +111,7 @@ export function failuresOn(rows, tree, env) {
   const job = (x) => x.ci?.replace(/\/attempts\/\d+$/, "");
   const closes = (p, f) => p.result === "pass" && p.cmd === f.cmd && (f.ci
     ? job(p) === job(f) && p.at > f.at
-    : p.steady === true && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && !(env && envGap(p.env, env)));
+    : p.steady === true && p.proof === "content" && (!p.sparse || p.sparse === f.sparse) && sameCheck(p, f) && p.started >= f.at && !(p.env?.os && f.env?.os && p.env.os !== f.env.os) && !(env && envGap(p.env, env)));
   return on.filter(isRed).map((f) => {
     const id = runId(f), by = aside.get(id);
     return { id, tier: f.tier, cmd: f.cmd, cwd: f.cwd, at: f.at, result: f.result, ...(f.ci && { ci: f.ci }), ...(env && !f.ci && f.env?.os && f.env.os !== env.os && { os: f.env.os }), state: by ? "set aside" : on.some((p) => closes(p, f)) ? "passed later" : "open", ...(by && { why: by.why }) };
@@ -152,6 +154,8 @@ export function judge({ rows, tree, tier, project, cmd, cwd = ".", env, ships = 
     if (x.ci) return `${pass} is a note about CI (${x.ci}). Nothing here checked its job, its commit or which tests it ran`;
     if (x.steady === false) return `files changed while ${pass} ran, so nothing shows which files it tested`;
     if (x.steady !== true) return `${pass} was typed in, not run by test-runs.mjs run`;
+    if (x.proof !== "content") return `${pass} comes from an older runner, which believed git status and did not compare the files with the commit`;
+    if (x.sparse) return `${pass} ran in a sparse checkout that leaves out ${x.left ?? "some"} files of the commit`;
     if (!want.cmd) return `no ${tier} command is recorded, so nothing shows that ${pass} ran the right tests`;
     if (x.cmd !== want.cmd && !ranIn(x.cmd, want.cmd)) return `${pass} ran another command: ${x.cmd}. Nothing shows that it ran ${want.cmd}`;
     if (x.cwd !== want.cwd) return `${pass} ran in another folder: ${x.cwd}`;
@@ -214,7 +218,7 @@ export function treeToShip(root, ours, theirs) {
   return { tree, moved: tree !== ours.tree };
 }
 
-export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) {
+export async function decide({ cwd, event, from, to, scope, cmd, env = process.env }) {
   const { workRoot: root, common } = lib.roots(cwd);
   const project = lib.findProject(cwd, env);
   const c = config(root, project);
@@ -348,10 +352,10 @@ export function decide({ cwd, event, from, to, scope, cmd, env = process.env }) 
   const command = (tier !== "full" && cmd) || recorded;
   if (!command) out.missing.push({ setting: `tests.${tier}`, state: "missing", why: "no command is recorded", fix: `project.mjs set --test ${tier}=<command>` });
   if (tier === "full" && cmd && (cmd !== recorded || folderOf(cwd) !== ".")) out.notes.push(`${cmd}${folderOf(cwd) === "." ? "" : ` in ${folderOf(cwd)}`} is not used. This answer is about the full command, ${recorded || "which is not recorded"}, and says nothing about whether yours passed.`);
-  const dirty = from === current && fromSide !== "remote" && Boolean(lib.git(["status", "--porcelain"], root));
+  const here = from === current && fromSide !== "remote" ? await inputOf(root) : null;
   // Past the gathering branch, or into the release branch, everything on the branch ships. A commit with no name may be that branch.
   const ships = above || (nameless && Boolean(trunk.value || upstream.value)) || Boolean(to && to === release.value);
-  if (dirty) out.reuse = { valid: false, why: "the tree has uncommitted changes, so no recorded run describes it" };
+  if (here?.dirty) out.reuse = { valid: false, why: `${here.why}, so no recorded run describes it` };
   else if (!ship.tree) out.reuse = { valid: false, why: ship.conflict ? `${fromLabel} conflicts with ${toLabel}` : `the files of ${fromLabel} could not be read` };
   else {
     const { hit, why, failures } = judge({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
