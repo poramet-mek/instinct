@@ -1,6 +1,6 @@
 ---
 type: task
-status: open
+status: in progress
 ticket: NO-TICKET
 ---
 
@@ -20,7 +20,7 @@ Three of its causes were reproduced in `test-runs.mjs` on Windows, with a suite 
 
 There is also no time limit on a run. `docs-check.mjs --help` and `dashboard.mjs --help` do their normal work, which is light.
 
-**Approved by the owner, not started.** The work begins after Phase 3C passes its external review, and each part first gets a design for the owner to approve. The six points of the first proposal are all in the four parts below.
+**Design written, waiting for the owner. No code is changed.** The design of all four parts is in [test-run-safety](../proposals/test-run-safety.md). The six points of the first proposal are all in the four parts below.
 
 ## A. No run by accident
 

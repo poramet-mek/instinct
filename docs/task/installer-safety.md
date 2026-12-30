@@ -1,6 +1,6 @@
 ---
 type: task
-status: in progress
+status: done
 ticket: NO-TICKET
 ---
 
@@ -18,7 +18,9 @@ ticket: NO-TICKET
   - [x] Delete from the work folder only what the journal proves by place and hash (C2)
 - [x] External review of 3C.1: C1 to C3 pass, on Windows and Linux
 - [x] Phase 3C.2: never delete a `node_modules` folder. An uninstall, or an install that drops the skill, moves it whole to `instinct-backup/` (C4)
-- [ ] External review of 3C.2
+- [x] External review of 3C.2
+
+**Phase 3C: ACCEPTED** by the owner on 2026-12-30, at commit `4cbe479`. The external review ran 139 of 139 tests on Windows and on Linux, 11 of 11 installer safety cases and 6 of 6 harnesses. No P0 or P1 is open in what it checked.
 
 Limits that are known and accepted for now:
 
