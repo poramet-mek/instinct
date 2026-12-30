@@ -1,6 +1,6 @@
 ---
 type: task
-status: in progress
+status: done
 ticket: NO-TICKET
 ---
 
@@ -20,7 +20,7 @@ Three of its causes were reproduced in `test-runs.mjs` on Windows, with a suite 
 
 There is also no time limit on a run. `docs-check.mjs --help` and `dashboard.mjs --help` do their normal work, which is light.
 
-**Part A is accepted. B, C and D are done. The first review of them asked for changes on Linux, which are made and wait for the next review.** Sharing results between runs on uncommitted files stays off until that review. The design of all four parts, with the decisions of the owner, is in [test-run-safety](../proposals/test-run-safety.md). The six points of the first proposal are all in the four parts below.
+**ACCEPTED** by the owner on 2026-12-30, at commit `d1b1cba`: parts A to D, after the external review of the Linux round. It ran 200 of 200 tests on Linux and 10 of 10 integration cases, the docs check passed, and F1 to F4 are closed. Sharing results between runs on uncommitted files stays off. Turning it on needs a decision of its own. The design of all four parts, with the decisions of the owner, is in [test-run-safety](../proposals/test-run-safety.md). The six points of the first proposal are all in the four parts below.
 
 ## A. No run by accident
 

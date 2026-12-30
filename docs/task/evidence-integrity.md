@@ -1,6 +1,6 @@
 ---
 type: task
-status: in progress
+status: done
 ticket: NO-TICKET
 ---
 
@@ -8,7 +8,7 @@ ticket: NO-TICKET
 
 **Goal:** a recorded pass counts for a set of files only when those files are the ones it tested, also when `git status` says that nothing changed.
 
-**P1, confirmed and fixed. It waits for review.** Checked on Windows and Linux. What was built is in section 17 of [test-run-safety](../proposals/test-run-safety.md).
+**P1, confirmed and fixed. ACCEPTED** by the owner on 2026-12-30, at commit `d1b1cba`, with [test-run-safety](test-run-safety.md). Checked on Windows and Linux. What was built is in section 17 of [test-run-safety](../proposals/test-run-safety.md).
 
 ## The problem
 
