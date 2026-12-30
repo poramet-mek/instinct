@@ -95,6 +95,37 @@ test("a percentage names both of its parts", () => {
   assert.deepEqual(part("owner"), [1, 6, 1]);
 });
 
+test("what shows the state before the work counts for no number about the work", () => {
+  const before = { seen: true, before: true, result: "pass", link: "before", cmd: "t", at: at(80) }, pass = { seen: true, result: "pass", link: "declared", cmd: "t", at: at(70) };
+  const d = of({ works: [work({ runs: [before] }), work({ artifacts: [{ state: "intact", before: true }] }), work({ runs: [{ ...before, result: "fail" }, pass], verification: "VERIFIED" })] });
+  const part = (id) => [d(id).num, d(id).den];
+  assert.deepEqual([part("coverage"), part("bare"), part("first"), part("failed"), part("caught")], [[1, 3], [2, 3], [1, 1], [0, 1], [0, 1]]);
+});
+
+test("files that cannot be read, a word of the owner and a check of many works each count as what they are", () => {
+  const pass = { seen: true, result: "pass", link: "declared", cmd: "t", at: at(70), id: "one" }, c = [{}];
+  const d = of({ works: [
+    work({ commits: c, runs: [pass], verification: "VERIFIED" }), work({ commits: c, runs: [pass], verification: "VERIFIED" }), work({ commits: c, runs: [pass], verification: "UNVERIFIED" }), work({ commits: c, runs: [pass], verification: "STALE" }),
+    work({ commits: c, runs: [pass], verification: "FAILED", approval: "rejected", why: [{ code: "rejected" }] }), work({ commits: c, runs: [{ ...pass, result: "fail" }], verification: "FAILED", approval: "rejected", why: [{ code: "red" }, { code: "rejected" }] }),
+  ] });
+  const part = (id) => [d(id).num, d(id).den];
+  assert.deepEqual([part("verified"), part("stale"), part("failed"), part("first")], [[2, 6], [1, 3], [1, 6], [5, 6]]);
+});
+
+test("two projects, a copied record and several sessions keep their results apart", () => {
+  const run = ran(100), twin = { ...run, result: "fail" }, day = (h, o) => ({ of: run.exec, at: at(h * 60), spared: 60, ...o });
+  const many = (projects, rows = []) => { const m = measure({ projects }, { rows }, { now }).metrics; return (id) => m.find((x) => x.id === id).value; };
+  const p = (name, runs, shared = []) => ({ name, works: [], repos: [{ runs, shared, cleanups: [] }] });
+  assert.equal(many([p("a", [run]), p("b", [structuredClone(run)])])("runs"), 1, "the same line in a copied folder");
+  assert.equal(many([p("a", [run]), p("b", [twin])])("runs"), 2, "only the number is the same");
+  const reuse = (project, o = {}) => ({ kind: "policy", decision: "reuse", project, run: run.exec, at: at(60), spared: 60, ...o });
+  // One session was given the result by sharing in a, and asked again there. In b the same number is another run.
+  const both = many([p("a", [run], [day(1, { session: "s" })]), p("b", [twin])], [reuse("a", { session: "s" }), reuse("b", { session: "s" })]);
+  assert.deepEqual([both("shared"), both("reused"), both("prevented")], [1, 2, 2]);
+  const none = many([p("a", [run])], [reuse("a"), reuse("a", { at: at(61) }), reuse("a", { at: at(60 * 24) }), reuse("a", { session: "x" }), reuse("a", { session: "y" })]);
+  assert.equal(none("reused"), 4, "no session: once for each day. Two sessions of one day: twice");
+});
+
 test("every number says what it is, where it is from and what it cannot say, in both languages", () => {
   for (const [id, [group, , how, name, means, limit, source]] of Object.entries(METRICS)) {
     assert.ok(["task", "runner", "quality"].includes(group) && ["measured", "estimated"].includes(how), id);
