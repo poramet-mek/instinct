@@ -35,7 +35,7 @@ flowchart LR
   agent[agent] -->|add| wl[worklog]
   agent -->|run| runs[บันทึก test ใน .git]
   agent -->|policy, check, hook| act[activity]
-  owner[เจ้าของ] -->|approve, reject| ev[evidence]
+  owner[เจ้าของ] -->|accept, reject| ev[evidence]
   agent -->|add| ev
   git[(git)] --> judge
   wl --> judge[evidence.mjs ตรวจตอนอ่าน]
@@ -65,11 +65,11 @@ flowchart LR
 | ช่อง | ความหมาย |
 |---|---|
 | `id` | แฮชของเนื้อหา ส่งซ้ำได้แถวเดียว |
-| `type` | `commit` `run` `artifact` `screenshot` `docs` `ci` `review` `manual` `link` `approval` |
-| `source` | `system` เครื่องเห็นเอง · `agent` agent บอก · `operator` เจ้าของตัดสิน |
-| `entry` `task` | งานที่หลักฐานนี้เป็นของ |
+| `type` | `commit` `run` `artifact` `screenshot` `ci` `review` `manual` `link` `note` `approval` |
+| `source` | `agent` agent บอก · `operator` เจ้าของตัดสิน สิ่งที่เครื่องเห็นเองไม่เก็บ แต่ตรวจใหม่จาก git และบันทึก test ตอนอ่าน |
+| `for` | รหัสรายการ หรือ `task:<ชื่อ>` ที่หลักฐานนี้เป็นของ |
 | `commit` `run` `path`+`sha256` `url` | ตัวชี้ มีเฉพาะที่ใช้ |
-| `result` `method` `note` `at` | ผล วิธีตรวจ คำอธิบาย เวลา |
+| `before` `verdict` `basis` `note` `at` | สภาพก่อนแก้ คำตัดสิน ลายนิ้วมือของงานตอนตัดสิน คำอธิบาย เวลา |
 
 commit และ run อ่านรายละเอียดจาก git และบันทึก test ตอนแสดงผล จึงไม่เก็บซ้ำ
 
@@ -110,7 +110,7 @@ run นับให้งานหนึ่งเมื่อไฟล์ที�
 | `bug` | test ผ่าน | ผลที่ล้มก่อนแก้ |
 | `feature` | test ผ่าน | |
 | `ui` | test ผ่าน หรือเจ้าของดูภาพแล้วรับ | ภาพก่อนและหลัง |
-| `docs` | ตรวจเอกสารผ่าน หรือ test ผ่าน | |
+| `docs` | คำสั่งตรวจเอกสารหรือ test ที่รันผ่าน `test-runs.mjs` ผ่าน | |
 | `investigation` `decision` `other` | เจ้าของรับ | ไฟล์ผลหรือแหล่งข้อมูล |
 | ไม่ระบุ | test ผ่าน | |
 

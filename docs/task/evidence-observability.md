@@ -1,0 +1,57 @@
+---
+type: task
+status: in progress
+ticket: NO-TICKET
+---
+
+# Evidence and observability
+
+**Goal:** the owner opens one page and sees which finished work is proven, which is only reported, which agents run which build, and what the plugin saves, without reading a chat.
+
+The design, with the audit that started it, is in [evidence-observability](../proposals/evidence-observability.md). The guide for the owner is [evidence](../guide/evidence.md).
+
+## Parts
+
+- [x] Health of each install, each program and each hook, read without a change to any of them
+- [x] Evidence with each entry, an audit of old entries, and the owner's own decision
+- [x] The worklog, git, the record of the tests and the agent linked by names and content, never by time
+- [x] One page for the owner, in Thai and English, on a desktop and a phone
+- [x] Numbers with a definition, both parts of each ratio, a source and a limit
+- [ ] The external review
+
+## The cases of the owner
+
+Each number stands in the name of the test that covers it. O is `observe.test.mjs`, R is `observe-record.test.mjs`, H is `health.test.mjs`, P is `evidence-page.test.mjs`, M is `metrics.test.mjs`, all in `skills/instinct/scripts/project/`.
+
+| Case | Where | Case | Where |
+|---|---|---|---|
+| 1 done, no evidence | O | 20 one version, two commits | H |
+| 2 a commit, no test | O | 21 files, no program | H |
+| 3 a pass on these files | O | 22 program, plugin not loaded | H |
+| 4 an edit after the test | O | 23 plugin, no runner | H |
+| 5 git flags hide an edit | O | 24 own skill settings | H |
+| 6 fail after pass | O | 25 a chosen set of skills | H |
+| 7 timeout, interrupted | O | 26 a shared folder | H |
+| 8 a file gone or changed | R | 27 hook not wired | H |
+| 9 work without a test | R | 28 hook wired, never seen | H |
+| 10 waits for the owner | R | 29 runtime not proven | H |
+| 11 many agents | R | 30 sharing, no double count | M |
+| 12 many worktrees | R | 31 too little data | M |
+| 13 one task name, two projects | R | 32 secrets | R |
+| 14 old entries | O | 33 read only | R, H, P |
+| 15 a commit that is not there | O | 34 writes during the page | P |
+| 16 another repository | R | 35 CLI, JSON and page agree | P |
+| 17 a second try | R | 36 many records | P |
+| 18 no data | H, P | 37 another revision | O |
+| 19 damaged data | P | 38 an interrupted write | R, P |
+
+Sample data comes from `node scripts/evidence-demo.mjs <new folder>`. It runs the real scripts in projects made for it, so each status on its page is a judged one.
+
+## Limits that stay
+
+- Nothing records which skill an agent opened, how long an agent worked, or how long a person waited. The page says so.
+- An agent that starts a test straight from a shell leaves no record. The skills and the session hook ask for the runner, and nothing forces it.
+- `accept` and `reject` refuse to run under a known agent or without a terminal. A program that hides what it is can pass. This stops an accident and not an attack.
+- The hiding of credentials knows common forms and not every one.
+- Entries from before this change keep their state. `audit` proposes, and nobody fills in evidence afterwards by guess.
+- The target of 30% less time is not proven. The guide holds the plan of the experiment.

@@ -101,12 +101,12 @@ export const userHome = (env = process.env) => (process.platform === "win32" ? e
 export function seen(hook, env = process.env) {
   try {
     if (!fs.existsSync(lib.homeDir(env))) return;
-    const dir = configDir(env), file = path.join(seenDir(env), `${hash(hook, lib.norm(dir))}.json`), rev = revision();
+    const dir = configDir(env), file = path.join(seenDir(env), `${hash(hook, lib.norm(dir))}.json`);
     const s = fs.statSync(file, { throwIfNoEntry: false });
     if (s && Date.now() - s.mtimeMs < SEEN_EVERY) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ hook, config: dir, at: new Date().toISOString(), rev }));
+    fs.writeFileSync(tmp, JSON.stringify({ hook, config: dir, at: new Date().toISOString(), rev: revision() }));
     fs.renameSync(tmp, file);
   } catch { /* a hook goes on without its trace */ }
 }
