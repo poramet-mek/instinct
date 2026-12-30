@@ -197,6 +197,17 @@
 
 **จบเมื่อ และได้อะไรกลับมา:** ภาพของชิ้นงานในที่ใช้จริง ตัวเลขเป้าหมายเทียบกับที่วัดได้ ที่มา สัญญาอนุญาต และค่าใช้จ่าย
 
+**งาน 3D** ใช้ [`asset-3d.md`](../../../skills/instinct/references/asset-3d.md) เพิ่ม ซึ่งสร้างด้วย Blender ในเครื่อง ไม่ต้องใช้บริการสร้างโมเดลแบบเสียเงิน และแยกวิธีทำตามชนิด: อาวุธและของประกอบฉาก มอนสเตอร์ ตัวละคร สัตว์ อาคารและฉาก ต้นไม้และหิน คำสั่งเดียวกันใช้ได้กับ agent ทุกค่าย:
+
+```text
+node <instinct>/scripts/asset3d/asset.mjs doctor
+node <instinct>/scripts/asset3d/asset.mjs run build.py -- out.glb
+node <instinct>/scripts/asset3d/asset.mjs inspect out.glb --spec spec.json --out proof
+node <instinct>/scripts/asset3d/asset.mjs view out.glb
+```
+
+`<instinct>` คือโฟลเดอร์ `skills/instinct` ที่ติดตั้งไว้ ตัวละครอนิเมะที่หน้าต้องสวยควรเริ่มจากโมเดลฐาน เช่น VRoid ไม่ใช่ปั้นหน้าด้วย script
+
 **ตัวอย่าง:**
 
 ```text
