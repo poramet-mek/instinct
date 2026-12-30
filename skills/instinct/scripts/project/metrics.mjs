@@ -97,9 +97,11 @@ export function measure(s, activity, { days = 30, now = new Date() } = {}) {
   const day = (t) => lib.day(new Date(t)), key = (run, x) => `${run} ${x.session || day(x.at)}`;
   const by = new Map(activity.rows.filter((x) => x.decision === "reuse" && x.run && names.has(x.project) && recent(x.at)).map((x) => [key(x.run, x), x])), taken = new Set(shared.map((x) => key(x.of, x)));
   const answers = runs.length + shared.length + by.size, extra = [...by].filter(([k]) => !taken.has(k)).map(([, x]) => x);
-  put("reused", by.size, answers, { num: by.size, den: answers, digits: 0 });
+  // The answers of policy are known only when a build that records them was at work in this time.
+  const heard = activity.rows.some((x) => x.kind === "policy" && recent(x.at) && names.has(x.project));
+  put("reused", heard || by.size ? by.size : null, answers, { num: by.size, den: answers, digits: 0 });
   put("shared", shared.length, answers, { num: shared.length, den: answers, digits: 0 });
-  put("prevented", shared.length + extra.length, answers, { num: shared.length + extra.length, den: answers, digits: 0 });
+  put("prevented", heard || shared.length + extra.length ? shared.length + extra.length : null, answers, { num: shared.length + extra.length, den: answers, digits: 0 });
   middle("queue", runs.map((x) => x.queued).filter((x) => x > 0), runs.length);
   for (const [id, result] of [["timeouts", "timeout"], ["cancelled", "cancelled"], ["interrupted", "interrupted"]]) count(id, runs.filter((x) => x.result === result), runs.length);
   share("cleaned", swept.filter((x) => x.state === "done"), swept);
@@ -146,7 +148,7 @@ export function text(d) {
   const out = [`# Numbers from ${d.from.slice(0, 10)} to ${d.to.slice(0, 10)}`];
   for (const [g, name] of [["task", "Tasks"], ["runner", "Test runner"], ["quality", "Quality"]]) {
     out.push("", `## ${name}`);
-    for (const m of d.metrics.filter((x) => x.group === g)) out.push(`${m.name[0].padEnd(44)} ${shown(m).padEnd(20)} ${m.how}, ${m.never ? m.limit[0] : m.id === "saved" ? `${m.num}s not repeated less ${m.den}s added, ${m.n} results` : `${m.num ?? 0} of ${m.den ?? 0}`}`);
+    for (const m of d.metrics.filter((x) => x.group === g)) out.push(`${m.name[0].padEnd(44)} ${shown(m).padEnd(20)} ${m.how}, ${m.never ? m.limit[0] : m.id === "saved" && m.value !== null ? `${m.num}s not repeated less ${m.den}s added, ${m.n} results` : `${m.num ?? 0} of ${m.den ?? 0}`}`);
   }
   out.push("", `The target of ${d.target.goal}% less time is a guess and not proven. It needs ${d.target.need} timed tasks of one kind on each side, and there are ${d.target.have} in all.`);
   return out.join("\n");

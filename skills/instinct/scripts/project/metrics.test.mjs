@@ -34,6 +34,11 @@ test("(31) without enough records a number is unknown and never 0", () => {
   assert.equal(nine("duration90").value, null);
   // What nothing records stays unknown, however much there is.
   for (const id of ["agent", "rework", "waiting", "person"]) assert.deepEqual([nine(id).value, nine(id).never], [null, true], id);
+  // Runs without any answer of policy on record: a build that keeps none may have been at work.
+  const old = of({ runs: [ran(10)] });
+  assert.deepEqual([old("reused").value, old("prevented").value, old("shared").value], [null, null, 0]);
+  const asked = of({ runs: [ran(10)], notes: [{ kind: "policy", decision: "run", project: "p", at: at(5) }] });
+  assert.deepEqual([asked("reused").value, asked("prevented").value], [0, 0]);
   assert.equal(nine.d.target.proven, null);
   assert.equal(nine.d.target.ready, false);
 });

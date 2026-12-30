@@ -468,7 +468,7 @@ accept and reject are for the owner alone, in a terminal of their own.`,
   const cwd = path.resolve(o.dir || process.cwd());
   if (command === "status") {
     const s = survey(o), want = o.status && STATUSES.find((x) => x.toLowerCase().startsWith(o.status));
-    const works = s.projects.flatMap((p) => p.works).filter((w) => (!o.task || w.task === o.task) && (!want || w.status === want)).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || String(b.updated).localeCompare(String(a.updated)));
+    const works = s.projects.flatMap((p) => p.works).filter((w) => (!o.task || w.task === o.task) && (!want || w.status === want)).sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || (b.updated || "").localeCompare(a.updated || ""));
     if (o.json) console.log(JSON.stringify({ at: s.at, works: works.map((w) => ({ ...w, why: w.why.map((x) => ({ ...x, text: say(x) })) })) }, null, 2));
     else {
       if (!s.projects.length) console.log("No recorded project matches. Run the setup-project skill, or pass --all.");

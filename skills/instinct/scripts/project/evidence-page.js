@@ -76,7 +76,7 @@
     const bare = (p) => done.filter((w) => w.project === p && !w.shown), all = D.projects.flatMap((p) => bare(p.name));
     const plain = (href, text, kind) => h("li", {}, h("a", { class: "row", href }, h("div", {}, h("span", { class: "st s-REPORTED" }, t(kind))), h("div", { class: "m t" }, text)));
     const look = [
-      ...D.works.filter(needs).sort((a, b) => rank(a) - rank(b) || String(b.updated).localeCompare(String(a.updated))).slice(0, 8).map(row),
+      ...D.works.filter(needs).sort((a, b) => rank(a) - rank(b) || (b.updated || "").localeCompare(a.updated || "")).slice(0, 8).map(row),
       ...D.projects.filter((p) => bare(p.name).length).map((p) => plain(params("work", { project: p.name, bare: "1" }), t("bareRow", { n: bare(p.name).length, p: p.name }), "cover")),
       ...D.projects.filter((p) => p.questions).map((p) => plain(`#/projects`, t("askRow", { n: p.questions, p: p.name }), "questions")),
       ...D.health.harnesses.filter((x) => ["damaged", "unknown", "old"].includes(x.state)).map((x) => plain("#/health", t("instRow", { p: x.name, s: of(INST, x.state) }), "copyOf")),
@@ -89,7 +89,7 @@
         done.length ? [h("div", { class: "strip", "aria-hidden": "true" }, ["VERIFIED", "PENDING OWNER REVIEW", "STALE", "FAILED", "REPORTED"].filter(n).map((s) => h("i", { class: `f-${short(s)}`, css: { flex: `${n(s)} 1 0` } }))), h("div", { class: "legend" }, ["VERIFIED", "PENDING OWNER REVIEW", "STALE", "FAILED", "REPORTED"].map((s) => h("a", { href: params("work", { status: s, stage: "done" }) }, badge(s), n(s))))] : null),
       facts([[D.projects.length, t("projects"), "#/projects"], [D.works.filter((w) => w.stage === "active" && !quiet(w)).length, t("active"), params("work", { stage: "active" })], [done.length, t("done"), params("work", { stage: "done" })], [proven, t("proven"), params("work", { stage: "done", proven: "1" })], [all.length, t("bare"), params("work", { stage: "done", bare: "1" })], [!good.length ? "0" : `${good.filter((x) => ["whole", "partial"].includes(x.state)).length}/${good.length}`, t("installs"), "#/health"]]),
       section(t("attention"), look.length ? h("ul", { class: "rows" }, look) : h("p", {}, t("calm"))),
-      section(t("latest"), h("ul", { class: "rows" }, D.works.filter((w) => !quiet(w)).sort((a, b) => String(b.updated).localeCompare(String(a.updated))).slice(0, 5).map(row))),
+      section(t("latest"), h("ul", { class: "rows" }, D.works.filter((w) => !quiet(w)).sort((a, b) => (b.updated || "").localeCompare(a.updated || "")).slice(0, 5).map(row))),
     ];
   }
 
@@ -112,7 +112,7 @@
     const text = (f.q || "").toLowerCase().trim(), from = f.days ? Date.parse(D.at) - Number(f.days) * 864e5 : 0;
     const list = D.works.filter((w) => (f.quiet || !quiet(w)) && (!f.project || w.project === f.project) && (!f.agent || (f.agent === "?" ? !w.harnesses.length : w.harnesses.includes(f.agent))) && (!f.status || w.status === f.status) && (!f.stage || w.stage === f.stage) && (!f.need || needs(w)) && (!f.proven || w.verification === "VERIFIED") && (!f.bare || (w.stage === "done" && !w.shown)) && (!from || Date.parse(w.updated) >= from)
       && (!text || [w.title, w.task, w.project, w.ticket, ...w.entries.map((e) => e.text), ...w.commits.map((c) => c.commit)].some((x) => x && x.toLowerCase().includes(text))));
-    list.sort((a, b) => (f.sort === "time" ? 0 : rank(a) - rank(b)) || String(b.updated).localeCompare(String(a.updated)));
+    list.sort((a, b) => (f.sort === "time" ? 0 : rank(a) - rank(b)) || (b.updated || "").localeCompare(a.updated || ""));
     const select = (k, label, options) => h("label", {}, label, h("select", { id: `f-${k}`, on: { change: (e) => go(k, e.target.value) } }, options.map(([v, name]) => h("option", { value: v, selected: (f[k] || "") === v }, name))));
     const tick = (k, label) => h("label", { class: "chk" }, h("input", { type: "checkbox", id: `f-${k}`, checked: Boolean(f[k]), on: { change: (e) => go(k, e.target.checked ? "1" : "") } }), label), all = ["", t("all")];
     const agents = [...new Set(D.works.flatMap((w) => w.harnesses))].sort();
@@ -165,7 +165,7 @@
   function numbers() {
     const M = D.metrics, unit = (m) => (m.unit === "min" || m.unit === "s" ? ` ${t(`u_${m.unit}`)}` : m.unit ? ` ${m.unit}` : ""), value = (m) => (m.value === null ? (m.never ? t("na") : t("few")) : `${m.how === "estimated" ? "≈ " : ""}${m.value.toLocaleString("en-GB")}${unit(m)}`);
     const one = (m) => h("tr", {}, h("th", { scope: "row" }, pair(m.name), h("details", {}, h("summary", { class: "small" }, t("how")), h("dl", { class: "small" }, h("dt", {}, t("how")), h("dd", {}, pair(m.means)), pair(m.limit) ? [h("dt", {}, t("limits")), h("dd", {}, pair(m.limit))] : null, h("dt", {}, t("src")), h("dd", {}, pair(m.source)))), m.trend ? h("div", { class: "small dim" }, t("trend"), h("div", { class: "bars", role: "img", "aria-label": m.trend.map((x) => `${x.week}: ${x.value}`).join(", ") }, m.trend.map((x) => h("i", { title: `${x.week}: ${x.value} (${x.n})`, css: { height: `${(100 * x.value) / Math.max(1, ...m.trend.map((y) => y.value))}%` } })))) : null),
-      h("td", { class: "n" }, m.value === null ? h("span", { class: "dim" }, value(m)) : value(m)), h("td", {}, m.never ? h("span", { class: "dim" }, t("noRecord")) : t(m.how)), h("td", { class: "small dim" }, m.never ? "" : m.id === "saved" ? t("less", { n: m.num, m: m.den }) : t("of", { n: m.num ?? 0, m: m.den ?? 0 }), m.value === null && m.need ? h("div", {}, t("needs", { n: m.n, m: m.need })) : null));
+      h("td", { class: "n" }, m.value === null ? h("span", { class: "dim" }, value(m)) : value(m)), h("td", {}, m.never ? h("span", { class: "dim" }, t("noRecord")) : t(m.how)), h("td", { class: "small dim" }, m.never || (m.id === "saved" && m.value === null) ? "" : m.id === "saved" ? t("less", { n: m.num, m: m.den }) : t("of", { n: m.num ?? 0, m: m.den ?? 0 }), m.value === null && m.need ? h("div", {}, t("needs", { n: m.n, m: m.need })) : null));
     return [h("h1", {}, t("numbers")), h("p", { class: "dim" }, t("from", { a: date(M.from), b: date(M.to) })), h("div", { class: "card" }, h("h3", { css: { marginTop: 0 } }, t("target")), h("p", { css: { margin: 0 } }, t("targetSay", { n: M.target.need, h: M.target.have }))),
       [["task", "gTask"], ["runner", "gRunner"], ["quality", "gQuality"]].map(([g, name]) => section(t(name), h("div", { class: "tbl" }, h("table", { class: "numbers" }, h("tbody", {}, M.metrics.filter((m) => m.group === g).map(one))))))];
   }
