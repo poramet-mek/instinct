@@ -464,6 +464,131 @@ td {
   padding: 9px 14px 9px 0;
   border-bottom: 1px solid var(--line);
 }
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin-top: 28px;
+  counter-reset: step;
+}
+.timeline > li {
+  counter-increment: step;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 4px 32px;
+  padding: 0 0 32px 56px;
+}
+.timeline > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+  line-height: 34px;
+  text-align: center;
+}
+.timeline > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 42px;
+  bottom: 8px;
+  border-left: 2px solid var(--line);
+}
+.timeline h3 {
+  font-size: 19px;
+  grid-column: 1 / -1;
+}
+.timeline .example {
+  color: var(--muted);
+  margin-top: 4px;
+}
+.timeline .you {
+  border-left: 3px solid var(--line);
+  padding-left: 14px;
+}
+.flow > * {
+  max-width: 960px;
+}
+.flow > h2 {
+  font-size: 24px;
+  margin: 44px 0 8px;
+}
+.flow > h2 + p {
+  margin-bottom: 12px;
+}
+.flow > ul:not(.chains) {
+  padding-left: 1.4em;
+}
+.chains {
+  list-style: none;
+  padding: 0;
+}
+.chains > li {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+  margin-top: 8px;
+}
+.path a {
+  position: relative;
+  padding: 5px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--soft);
+  text-decoration: none;
+  line-height: 1.5;
+}
+.path a.later {
+  border: 1px dashed var(--muted);
+  background: none;
+}
+.path a:hover {
+  text-decoration: underline;
+}
+.path a:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: -18px;
+  top: calc(50% - 4px);
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.full {
+  margin-top: 32px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.full summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 6px 0;
+}
+.full p {
+  margin-top: 8px;
+}
+nav .part {
+  padding: 10px 12px 2px 22px;
+  font-size: 14px;
+  color: var(--muted);
+}
 dialog {
   padding: 0;
   border: 1px solid var(--line);
@@ -602,6 +727,16 @@ dialog::backdrop {
   .lead {
     font-size: 17px;
   }
+  .timeline > li {
+    grid-template-columns: 1fr;
+    padding-left: 48px;
+  }
+  .timeline .you {
+    margin-top: 8px;
+  }
+  .path a {
+    padding: 9px 12px;
+  }
   .start {
     grid-template-columns: 1fr;
   }
@@ -648,17 +783,22 @@ dialog::backdrop {
     <main id="main" tabindex="-1"></main>
   </div>
   <dialog class="palette" id="palette" aria-label="ค้นหา">
-    <input id="query" role="combobox" aria-expanded="true" aria-controls="results" aria-label="ค้นหาสกิล" placeholder="เช่น แก้บั๊ก หรือ รายงาน" autocomplete="off">
+    <input id="query" role="combobox" aria-expanded="true" aria-controls="results" aria-label="ค้นหาสกิลและ playbook" placeholder="เช่น แก้บั๊ก หรือ รายงาน" autocomplete="off">
     <ul id="results" role="listbox"></ul>
     <footer>ลูกศรขึ้นลงเพื่อเลือก Enter เพื่อเปิด Esc เพื่อปิด</footer>
   </dialog>
   <div class="hidden-text" id="status" aria-live="polite"></div>
   <script type="application/json" id="data">/*data*/</script>
   <script>
-    const { sections, skills, examples, articles } = JSON.parse(document.getElementById("data").textContent);
+    const { sections, skills, examples, articles, flow, groups, playbooks } = JSON.parse(document.getElementById("data").textContent);
     const $ = (selector) => document.querySelector(selector);
     const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
     const byName = (name) => skills.find((s) => s.name === name);
+    const playbook = (name) => playbooks.find((p) => p.name === name);
+    const inGroup = (id) => playbooks.filter((p) => p.group === id);
+    // A skill or a playbook by the end of its address, such as s/write-spec or p/bug-fix.
+    const byPath = (to) => (to.startsWith("p/") ? playbook : byName)(to.slice(2));
+    const pathOf = (item) => `${item.group ? "p" : "s"}/${item.name}`;
     const inSection = (id) => skills.filter((s) => s.section === id);
     const isRule = (s) => s.section === "07";
     // Some browsers refuse storage to a page opened from a file. The page then forgets the choice and still works.
@@ -670,18 +810,18 @@ dialog::backdrop {
     // A plugin in Claude Code has its skills as /instinct:<name>. Copied skills are /<name>.
     let asPlugin = saved.get("prefix") === "plugin";
     const command = (text) => (asPlugin ? text.replace(/^\/(?!instinct:)/, "/instinct:") : text);
-    const callName = (s) => (isRule(s) ? s.name.replace("principle-", "") : command(`/${s.name}`));
+    const callName = (s) => (s.group ? `playbook ${s.name}` : isRule(s) ? s.name.replace("principle-", "") : command(`/${s.name}`));
 
     const codeBlock = (text, label) => `<div class="code"><div class="head">${label}</div><pre>${escape(command(text))}</pre><button class="copy" data-copy>คัดลอก</button></div>`;
-    const row = (s) => `<div class="row"><div><a href="#/s/${s.name}">${escape(s.title)}</a><span class="command">${callName(s)}</span></div>
-      <p>${escape(s.summary)}</p><button class="row-copy" data-prompt="${s.name}" aria-label="คัดลอกคำสั่งตัวอย่าง: ${escape(s.title)}">คัดลอก</button></div>`;
+    const row = (s) => `<div class="row"><div><a href="#/${pathOf(s)}">${escape(s.title)}</a><span class="command">${callName(s)}</span></div>
+      <p>${escape(s.summary)}</p><button class="row-copy" data-prompt="${pathOf(s)}" aria-label="คัดลอกคำสั่งตัวอย่าง: ${escape(s.title)}">คัดลอก</button></div>`;
     const list = (id) => inSection(id).map(row).join("");
 
     function homePage() {
       return `<h1>คู่มือ Instinct</h1><p class="lead">เลือกสิ่งที่อยากทำ คัดลอกคำสั่งตัวอย่าง แล้วเปลี่ยนรายละเอียดเป็นงานของคุณ</p>
         <div class="start"><a href="#/start"><b>เพิ่งเริ่มใช้</b><span>ติดตั้งจนถึงสั่งงานแรกใน 4 ขั้น</span></a>
-        <a href="#/s/instinct"><b>มีงานให้ทำเลย</b><span>บอกเป้าหมาย แล้วให้ agent เลือกวิธีเอง</span></a>
-        <a href="#/s/instinct-help"><b>ไม่รู้จะใช้ตัวไหน</b><span>เล่าสิ่งที่เจอ แล้วให้มันแนะนำ</span></a></div>
+        <a href="#/flow"><b>${escape(flow.title)}</b><span>6 ขั้นที่ agent ทำทุกงาน และตอนไหนที่รอคุณ</span></a>
+        <a href="#/playbooks"><b>งานแบบไหนทำอย่างไร</b><span>ดูขั้นตอนของงานทั้ง ${playbooks.length} แบบ พร้อมคำสั่งตัวอย่าง</span></a></div>
         ${Object.keys(sections).sort().filter((id) => id !== "07").map((id) => `<section class="list"><h2>${sections[id]}</h2>${list(id)}</section>`).join("")}`;
     }
     function sectionPage(id) {
@@ -689,15 +829,42 @@ dialog::backdrop {
       return `<h1>${sections[id]}</h1><p class="lead">${lead}</p><section class="list">${list(id)}</section>`;
     }
     function skillPage(s) {
-      const near = inSection(s.section), at = near.indexOf(s), other = s.see && byName(s.see.skill);
+      const near = inSection(s.section), at = near.indexOf(s), other = s.see && byName(s.see.skill), usedIn = playbooks.filter((p) => p.skills.includes(s.name));
       const steps = s.steps.length > 1 ? `<ol>${s.steps.map((t) => `<li>${escape(t)}</li>`).join("")}</ol>` : `<p>${escape(s.steps[0] || "")}</p>`;
       const neighbor = (n, label) => (n ? `<a href="#/s/${n.name}"${label === "ถัดไป" ? ' class="next"' : ""}><small>${label}</small>${escape(n.title)}</a>` : "");
       return `<p class="crumb"><a href="#/c/${s.section}">${sections[s.section]}</a></p><h1>${escape(s.title)}</h1><p class="command">${callName(s)}</p><p class="lead">${escape(s.summary)}</p>
         <div class="columns"><div class="about"><h2>ใช้ตอนไหน</h2><p>${escape(s.when)}</p>
-        ${s.get ? `<h2>ได้อะไรกลับมา</h2><p>${escape(s.get)}</p>` : ""}${s.steps.length ? `<h2>agent ทำอะไรบ้าง</h2>${steps}` : ""}</div>
+        ${s.get ? `<h2>ได้อะไรกลับมา</h2><p>${escape(s.get)}</p>` : ""}${s.steps.length ? `<h2>agent ทำอะไรบ้าง</h2>${steps}` : ""}${usedIn.length ? `<h2>playbook ที่เรียกใช้สกิลนี้</h2>${links(usedIn)}` : ""}</div>
         <aside class="side">${codeBlock(s.prompt, isRule(s) ? "พูดกลางงานแบบนี้" : "คำสั่งตัวอย่าง")}
         ${other ? `<div class="instead"><b>อาจตรงกว่า ถ้า</b><p>${escape(s.see.if)}</p><a href="#/s/${other.name}">${escape(other.title)}</a></div>` : ""}</aside></div>
         <div class="neighbors">${neighbor(near[at - 1], "ก่อนหน้า")}${neighbor(near[at + 1], "ถัดไป")}</div>`;
+    }
+    const links = (items) => `<p class="chips">${items.map((i) => `<a href="#/${pathOf(i)}">${escape(i.title)}</a>`).join("")}</p>`;
+    function flowPage() {
+      const step = (s) => `<li><h3>${escape(s.title)}</h3><div><p>${escape(s.does)}</p><p class="example">ในตัวอย่าง: ${escape(s.example)}</p></div><div class="you"><b>คุณ</b><p>${escape(s.you)}</p></div></li>`;
+      const link = (to, later) => `<a href="#/${to}"${later ? ' class="later"' : ""}>${escape(byPath(to).title)}</a>`;
+      return `<h1>${escape(flow.title)}</h1><p class="lead">${escape(flow.lead)}</p><div class="flow">${codeBlock(flow.prompt, "สมมติว่าคุณสั่งแบบนี้")}
+        <ol class="timeline">${flow.steps.map(step).join("")}</ol>
+        <h2>เมื่อไรที่มันหยุดรอคุณ</h2><ul>${flow.stops.map((t) => `<li>${escape(t)}</li>`).join("")}</ul><div class="instead"><p>${escape(flow.nostop)}</p></div>
+        <h2>งานเสี่ยงแค่ไหน ตรวจแค่นั้น</h2><p>agent ให้ระดับกับแต่ละขั้นตามความเสี่ยง ไม่ใช่ตามจำนวนบรรทัด</p>
+        <div class="table"><table><tr><th>ระดับ</th><th>งานแบบไหน</th><th>ใครตรวจ</th></tr>${flow.levels.map((l) => `<tr><td><b>${l.name}</b></td><td>${escape(l.what)}</td><td>${escape(l.check)}</td></tr>`).join("")}</table></div>
+        <h2>งานหนึ่งชิ้นผ่านอะไรบ้าง</h2><p>กรอบทึบคือส่วนที่ทำต่อกันในงานเดียว กรอบเส้นประคือส่วนที่รอคุณสั่งต่อ กดเพื่ออ่านรายละเอียด</p>
+        <ul class="chains">${flow.chains.map((c) => `<li><b>${escape(c.title)}</b><div class="path">${c.path.map((to) => link(to)).join("")}${c.then.map((to) => link(to, true)).join("")}</div></li>`).join("")}</ul>
+        <p><a href="#/playbooks">ดู playbook ทั้งหมด</a></p></div>`;
+    }
+    function playbooksPage() {
+      return `<h1>Playbook ทั้งหมด</h1><p class="lead">playbook คือชุดขั้นตอนของงานแต่ละแบบ คุณไม่ต้องจำชื่อ แค่บอกงานกับ /instinct แล้วมันเลือกให้</p>
+        ${Object.keys(groups).sort().map((id) => `<section class="list"><h2>${escape(groups[id])}</h2>${inGroup(id).map(row).join("")}</section>`).join("")}`;
+    }
+    function playbookPage(p) {
+      const at = playbooks.indexOf(p), neighbor = (n, label, side) => (n ? `<a href="#/p/${n.name}"${side}><small>${label}</small>${escape(n.title)}</a>` : "");
+      return `<p class="crumb"><a href="#/playbooks">Playbook</a></p><h1>${escape(p.title)}</h1><p class="command">${callName(p)}</p><p class="lead">${escape(p.summary)}</p>
+        <div class="columns"><div class="about"><h2>ใช้ตอนไหน</h2><p>${escape(p.when)}</p><h2>ทำตามลำดับนี้</h2><ol>${p.flow.map((t) => `<li>${escape(t)}</li>`).join("")}</ol>
+        <h2>หยุดรอคุณตอนไหน</h2><p>${p.wait ? escape(p.wait) : 'ไม่มีจุดหยุดเพิ่มจาก<a href="#/flow">กฎที่ใช้กับทุกงาน</a>'}</p><h2>ได้อะไรกลับมา</h2><p>${escape(p.get)}</p>
+        ${p.skills.length ? `<h2>สกิลที่ถูกเรียกใช้</h2>${links(p.skills.map(byName))}` : ""}
+        <details class="full"><summary>ขั้นตอนฉบับละเอียด</summary>${p.steps}</details></div>
+        <aside class="side">${codeBlock(p.prompt, "คำสั่งตัวอย่าง")}<div class="instead"><p>ไม่ต้องพิมพ์ชื่อ playbook แค่บอกงาน แล้ว agent เลือกให้</p></div></aside></div>
+        <div class="neighbors">${neighbor(playbooks[at - 1], "ก่อนหน้า", "")}${neighbor(playbooks[at + 1], "ถัดไป", ' class="next"')}</div>`;
     }
     function examplePage(e) {
       return `<p class="crumb">ตัวอย่างงาน</p><h1>${escape(e.label)}</h1><p class="lead">${escape(e.title)}</p><div class="article">
@@ -711,6 +878,9 @@ dialog::backdrop {
       if (kind === "s" && byName(id)) return { html: skillPage(byName(id)), section: byName(id).section };
       if (kind === "c" && Object.hasOwn(sections, id)) return { html: sectionPage(id), section: id };
       if (kind === "q" && examples.some((e) => e.id === id)) return { html: examplePage(examples.find((e) => e.id === id)), section: "q" };
+      if (kind === "p" && playbook(id)) return { html: playbookPage(playbook(id)), section: "p" };
+      if (kind === "playbooks") return { html: playbooksPage(), section: "p" };
+      if (kind === "flow") return { html: flowPage() };
       if (Object.hasOwn(articles, kind)) return { html: articlePage(articles[kind]) };
       return { html: homePage(), home: true };
     }
@@ -718,7 +888,8 @@ dialog::backdrop {
       const link = (to, label) => `<a href="${to}"${to === here ? ' aria-current="page"' : ""}>${escape(label)}</a>`;
       const group = (id, label, links) => `<details${id === open ? " open" : ""}><summary>${label}</summary>${links.join("")}</details>`;
       const scroll = $("#nav").scrollTop;
-      $("#nav").innerHTML = `<button class="button prefix"></button>${link("#/", "หน้าแรก")}${Object.entries(articles).map(([id, a]) => link(`#/${id}`, a.title)).join("")}<hr>
+      $("#nav").innerHTML = `<button class="button prefix"></button>${link("#/", "หน้าแรก")}${link("#/flow", flow.title)}${Object.entries(articles).map(([id, a]) => link(`#/${id}`, a.title)).join("")}<hr>
+        ${group("p", "Playbook", [link("#/playbooks", "ดูทั้งหมด"), ...Object.keys(groups).sort().map((id) => `<div class="part">${escape(groups[id])}</div>${inGroup(id).map((p) => link(`#/p/${p.name}`, p.title)).join("")}`)])}<hr>
         ${Object.keys(sections).sort().map((id) => group(id, sections[id], [link(`#/c/${id}`, "ดูทั้งหมด"), ...inSection(id).map((s) => link(`#/s/${s.name}`, s.title))])).join("")}<hr>
         ${group("q", "ตัวอย่างงาน", examples.map((e) => link(`#/q/${e.id}`, e.label)))}`;
       $("#nav").scrollTop = scroll;
@@ -761,20 +932,20 @@ dialog::backdrop {
       const text = (s) => [s.name, s.title, s.summary, s.when, s.get, s.search].join(" ").toLowerCase();
       // A name comes first, then the words people use for it. Rules come after skills.
       const score = (s) => (isRule(s) ? 0 : 5) + (`${s.title} ${s.name}`.toLowerCase().includes(query) ? 4 : 0) + (s.search?.toLowerCase().includes(query) ? 2 : 0);
-      found = query ? skills.filter((s) => words.every((w) => text(s).includes(w))).sort((a, b) => score(b) - score(a))
+      found = query ? [...skills, ...playbooks].filter((s) => words.every((w) => text(s).includes(w))).sort((a, b) => score(b) - score(a))
         : ["instinct", "instinct-help", "prove-change", "write-spec", "log-work"].map(byName).filter(Boolean);
       chosen = 0;
       drawResults();
     }
     function drawResults() {
       $("#results").innerHTML = found.map((s, i) => `<li role="option" id="result-${i}" data-index="${i}" aria-selected="${i === chosen}"><b>${escape(s.title)}</b><span class="command">${callName(s)}</span><span>${escape(s.summary)}</span></li>`).join("")
-        || '<li role="option" id="result-0" data-index="0" aria-selected="true"><b>ไม่พบสกิลที่ตรง</b><span>ลองคำสั้นลง เช่น "บั๊ก" หรือกด Enter เพื่อดูวิธีถามว่าควรใช้สกิลไหน</span></li>';
+        || '<li role="option" id="result-0" data-index="0" aria-selected="true"><b>ไม่พบสิ่งที่ตรง</b><span>ลองคำสั้นลง เช่น "บั๊ก" หรือกด Enter เพื่อดูวิธีถามว่าควรใช้สกิลไหน</span></li>';
       $("#query").setAttribute("aria-activedescendant", `result-${chosen}`);
       $(`#result-${chosen}`).scrollIntoView({ block: "nearest" });
     }
     function openResult() {
       $("#palette").close();
-      location.hash = `#/s/${(found[chosen] || byName("instinct-help")).name}`;
+      location.hash = `#/${pathOf(found[chosen] || byName("instinct-help"))}`;
     }
     function openSearch() {
       $("#query").value = "";
@@ -793,7 +964,7 @@ dialog::backdrop {
       else if (button.id === "menu") showMenu(!document.body.classList.contains("menu-open"));
       else if (button.id === "theme") { dark = !dark; saved.set("theme", dark ? "dark" : "light"); drawSettings(); }
       else if (button.classList.contains("prefix")) { asPlugin = !asPlugin; saved.set("prefix", asPlugin ? "plugin" : "copied"); draw(); }
-      else if (button.dataset.prompt) copy(command(byName(button.dataset.prompt).prompt), button);
+      else if (button.dataset.prompt) copy(command(byPath(button.dataset.prompt).prompt), button);
       else if ("copy" in button.dataset) { const source = button.parentNode.querySelector("pre"); copy(source.textContent, button, source); }
     });
     document.addEventListener("keydown", (event) => {

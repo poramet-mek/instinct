@@ -43,6 +43,21 @@ test("every skill has its text, and a text needs its skill", () => {
   assert.throws(change((t) => { t["write-spec"].get = ""; }), /write-spec has no get/);
 });
 
+test("every playbook has its text and steps, and the flow points to what is there", () => {
+  const { playbooks, skills } = collect();
+  assert.deepEqual(playbooks.map((p) => `${p.name}.md`).sort(), fs.readdirSync(path.join(repo, "skills/instinct/playbooks")).sort());
+  for (const p of playbooks) assert.match(p.steps, /<ol><li>/, p.name);
+  assert.deepEqual(playbooks.find((p) => p.name === "bug-fix").skills, ["prove-change", "explain-history", "design-code", "write-test-first", "stress-test"]);
+  // A link in the steps that names a playbook or a skill has its page.
+  const pages = new Set([...playbooks.map((p) => `#/p/${p.name}`), ...skills.map((s) => `#/s/${s.name}`)]);
+  for (const p of playbooks) for (const [, to] of p.steps.matchAll(/href="(#\/[ps]\/.*?)"/g)) assert.ok(pages.has(to), `${p.name}: ${to}`);
+  const change = (fn) => { const t = JSON.parse(fs.readFileSync(path.join(here, "playbooks.json"), "utf8")); fn(t); return () => collect(repo, texts(), t); };
+  assert.throws(change((t) => { delete t.playbooks.eval; }), /playbook eval is in the guide and has no text/);
+  assert.throws(change((t) => { t.playbooks.gone = t.playbooks.eval; }), /playbook gone has a text and is not in/);
+  assert.throws(change((t) => { t.playbooks.eval.flow = []; }), /playbook eval has no flow/);
+  assert.throws(change((t) => { t.flow.chains[0].path.push("p/nowhere"); }), /points to p\/nowhere, which is not there/);
+});
+
 test("Markdown keeps code as it is, nests lists, and escapes the rest", () => {
   const md = (s) => markdown(s, guide);
   assert.match(md("```text\n/a <b>\n\n# not a heading\n```"), /<pre>\/a &lt;b&gt;\n\n# not a heading<\/pre>/);
@@ -58,5 +73,10 @@ test("a link goes to the portal's own page, or to a file that is there", () => {
   assert.equal(to("setup.md"), "#/setup");
   assert.equal(to("./skills/03-design-and-plan.md#write-spec"), "#/s/write-spec");
   assert.equal(to("../harness/README.md"), "../harness/README.md");
+  assert.equal(to("usage.md"), "#/flow");
+  assert.equal(to("playbooks/README.md#กฎที่ใช้ร่วมกัน"), "#/playbooks");
+  assert.equal(to("playbooks/05-ship.md#opening-a-pr-เปิด-pr"), "#/p/opening-a-pr");
+  const inPlaybooks = markdown("[a](../unattended.md#x) [b](../../../skills/instinct/SKILL.md)", guide, "playbooks");
+  assert.equal(inPlaybooks, '<p><a href="unattended.md#x">a</a> b</p>');
   assert.throws(() => to("nowhere.md"), /nowhere\.md, which is not there/);
 });

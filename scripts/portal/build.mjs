@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build docs/guide/portal.html, one offline page in Thai, from the guide and the short texts in skills.json.
+// Build docs/guide/portal.html, one offline page in Thai, from the guide and the short texts in skills.json and playbooks.json.
 // Usage: node scripts/portal/build.mjs [--check]
 // --check writes nothing and exits 1 when the page is older than what it is made from.
 import fs from "node:fs";
@@ -20,24 +20,30 @@ const pages = { "quick-start.md": ["start", "เริ่มต้นใช้�
 const cases = [["general", "ระบบทั่วไป"], ["game", "เกม"], ["backoffice", "ระบบหลังบ้าน"]];
 
 // A link of a guide page, as the portal has to write it: to its own page, or to the file beside it.
-function href(target, guide) {
+// `from` is the folder of that page in the guide.
+function href(target, guide, from) {
   if (/^https?:/.test(target)) return target;
-  const [file, anchor] = target.replace(/^\.\//, "").split("#");
+  const [to, anchor] = target.split("#"), file = to && path.posix.join(from, to);
   if (pages[file]) return `#/${pages[file][0]}`;
+  if (file === "usage.md" && !anchor) return "#/flow";
+  if (file === "playbooks/README.md") return "#/playbooks";
   if (/^skills\/0\d.*\.md$/.test(file) && anchor) return `#/s/${anchor}`;
+  // The heading of a playbook is its name and a Thai title, so its anchor starts with the name.
+  if (/^playbooks\/0\d.*\.md$/.test(file) && /^[a-z]/.test(anchor || "")) return `#/p/${/^[a-z-]*[a-z]/.exec(anchor)[0]}`;
   if (!file || !fs.existsSync(path.join(guide, file))) throw new Error(`the guide links to ${target}, which is not there`);
-  return target;
+  // An installed copy has docs/ in another place than skills/, so a link out of docs/ would be broken there.
+  return file.startsWith("../../") ? "" : file + (anchor ? `#${anchor}` : "");
 }
 
-function inline(text, guide) {
+function inline(text, guide, from) {
   return text.split(/(`[^`]+`)/).map((part) => /^`.+`$/.test(part) ? `<code>${escape(part.slice(1, -1))}</code>`
     : escape(part).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")).join("")
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, to) => `<a href="${href(to, guide)}">${label}</a>`);
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, target) => { const to = href(target, guide, from); return to ? `<a href="${to}">${label}</a>` : label; });
 }
 
 // The Markdown that the guide pages use: headings, paragraphs, tables, code, and lists with blocks inside their items.
-export function markdown(source, guide) {
-  const lines = source.replace(/\r\n/g, "\n").split("\n"), out = [], text = (s) => inline(s, guide);
+export function markdown(source, guide, from = "") {
+  const lines = source.replace(/\r\n/g, "\n").split("\n"), out = [], text = (s) => inline(s, guide, from);
   const indent = (l) => /^ */.exec(l)[0].length;
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
@@ -60,7 +66,7 @@ export function markdown(source, guide) {
         const width = marker.exec(lines[i])[0].length, first = lines[i++].slice(width), rest = [];
         // What belongs to the item is indented. A blank line belongs to it only when more of the item follows.
         while (i < lines.length && (indent(lines[i]) >= 2 || (!lines[i].trim() && indent(lines[i + 1] || "") >= 2))) rest.push(lines[i++].slice(Math.min(width, 3)));
-        items.push(`<li>${text(first)}${rest.length ? markdown(rest.join("\n"), guide) : ""}</li>`);
+        items.push(`<li>${text(first)}${rest.length ? markdown(rest.join("\n"), guide, from) : ""}</li>`);
         if (!lines[i]?.trim() && marker.test(lines[i + 1] || "")) i++;
       }
       out.push(`<${tag}>${items.join("")}</${tag}>`);
@@ -88,7 +94,41 @@ function guideSkills(guide) {
   return found;
 }
 
-export function collect(root = repo, texts = JSON.parse(read(here, "skills.json"))) {
+// Every playbook of the guide, with its full steps and the skills it calls.
+function guidePlaybooks(guide) {
+  const found = [];
+  for (const file of fs.readdirSync(path.join(guide, "playbooks")).filter((f) => /^0\d-.*\.md$/.test(f)).sort()) {
+    for (const part of read(guide, "playbooks", file).split(/^(?=## )/m)) {
+      const name = /^## ([a-z-]+) \(/.exec(part)?.[1];
+      if (!name) continue;
+      const [, steps, calls] = /^\*\*ขั้นตอนโดยย่อ:\*\*\n([\s\S]*?)^\*\*skill ที่เรียกใช้:\*\*(.*)/m.exec(part) || [];
+      if (!steps) throw new Error(`${name} in docs/guide/playbooks/${file} has no steps or no line of skills`);
+      found.push({ name, group: file.slice(0, 2), steps: markdown(steps, guide, "playbooks"), calls: [...calls.matchAll(/`([\w-]+)`/g)].map((m) => m[1]) });
+    }
+  }
+  return found;
+}
+
+function collectPlaybooks(root, texts, skills, wrong) {
+  const isSkill = new Set(skills.filter((s) => s && s.section !== "07").map((s) => s.name));
+  const playbooks = guidePlaybooks(path.join(root, "docs/guide")).map(({ calls, ...found }) => {
+    const own = texts.playbooks[found.name];
+    if (!own) wrong.push(`playbook ${found.name} is in the guide and has no text in scripts/portal/playbooks.json`);
+    for (const key of ["title", "summary", "when", "flow", "get", "prompt", "search"]) if (own && !own[key]?.length) wrong.push(`playbook ${found.name} has no ${key}`);
+    return { ...found, ...own, skills: [...new Set(calls)].filter((n) => isSkill.has(n)) };
+  });
+  const listed = new Set(playbooks.map((p) => p.name));
+  for (const name of Object.keys(texts.playbooks)) if (!listed.has(name)) wrong.push(`playbook ${name} has a text and is not in docs/guide/playbooks`);
+  for (const file of fs.readdirSync(path.join(root, "skills/instinct/playbooks"))) if (!listed.has(file.replace(/\.md$/, ""))) wrong.push(`skills/instinct/playbooks/${file} is not in docs/guide/playbooks`);
+  for (const p of playbooks) if (!texts.groups[p.group]) wrong.push(`playbook group ${p.group} has no name`);
+  for (const chain of texts.flow.chains) for (const step of [...chain.path, ...chain.then]) {
+    const [kind, name] = step.split("/");
+    if (!(kind === "p" ? listed : isSkill).has(name)) wrong.push(`"${chain.title}" points to ${step}, which is not there`);
+  }
+  return playbooks;
+}
+
+export function collect(root = repo, texts = JSON.parse(read(here, "skills.json")), work = JSON.parse(read(here, "playbooks.json"))) {
   const guide = path.join(root, "docs/guide"), wrong = [];
   const skills = guideSkills(guide).map(({ name, section, steps, when, say }) => {
     const own = texts[name], rule = name.startsWith("principle-");
@@ -101,6 +141,7 @@ export function collect(root = repo, texts = JSON.parse(read(here, "skills.json"
   const listed = new Set(skills.filter(Boolean).map((s) => s.name));
   for (const name of Object.keys(texts)) if (!listed.has(name)) wrong.push(`${name} has a text and is not in docs/guide/skills`);
   for (const dir of fs.readdirSync(path.join(root, "skills"))) if (fs.existsSync(path.join(root, "skills", dir, "SKILL.md")) && !listed.has(dir)) wrong.push(`skills/${dir} is not in docs/guide/skills`);
+  const playbooks = collectPlaybooks(root, work, skills, wrong);
   if (wrong.length) throw new Error(wrong.join("\n"));
 
   const examples = cases.map(([id, label]) => {
@@ -111,7 +152,7 @@ export function collect(root = repo, texts = JSON.parse(read(here, "skills.json"
   });
   // The title is on the page already, and the line of links under it is the portal's own menu.
   const articles = Object.fromEntries(Object.entries(pages).map(([file, [id, title]]) => [id, { title, html: markdown(read(guide, file).replace(/^# .*\n+(\[.*\n)?/, ""), guide) }]));
-  return { sections, skills, examples, articles };
+  return { sections, skills, examples, articles, flow: work.flow, groups: work.groups, playbooks };
 }
 
 export function build(data = collect()) {
