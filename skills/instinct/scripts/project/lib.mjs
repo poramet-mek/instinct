@@ -152,10 +152,13 @@ export const slug = (s) => String(s).trim().normalize("NFC").replace(/[^\p{L}\p{
 
 // Reads a command line, and stops with exit code 2 at the first thing in it that the script does not know, before the
 // caller does anything. --help before a "--" prints the usage and ends, whatever else is on the line.
+// A word that looks like an option is never the value of the option before it: --who -h asks for help, and --who=-h
+// names someone "-h". Text such as "- one", a number such as -5, and a lone "-" are values.
 // options: name -> "flag", "value", "number", "many" (may repeat), or the list of words it takes. A "?" at the end means
 // that it may stand without a value, and is then true.
 // commands: name -> the options it takes, a <word> for each word it needs, and "--" when a command may follow a "--".
 // fallback: the command when none is named. oneOf: options that exclude each other.
+const OPTION = /^-(-|(?!\.?\d)[!-~]\S*\s*$)/;
 export function readArgs(argv, { usage, options, commands, fallback, oneOf = [] }) {
   const o = { _: [], rest: [] }, wrong = [], given = (key) => Object.hasOwn(o, key);
   options = { dir: "value", ...options };
@@ -177,9 +180,9 @@ export function readArgs(argv, { usage, options, commands, fallback, oneOf = [] 
       value = true;
     } else if (value === undefined) {
       const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("--")) value = argv[++i];
+      if (next !== undefined && !OPTION.test(next)) value = argv[++i];
       else if (kind.at(-1) === "?") value = true;
-      else { wrong.push(`${name} needs a value. Write ${name}=<value> for one that is empty or starts with "--".`); continue; }
+      else { wrong.push(`${name} needs a value${next && next !== "--" ? `, and ${next.trim()} looks like an option. If it is the value, write ${name}=${next.trim()}.` : `. Write ${name}=<value> for one that is empty or starts with "-".`}`); continue; }
     }
     if (Array.isArray(kind) && !kind.includes(value)) wrong.push(`${name} is one of ${kind.join(", ")}.`);
     if (is("number") && !/^\d+(\.\d+)?$/.test(value)) wrong.push(`${name} takes a number.`);

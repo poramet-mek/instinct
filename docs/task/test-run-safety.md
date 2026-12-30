@@ -27,6 +27,7 @@ There is also no time limit on a run. `docs-check.mjs --help` and `dashboard.mjs
 - [x] Check for unknown options before any side effect
 - [x] Answer `--help` and `-h` in every command line script it concerns
 - [x] `--dry-run` never runs a test
+- [x] An option is never read as the value of the option before it, so `--who -h` asks for help
 - [x] Pass everything after `--` to the command as it is
 - [ ] (with part D) Tell agents to read the usage or the code of an unknown script before they try `--help` on it
 
@@ -36,11 +37,13 @@ There is also no time limit on a run. `docs-check.mjs --help` and `dashboard.mjs
 - [ ] Stop the process tree that the runner started, and no other process of the user
 - [ ] Handle Ctrl+C, cancellation and an abnormal stop
 - [ ] Record `timeout`, `cancelled` and `interrupted` apart from a failed assertion
+- [ ] One main result for each run, also with several writers, a partial write, or several recoveries at once
 - [ ] A run that did not finish never counts as a pass, and never closes an open failure
 - [ ] Consider how Windows, Linux and macOS differ
 
 ## C. Duplicate runs and load
 
+- [ ] First: [evidence-integrity](evidence-integrity.md), so that a result is never reused for files that Git hides
 - [ ] Do not run the same command on the same input twice at once without need
 - [ ] The second agent waits, then checks the result of the first
 - [ ] Compare tree, uncommitted changes, command, folder and environment before a result is shared

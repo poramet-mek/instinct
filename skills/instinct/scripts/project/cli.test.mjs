@@ -111,6 +111,37 @@ test("a missing value, a wrong value, a second value or a stray word stops the c
   for (const [script, args, says] of cases) still(script, args, { status: 2, says });
 });
 
+test("a short option after an option that takes a value is not that value", () => {
+  const R = "test-runs.mjs", at = ["run", "--tier", "full"];
+  for (const key of ["--who", "--task"]) {
+    for (const word of ["-h", "--help"]) {
+      still(R, [...at, key, word], { status: 0, says: /^Usage:/ });
+      still(R, [...at, key, word], { status: 0, says: /^Usage:/, cwd: bare });
+    }
+    for (const word of ["-x", "-x=1", "-help", "-?", "-x "]) still(R, [...at, key, word], { status: 2, says: new RegExp(`${key}=-`) });
+    still(R, [...at, key], { status: 2, says: new RegExp(`${key} needs a value`) });
+    for (const word of ["-h", "-x", "--help"]) still(R, [...at, `${key}=${word}`, "--dry-run"], { status: 0, says: /^DRY RUN/ });
+    // These start with a dash and are no option: text, a number, and the lone dash.
+    for (const word of ["- one", "-h is in this text", "see -h", "-5", "-.5", "-", "-ไม่ปัด"]) still(R, [...at, key, word, "--dry-run"], { status: 0, says: /^DRY RUN/ });
+  }
+  assert.match(still(R, [...at, "--dry-run", "--", "node", "test.mjs", "-h"], { status: 0 }).stdout, /node test\.mjs -h/);
+  // Every option of every command, whatever it takes and whatever the command would do.
+  let tried = 0;
+  for (const [script, command] of every) {
+    const takes = run(script, [...command, "--unknown"]).stderr.match(/ takes (.*)\. --help/)[1].match(/--[a-z][a-z-]*/g);
+    for (const key of takes) {
+      still(script, [...command, key, "-h"], { status: 0, says: /^Usage:/ });
+      still(script, [...command, key, "-x"], { status: 2, says: /-x/ });
+      tried++;
+    }
+  }
+  assert.ok(tried > 90, `${tried} options tried`);
+  // What the = form gives arrives as it was written.
+  assert.equal(run("worklog.mjs", ["add", "--kind", "note", "--text=-h", "--evidence=-x", "--evidence", "-1"]).status, 0);
+  const last = JSON.parse(run("worklog.mjs", ["query", "--no-derive", "--json"]).stdout).events.at(-1);
+  assert.deepEqual([last.text, last.evidence], ["-h", ["-x", "-1"]]);
+});
+
 test("a dry run names the command, and runs neither it nor the project's probes", () => {
   still("test-runs.mjs", ["run", "--tier", "affected", "--dry-run"], { status: 0, says: /mark\.mjs" affected/ });
   still("test-runs.mjs", ["run", "--tier", "full", "--dry-run"], { status: 0, says: /mark\.mjs" full\ntier: +full/ });
