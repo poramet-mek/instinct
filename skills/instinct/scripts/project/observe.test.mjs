@@ -179,3 +179,18 @@ test("work that names a run and no commit holds only while nothing at all change
   commit(r, "more.txt", "1");
   assert.ok(codes(one(r, "just a run")).includes("tree-moved"));
 });
+
+test("a commit that changes no file is held against the whole project, and not proven by any run at all", () => {
+  const r = repo("hollow", "--test", `full=${pass}`);
+  commit(r, "a.txt", "1");
+  tested(r, "--tier", "full");
+  commit(r, "a.txt", "2");
+  git(r, "commit", "-q", "--allow-empty", "-m", "nothing");
+  const c = git(r, "rev-parse", "HEAD");
+  add(r, "hollow work", "--work", "bug", "--evidence", c);
+  assert.equal(one(r, "hollow work").status, "REPORTED", "the only pass is on other files");
+  tested(r, "--tier", "full");
+  assert.equal(one(r, "hollow work").status, "VERIFIED");
+  commit(r, "a.txt", "3");
+  assert.equal(one(r, "hollow work").status, "STALE");
+});

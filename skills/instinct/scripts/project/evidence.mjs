@@ -179,7 +179,7 @@ function weak(x) {
   if (x.sparse) return "a sparse checkout left out some files";
   return x.tree ? null : "nothing says which files it tested";
 }
-const holds = (tree, blobs) => Boolean(tree) && [...blobs].every(([f, b]) => (tree.get(f) ?? null) === b);
+const holds = (tree, blobs) => Boolean(tree) && blobs.size > 0 && [...blobs].every(([f, b]) => (tree.get(f) ?? null) === b);
 const covers = (repo, x, blobs) => holds(repo.tree(x.tree), blobs);
 const publicRun = (x, link) => ({ id: x.id, at: iso(x.at), started: iso(x.started), tier: x.tier || null, cmd: redact(x.cmd), cwd: x.cwd || ".", result: x.result, seconds: typeof x.seconds === "number" ? x.seconds : null, queued: x.queued || null, link, seen: !weak(x), weak: weak(x), harness: x.harness || null, who: x.who || null, branch: x.branch || null, commit: x.head || null, os: x.env?.os || null });
 
@@ -226,7 +226,10 @@ function judge(u, repos, project, others) {
       for (const c of mine) for (const [f, v] of c.files) was.set(f, v.blob);
       const outside = new Map([...was].filter(([f]) => !f.startsWith(repo.taskDir)));
       if (outside.size) was = outside; // the ticks of a task file change with every step
-      const last = mine.at(-1), on = (ref) => repo.tree(repo.refs.get(ref));
+      const last = mine.at(-1);
+      // Commits that change nothing name no file. All files as they were stand for them, for no file would fit any run.
+      if (!was.size) was = new Map([...(repo.tree(last.tree) || [])].filter(([f]) => !f.startsWith(repo.taskDir)));
+      const on = (ref) => repo.tree(repo.refs.get(ref));
       const homes = repo.homeOf(last.commit), own = u.branch && `refs/heads/${u.branch}`;
       let ref = repo.landed(last.commit) ? repo.trunkRef.find((r) => homes.includes(r)) : homes.find((r) => r === own) || homes[0] || null;
       // A squash, a rebase or a cherry-pick makes other commits with the same files.

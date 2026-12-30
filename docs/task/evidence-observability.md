@@ -47,11 +47,16 @@ Each number stands in the name of the test that covers it. O is `observe.test.mj
 
 Sample data comes from `node scripts/evidence-demo.mjs <new folder>`. It runs the real scripts in projects made for it, so each status on its page is a judged one.
 
+## What a run through the runner costs
+
+Six agents that ask twice for the same full test start it 3 times in 3 rounds, where 36 were asked for: 15 share a result and 18 use an earlier one. With a test of 0.7 seconds this took 3.2 seconds for each round, and 1.5 seconds without the runner. So the runner saves work of the machine, and it saves waiting only when a test takes longer than a few seconds. Both were measured on one Windows computer in a repository made for it.
+
 ## Limits that stay
 
 - Nothing records which skill an agent opened, how long an agent worked, or how long a person waited. The page says so.
 - An agent that starts a test straight from a shell leaves no record. The skills and the session hook ask for the runner, and nothing forces it.
 - `accept` and `reject` refuse to run under a known agent or without a terminal. A program that hides what it is can pass. This stops an accident and not an attack.
+- The agent says which check belongs to its work. A check that tests nothing passes too, so the page names the command and says that the agent chose it.
 - The hiding of credentials knows common forms and not every one.
 - Entries from before this change keep their state. `audit` proposes, and nobody fills in evidence afterwards by guess.
 - The target of 30% less time is not proven. The guide holds the plan of the experiment.

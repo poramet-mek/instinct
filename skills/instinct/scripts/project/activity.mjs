@@ -48,7 +48,7 @@ let rev;
 export function revision() {
   if (rev !== undefined) return rev;
   const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-  try { rev = JSON.parse(fs.readFileSync(path.join(plugin, "instinct-install.json"), "utf8")).commit || null; } catch { rev = null; }
+  try { const r = JSON.parse(fs.readFileSync(path.join(plugin, "instinct-install.json"), "utf8")); rev = r.commit || (r.version ? `v${r.version}` : null); } catch { rev = null; }
   if (!rev && fs.existsSync(path.join(plugin, ".git"))) rev = lib.git(["rev-parse", "HEAD"], plugin);
   if (!rev) try { rev = `v${JSON.parse(fs.readFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), "utf8")).version}`; } catch { rev = null; }
   return rev;

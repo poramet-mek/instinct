@@ -157,6 +157,23 @@ test("a trace of another build is past use and not proof of this one", () => {
   assert.equal(d.activity.bad, 1);
 });
 
+test("a copy from a source without git is proven by a trace that is younger than the install", () => {
+  const m = machine("no git"), src = path.join(tmp, "unpacked"), dir = m.at(".claude");
+  for (const d of ["scripts", "agents", "hooks", ".claude-plugin", "skills/instinct", "docs/guide"]) fs.cpSync(path.join(plugin, d), path.join(src, d), { recursive: true });
+  const r = spawnSync(process.execPath, [path.join(src, "scripts/install.mjs"), "claude", "--scope", "user"], { cwd: m.home, env: m.env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  m.program("claude");
+  put(path.join(dir, "settings.json"), "{}");
+  fs.mkdirSync(m.env.INSTINCT_HOME, { recursive: true });
+  const state = () => { const c = m.ask().of("claude"); return [c.installs[0].commit, c.levels.runtime.state]; };
+  assert.deepEqual(state(), [null, "unknown"]);
+  spawnSync(process.execPath, [path.join(dir, "skills/instinct/scripts/project/hook.mjs")], { cwd: m.home, env: m.env, encoding: "utf8", input: JSON.stringify({ cwd: m.home, hook_event_name: "SessionStart" }) });
+  assert.deepEqual(state(), [null, "yes"]);
+  const record = path.join(dir, "instinct-install.json"), late = new Date(Date.now() + 60000);
+  fs.utimesSync(record, late, late);
+  assert.deepEqual(state(), [null, "unknown"], "installed again after the trace");
+});
+
 test("(26) Orca profiles share the skills of Claude, and each has settings of its own", { skip: win && !canLink() && "this account cannot make links" }, () => {
   const m = machine("orca"), profile = m.at(win ? "Roaming/orca" : ".config/orca", "claude-profiles/one/home");
   m.install("claude");

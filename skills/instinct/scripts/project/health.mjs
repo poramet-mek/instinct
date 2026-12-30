@@ -297,7 +297,9 @@ function levels({ h, main, plugins, real_, last, reads, configs, seenAt, o, env 
   // Two things prove that a program loaded a copy: its hook ran, or a script of the copy ran under its name.
   const hook = h.hooks && seenAt.filter((x) => configs.some((c) => lib.norm(c.dir) === lib.norm(x.config))).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
   const proof = [last && { at: last.at, rev: last.rev, how: "one of its scripts ran under this program" }, hook && { at: hook.at, rev: hook.rev, how: "its hook ran" }].filter(Boolean).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
-  const current = proof && main?.commit && proof.rev?.replace(/\+$/, "") === main.commit;
+  // A copy from a source without git has no commit. Its scripts then sign with the version, and a trace that is younger than
+  // the install came from the files of this install.
+  const current = proof && main && (main.commit ? proof.rev?.replace(/\+$/, "") === main.commit : proof.rev === `v${main.version}` && proof.at > main.installedAt);
   out.runtime = !proof ? answer("unknown", real_.length ? "nothing recorded that this program used it" : "the program was not found, so nothing could be seen") : !real_.length ? answer("unknown", "it was used before, and the program is not found now", { at: proof.at }) : current ? answer("yes", proof.how, { at: proof.at }) : answer("unknown", `${proof.how}, with another build than the one installed now`, { at: proof.at });
   if (out.discovered.state === "unknown" && current && real_.length) out.discovered = answer("yes", proof.how, { at: proof.at });
   out.lastUse = proof ? answer("yes", proof.how, { at: proof.at, rev: proof.rev }) : answer("unknown", "no trace. That does not mean that it was not used");
