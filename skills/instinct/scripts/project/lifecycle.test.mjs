@@ -1,15 +1,15 @@
 // What becomes of a run: how it ends, what is recorded, and which processes are stopped with it.
 // Run: node --test skills/instinct/scripts/project/lifecycle.test.mjs
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test, { beforeEach } from "node:test";
-import { meter, ownedBy } from "./proc.mjs";
+import { clock, meter, ownedBy, processes, rootOf, ticksPerSecond } from "./proc.mjs";
 import { append, publish, readRuns, recover, runsFile } from "./run-log.mjs";
 import { alive, env, forget, git, here, lines, log, pids, policy, put, reap, repo, results, run, running, set, start, suite, tmp, until } from "./testkit.mjs";
 
-const WIN = process.platform === "win32";
+const WIN = process.platform === "win32", LINUX = process.platform === "linux";
 beforeEach(reap);
 const bystander = async (name = "bystander") => { const p = spawn(process.execPath, [path.join(tmp, "suite.mjs"), name, "hold"], { env, stdio: "ignore" }); await until("the bystander", () => pids(name).length); return p.pid; };
 // Speaks to the worker as the front end does. Windows gives a test no other way to say "cancel".
@@ -232,6 +232,112 @@ test("a process whose parent left first is named and never counted as gone", asy
     assert.ok(p.out.includes(`(${orphan})`) && /left alone/.test(p.out), p.out);
   }
   assert.ok(!/no process(es)? (is|are)? ?left/.test(p.out));
+});
+
+// The start of the computer is only told in whole seconds. A process that was compared by the time of day therefore looked up to
+// a second older than its own run, and was taken for someone else's.
+test("Linux: what a run started is found however short after the run it began, and no clock decides it", { skip: !LINUX }, async () => {
+  const begin = (runs, name) => spawn(process.execPath, [path.join(tmp, "suite.mjs"), name, "hold"], { detached: true, stdio: "ignore", env: { ...env, ...runs } });
+  const early = clock(), ours = begin({ INSTINCT_RUN: "00000000000000aa" }, "ours"), root = rootOf(ours.pid, early);
+  const nested = begin({ INSTINCT_RUN: "00000000000000bb", INSTINCT_RUNS: "00000000000000aa 00000000000000bb" }, "nested"), other = begin({ INSTINCT_RUN: "00000000000000cc", INSTINCT_RUNS: "00000000000000cc" }, "other");
+  for (const n of ["ours", "nested", "other"]) await until(n, () => pids(n).length);
+  const list = await processes(), of = (p) => list.find((x) => x.pid === p.pid), found = (run) => ownedBy(list, { worker: { pid: 1, until: 0 }, exec: "00000000000000aa", ...run }).mine.map((p) => p.pid).sort();
+  const both = [ours.pid, nested.pid].sort();
+  // The run seems to have begun this many ticks after its own processes. The name of the run is proof all the same.
+  const second = ticksPerSecond();
+  for (const late of [0, 1, 3, second * 0.7, second, second * 3600]) assert.deepEqual(found({ root: { pid: 2 ** 22 + 5, id: "1", from: of(ours).born + late, until: of(ours).born + late } }), both, `${late} ticks`);
+  assert.deepEqual(found({}), both, "nothing is known but the name of the run");
+  // The number of our shell with another start is another process, and the exact start is ours.
+  assert.deepEqual(found({ exec: "00000000000000dd", root: { ...root, until: Infinity } }), [ours.pid]);
+  assert.deepEqual(found({ exec: "00000000000000dd", root: { ...root, id: String(Number(root.id) - 1), until: Infinity } }), []);
+  // All times are counted on one clock: the exact start of the child, and a "now" that is never ahead of the real one.
+  assert.equal(second, Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" })));
+  assert.deepEqual([root.id, root.from], [of(ours).id, of(ours).born]);
+  for (let i = 0; i < 20; i++) {
+    const now = clock(), p = spawn("sleep", ["0"], { stdio: "ignore" }), { from } = rootOf(p.pid, now);
+    assert.ok(now <= from && from - now < second, `${now} is not after ${from}`);
+    await new Promise((done) => p.on("exit", done));
+  }
+  assert.equal(ticksPerSecond("/nowhere"), 0, "not known, and never guessed");
+});
+
+test("Linux: a process that ended and that nobody has asked about is no process any more", { skip: !LINUX }, async () => {
+  // This parent starts one, becomes another program and never asks. A container without an init does the same to every orphan.
+  const parent = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"], env: { ...env, INSTINCT_RUN: "00000000000000ee" } });
+  const pid = Number(await new Promise((done) => parent.stdout.once("data", done)));
+  try {
+    await until("its end", () => fs.readFileSync(`/proc/${pid}/stat`, "utf8").includes(") Z "));
+    const list = await processes();
+    assert.deepEqual([list.some((p) => p.pid === parent.pid), list.some((p) => p.pid === pid)], [true, false]);
+  } finally { parent.kill("SIGKILL"); }
+});
+
+// What such a process goes through: its parent leaves at once, and it has a session of its own.
+const ENDS = {
+  "its limit": { how: [], code: 124, args: ["--timeout", "0.1"] },
+  "Ctrl+C": { how: ["SIGINT"], code: 130 },
+  "SIGTERM": { how: ["SIGTERM"], code: 130 },
+  "the end of the caller": { how: ["SIGKILL"], code: null },
+  "the end of the worker": { how: [], worker: true, code: 137 },
+  "the end of both": { how: ["SIGKILL"], worker: true, code: null, next: true },
+  "the end of both before the shell was written down": { how: ["SIGKILL"], worker: true, code: null, next: true, blank: true },
+};
+for (const [born, wait] of [["at once", ""], ["a second later", "sleep 1.1; "]]) {
+  test(`Linux: a process that left its session ${born} is stopped with its run, however that ends`, { skip: !LINUX }, async () => {
+    const other = await bystander(), strange = spawn(process.execPath, [path.join(tmp, "suite.mjs"), "strange", "hold"], { detached: true, stdio: "ignore", env: { ...env, INSTINCT_RUN: "00000000000000cc" } });
+    await until("the process of another run", () => pids("strange").length);
+    await Promise.all(Object.entries(ENDS).map(async ([name, { how, code, args = [], worker: kill, next, blank }], i) => {
+      const root = repo(`${name} ${born}`), left = `left${i}`;
+      const p = start(["run", "--tier", "focused", ...args, "--", `${wait}${suite(`t${i}`, "orphan", `as=${left}`, "hold")}`], root);
+      const [pid] = await until(`${left} (${name})`, () => { const x = pids(left); return x.length && x; });
+      const w = running(root).length ? workerOf(root) : null;
+      if (kill) process.kill(w, "SIGKILL");
+      for (const s of how) p.kill(s);
+      assert.equal((await p.over).code, code, `${name}: ${p.out}`);
+      if (next) {
+        await until("the end of the worker", () => !alive(w));
+        assert.ok(alive(pid), "nobody was left to stop it");
+        const [ticket] = running(root), file = path.join(root, ".git/instinct/running", ticket);
+        if (blank) { const { shell, id, from, ...rest } = JSON.parse(fs.readFileSync(file, "utf8")); assert.ok(shell && id && from); fs.writeFileSync(file, JSON.stringify(rest)); }
+        const r = await start(["run", "--tier", "focused", "--", suite(`n${i}`)], root).over;
+        assert.equal(r.code, 0);
+      }
+      // After the caller was killed, the worker still stops everything. Its ticket goes when that is done.
+      await until(`the ticket of ${name}`, () => !running(root).length);
+      assert.ok(!alive(pid), `${name}: it is still there. ${p.out}`);
+      assert.ok(!alive(pids(`t${i}`)[0]), name);
+      const swept = lines(root).find((x) => x.kind === "cleanup");
+      if (!kill) assert.deepEqual([swept.state, swept.left, swept.unsure], ["done", 0, 0], `${name}: ${p.out}`);
+      if (code !== null) assert.match(p.out, /processes: stopped [3-9], and found no other of this run/, name);
+    }));
+    assert.ok(alive(other) && alive(strange.pid), "the same program, of nobody and of another run");
+  });
+}
+
+test("Linux: what a run inside a run left on purpose is stopped with the outer one", { skip: !LINUX }, async () => {
+  const root = repo("outer"), inner = `node "${path.join(here, "test-runs.mjs")}" run --tier focused -- '${suite("in", "orphan", "as=deep", "ms=300")}'`;
+  const p = start(["run", "--tier", "affected", "--", `${inner}; ${suite("t", "hold")}`], root);
+  const [deep] = await until("the inner one", () => { const x = pids("deep"); return x.length && x; });
+  await until("the end of the inner run", () => pids("t").length);
+  assert.ok(alive(deep), "a run that ends by itself stops nothing");
+  p.kill("SIGINT");
+  assert.equal((await p.over).code, 130);
+  assert.ok(!alive(deep), p.out);
+  assert.match(p.out, /still running from this command[\s\S]*found no other of this run/);
+});
+
+test("Linux: a process that hid every trace is named, left alone, and never called gone", { skip: !LINUX }, async () => {
+  const root = repo("bare"), p = start(["run", "--tier", "affected", "--", suite("t", "bare", "as=hidden", "hold")], root);
+  const [hidden] = await until("it", () => { const x = pids("hidden"); return x.length && x; });
+  // Whoever takes in processes that lost their parent. Only the first process of the system and systemd are known as such.
+  const ppid = Number(fs.readFileSync(`/proc/${hidden}/stat`, "utf8").split(") ")[1].split(" ")[1]);
+  p.kill("SIGINT");
+  assert.equal((await p.over).code, 130);
+  assert.ok(alive(hidden));
+  const swept = lines(root).find((x) => x.kind === "cleanup");
+  assert.ok(ppid === 1 || fs.readFileSync(`/proc/${ppid}/comm`, "utf8").trim() === "systemd", "this computer hands them to a program that is not known here");
+  assert.equal(swept.state, "unknown");
+  assert.ok(p.out.includes(`(${hidden})`) && /left alone/.test(p.out) && !/found no other/.test(p.out), p.out);
 });
 
 test("a command that ends by itself keeps what it started, and says so", async () => {

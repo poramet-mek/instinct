@@ -8,7 +8,7 @@ import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { leave, mark, sweep } from "./line.mjs";
 import { folderOf } from "./policy.mjs";
-import { cleanup, leftovers, meter, self } from "./proc.mjs";
+import { cleanup, clock, leftovers, meter, rootOf, self } from "./proc.mjs";
 import { append, context, publish, recover, runningDir, runsFile } from "./run-log.mjs";
 import { sayShared, turn } from "./turn.mjs";
 
@@ -34,10 +34,13 @@ function stop(reason) {
 // A run whose worker and caller both died. What it started and still can be proven is stopped, since nobody waits for it, and
 // then its record is closed. In this order, so that whoever stops half way leaves the ticket for the next one.
 async function closeDead(file, t) {
-  if (t.shell) {
-    // The shell was started right after "from" by that worker, and both numbers together were never given out twice in two seconds.
-    const swept = await cleanup({ exec: t.exec, root: { pid: t.shell, from: t.from, until: t.from + 2000 }, worker: { pid: t.pid, until: 0 } });
-    if (swept.stopped || swept.left.length) say(`An earlier run was broken off with its test runner: ${t.row?.cmd}. Of its processes, ${swept.stopped} were still there and are stopped now${swept.left.length ? `. These would not stop: ${people(swept.left)}` : ""}.`);
+  if (t.started) {
+    // Linux knows the shell by its exact start, and everything of the run by its name. Elsewhere the shell was started right
+    // after "from" by that worker, and both numbers together were never given out twice in two seconds.
+    const linux = process.platform === "linux", known = t.shell && (!linux || t.id);
+    const swept = await cleanup({ exec: t.exec, root: known && { pid: t.shell, id: t.id, from: t.from, until: linux ? t.from : t.from + 2000 }, worker: { pid: t.pid, until: 0 } });
+    const unsure = swept.state === "unknown" || (!known && !linux);
+    if (swept.stopped || swept.left.length || unsure) say(`An earlier run was broken off with its test runner: ${t.row?.cmd}. Of its processes, ${swept.stopped} were still there and are stopped now${swept.left.length ? `. These would not stop: ${people(swept.left)}` : ""}${unsure ? ". Whether others of it are left could not be told" : ""}.`);
   }
   recover(file, t);
 }
@@ -56,13 +59,15 @@ async function main(job) {
   const { state: before, env, ticket, slot, queue, waited } = got.start;
 
   // From here on there is something to record, whatever happens.
-  const from = Date.now(), clock = performance.now(), ran = meter();
+  const from = Date.now(), begun = performance.now(), ran = meter();
   const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }) };
   if (ticket) mark(ticket, { started: row.started, row });
+  const early = clock();
   const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
+  const root = child.pid && rootOf(child.pid, early);
   const ended = new Promise((done) => { child.on("exit", (code, signal) => done({ code, signal })); child.on("error", (err) => done({ err })); });
-  tell({ shell: child.pid, from });
-  if (ticket && child.pid) mark(ticket, { shell: child.pid, from });
+  if (root) tell({ root });
+  if (ticket && root) mark(ticket, { shell: root.pid, id: root.id, from: root.from });
   const beat = setInterval(() => tell({ alive: true }), 1000);
   Object.assign(row, context(job.cwd, job.task));
   if (ticket) mark(ticket, { row });
@@ -75,7 +80,7 @@ async function main(job) {
   });
   const first = await Promise.race([ended.then((x) => ({ ended: x })), expired.then(() => ({ result: "timeout" })), halt.asked.then(() => ({ result: halt.reason }))]);
   clearTimeout(timer);
-  const seconds = Math.round((performance.now() - clock) / 100) / 10, until = Date.now();
+  const seconds = Math.round((performance.now() - begun) / 100) / 10, until = clock();
   // Only what this script did itself is a timeout or a stop. Whatever else ends the command is a failure of the command.
   const result = first.result || (first.ended.err ? "error" : first.ended.code === 0 ? "pass" : "fail");
   let steady = false, after = null;
@@ -88,7 +93,7 @@ async function main(job) {
     stands = publish(file, { at: new Date(new Date(row.started).getTime() + Math.round(seconds * 1000)).toISOString(), ...row, steady, result, seconds, exit: first.ended?.code ?? null, ...(first.ended?.signal && { signal: first.ended.signal }) });
   } catch (err) { lost = err.message; }
 
-  const run = { exec, root: child.pid && { pid: child.pid, from, until }, worker: { pid: process.pid, until: Infinity } };
+  const run = { exec, root: root && { ...root, until }, worker: { pid: process.pid, until: Infinity } };
   let swept = null;
   if (first.result) {
     run.root.held = child.exitCode === null && child.signalCode === null;

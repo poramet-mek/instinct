@@ -12,7 +12,9 @@ export const here = path.dirname(fileURLToPath(import.meta.url));
 export const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "instinct runner test ")));
 export const HOME = path.join(tmp, "home"), PIDS = path.join(tmp, "pids");
 export const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ORCA|INSTINCT|NODE_)/.test(k))), INSTINCT_HOME: HOME, PIDS, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
-export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
+// One that has ended and that nobody has asked about still has its number on Linux, such as in a container without an init.
+const ended = (pid) => { try { return process.platform === "linux" && /\) [ZX] /.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return false; } };
+export const alive = (pid) => { if (ended(pid)) return false; try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; } };
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 // Waits for a thing to be true and never for a time to pass. The limit only ends a test that is broken.
 export async function until(what, yes, ms = 30000) {
@@ -24,7 +26,7 @@ export const forget = () => fs.rmSync(PIDS, { force: true });
 export const reap = () => { for (const p of pids()) try { process.kill(p, "SIGKILL"); } catch { /* gone, as it should be */ } forget(); };
 test.after(() => { reap(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 
-// suite.mjs <name> [child | grandchild | orphan | stubborn | hold | exit=<n> | ms=<n> | flood | gate=<file> | count=<file>] ...
+// suite.mjs <name> [child | grandchild | orphan | bare | as=<name of the orphan> | stubborn | hold | exit=<n> | ms=<n> | flood | gate=<file> | count=<file>] ...
 fs.writeFileSync(path.join(tmp, "suite.mjs"), `import { spawn } from "node:child_process"; import fs from "node:fs"; import { fileURLToPath } from "node:url";
 const [name, ...how] = process.argv.slice(2), me = fileURLToPath(import.meta.url), has = (x) => how.includes(x), of = (k) => how.find((x) => x.startsWith(k + "="))?.slice(k.length + 1);
 fs.appendFileSync(process.env.PIDS, name + " " + process.pid + "\\n");
@@ -35,8 +37,9 @@ if (has("grandchild")) spawn(process.execPath, [me, "child", "leaf", ...more, "h
 else if (has("child")) spawn(process.execPath, [me, "child", ...more, "hold"], { stdio: "ignore" });
 if (has("leaf")) spawn(process.execPath, [me, "grandchild", ...more, "hold"], { stdio: "ignore" });
 // A middle process starts one and leaves at once, so nothing on Windows says any more whose it is.
-if (has("orphan")) spawn(process.execPath, [me, "middle", "drop"], { stdio: "ignore" });
-if (has("drop")) { spawn(process.execPath, [me, "orphan", "hold"], { stdio: "ignore", detached: true }).unref(); process.exit(0); }
+// bare: that one gets no environment either, so nothing on Linux says it.
+if (has("orphan") || has("bare")) spawn(process.execPath, [me, "middle", has("bare") ? "strip" : "drop", "as=" + (of("as") || "orphan")], { stdio: "ignore" });
+if (has("drop") || has("strip")) { spawn(process.execPath, [me, of("as"), "hold"], { stdio: "ignore", detached: true, ...(has("strip") && { env: { PIDS: process.env.PIDS } }) }).unref(); process.exit(0); }
 if (has("server")) spawn(process.execPath, [me, "served", "hold"], { stdio: "ignore", detached: true }).unref();
 if (has("flood")) { const line = "x".repeat(1023) + "\\n"; for (let i = 0; i < 10240; i++) fs.writeSync(1, line); }
 if (has("stdin")) process.stdout.write("got " + fs.readFileSync(0, "utf8"));

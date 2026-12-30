@@ -12,7 +12,7 @@ import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { readTicket, ticketsIn } from "./line.mjs";
 import { decide, environment, EVENTS, explain, folderOf, isRed, hasBlank, judge, rerun, runId, TEST_RUNS } from "./policy.mjs";
-import { cleanup } from "./proc.mjs";
+import { cleanup, clock } from "./proc.mjs";
 import { append, context, readRuns, recover, runningDir, runsFile } from "./run-log.mjs";
 import { limitOf, machine, weightOf } from "./runner.mjs";
 
@@ -66,17 +66,18 @@ function throughWorker(job) {
   // the closing of the window by itself, and dies with this end when that is killed: the next run then clears up.
   const shares = process.platform === "win32" && [process.stdin, process.stdout, process.stderr].some((s) => s.isTTY);
   const worker = spawn(process.execPath, [fileURLToPath(new URL("./run-worker.mjs", import.meta.url))], { cwd, detached: !shares, windowsHide: !shares, stdio: ["inherit", "inherit", "inherit", "ipc"] });
-  const began = Date.now(), wall = () => Date.now() - performance.now(), then = wall();
-  let done = null, shell = null, alive = began;
-  worker.on("message", (m) => { alive = Date.now(); if (m.shell) shell = m; if ("done" in m) done = m.done; });
+  const wall = () => Date.now() - performance.now(), then = wall();
+  let done = null, root = null, alive = clock();
+  worker.on("message", (m) => { alive = clock(); if (m.root) root = m.root; if ("done" in m) done = m.done; });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(s, () => { try { worker.send({ cancel: s }, () => {}); } catch { /* it is ending */ } });
   worker.on("error", (err) => { console.error(`The test runner could not start: ${err.message}`); process.exit(125); });
   worker.send({ job: { ...job, shares } }, () => {});
   return new Promise(() => worker.on("exit", async () => {
     if (done !== null) process.exit(done);
-    // The times below prove whose a process is, so they are worth nothing when the clock of the computer was changed.
-    const sure = Math.abs(wall() - then) < 500;
-    const swept = await cleanup({ exec: job.exec, root: shell && sure && { pid: shell.shell, from: shell.from, until: alive }, worker: { pid: worker.pid, until: sure ? alive : 0 } });
+    // The times below prove whose a process is, so they are worth nothing when the clock of the computer was changed. Linux
+    // counts from its own start, which nobody can set.
+    const sure = process.platform === "linux" || Math.abs(wall() - then) < 500;
+    const swept = await cleanup({ exec: job.exec, root: root && sure && { ...root, until: alive }, worker: { pid: worker.pid, until: sure ? alive : 0 } });
     const dir = runningDir(common), mine = ticketsIn(dir).filter((x) => x.exec === job.exec);
     let row = null;
     for (const x of mine) { row = recover(file, readTicket(dir, x.name)) || row; fs.rmSync(path.join(dir, x.name), { force: true }); }
