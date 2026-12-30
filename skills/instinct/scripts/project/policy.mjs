@@ -361,7 +361,7 @@ export async function decide({ cwd, event, from, to, scope, cmd, env = process.e
     const { hit, why, failures } = judge({ rows: readRuns(runsFile(common)), tree: ship.tree, tier, project, cmd, cwd: folderOf(cwd), env: environment(root, project), ships });
     out.failures = failures;
     out.unfinished = unfinished(readRuns(runsFile(common)), ship.tree);
-    out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd } }) };
+    out.reuse = { valid: Boolean(hit), why, ...(hit && { run: { tier: hit.tier, at: hit.at, head: hit.head, cmd: hit.cmd, cwd: hit.cwd, exec: hit.exec, seconds: hit.seconds } }) };
   }
   const elsewhereRun = tier !== "full" && cmd && folderOf(cwd) !== "."; // the same words in another folder are another check
   const red = out.failures.filter((f) => f.blocks);

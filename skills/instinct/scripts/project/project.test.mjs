@@ -975,7 +975,9 @@ test("every script runs when a linked skills folder names it, as an Orca profile
     "bugs.mjs": [["list"]],
     "dashboard.mjs": [["--text"]],
     "docs-check.mjs": [["check"]],
+    "evidence.mjs": [["status"]],
     "guard.mjs": [["status"], [[], merge]],
+    "health.mjs": [["check", "--harness", "claude"]],
     "hook.mjs": [[[], JSON.stringify({ hook_event_name: "SessionStart", cwd: root })]],
     "project.mjs": [["show"]],
     "questions.mjs": [["list"]],
@@ -983,7 +985,7 @@ test("every script runs when a linked skills folder names it, as an Orca profile
     "worklog.mjs": [["query"]],
   };
   // Parts of the scripts above, which nobody calls by name. test-runs.mjs run starts the worker.
-  const parts = ["input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs", "turn.mjs"];
+  const parts = ["activity.mjs", "input.mjs", "lib.mjs", "line.mjs", "policy.mjs", "proc.mjs", "proof.mjs", "run-log.mjs", "run-worker.mjs", "runner.mjs", "testkit.mjs", "turn.mjs"];
   const scripts = fs.readdirSync(here).filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !parts.includes(f));
   assert.deepEqual(Object.keys(calls), scripts.sort(), "a new script needs a call here");
   for (const [script, list] of Object.entries(calls)) {

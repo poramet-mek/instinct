@@ -6,6 +6,7 @@ import path from "node:path";
 import * as lib from "./lib.mjs";
 import { join, leave, look, readTicket, ticketsIn } from "./line.mjs";
 import { environment, envGap, folderOf, isRed, runId, sameCheck } from "./policy.mjs";
+import { who } from "./activity.mjs";
 import { inputOf } from "./input.mjs";
 import { append, readRuns } from "./run-log.mjs";
 import { lifeOf, sleep } from "./proc.mjs";
@@ -118,7 +119,7 @@ export async function turn(job, project, at) {
           if (!row) continue;
           if (nameOf(await inputOf(job.where), environment(job.where, project), job) !== name) { moved = true; break; }
           leave(ticket);
-          try { append(file, { at: new Date().toISOString(), kind: "shared", of: x, gave: row.result, waited: seconds(), spared: row.seconds }); } catch { /* the answer is as good without it */ }
+          try { append(file, { at: new Date().toISOString(), kind: "shared", of: x, task: job.task, ...who(), gave: row.result, waited: seconds(), spared: row.seconds }); } catch { /* the answer is as good without it */ }
           return { shared: row, waited: seconds() };
         }
       }

@@ -54,6 +54,7 @@ const COMMANDS = {
   "test-runs.mjs": ["policy", "run", "record", "void", "check", "since", "stats"], "project.mjs": ["show", "detect", "set", "machine", "list", "audit", "order"],
   "guard.mjs": ["install", "remove", "status"], "bugs.mjs": ["add", "pull", "next", "done", "release", "list", "limits"], "questions.mjs": ["add", "list", "answer", "applied"],
   "worklog.mjs": ["add", "query", "last-report", "report-path"], "dashboard.mjs": [null, "serve"], "docs-check.mjs": [null, "check", "index"],
+  "health.mjs": [null, "check", "hooks"], "evidence.mjs": [null, "status", "audit", "add", "accept", "reject"],
 };
 const every = Object.entries(COMMANDS).flatMap(([script, list]) => list.map((c) => [script, c ? [c] : []]));
 
@@ -75,7 +76,8 @@ test("an option a command does not know stops it before it does anything", () =>
     still(script, [...command, "--unknown"], { status: 2, says: /--unknown/ });
     still(script, [...command, "--dryrun=yes"], { status: 2, says: /--dryrun/ });
     still(script, [...command, "-x"], { status: 2, says: /-x/ });
-    if (command[0] !== "run") still(script, [...command, "--dry-run"], { status: 2, says: /--dry-run/ });
+    // evidence.mjs audit never writes, and takes the word for callers that want to be sure.
+    if (command[0] !== "run" && !(script === "evidence.mjs" && command[0] === "audit")) still(script, [...command, "--dry-run"], { status: 2, says: /--dry-run/ });
   }
   // After good options too, in commands that write.
   still("test-runs.mjs", ["run", "--tier", "full", "--dryrun"], { status: 2, says: /--dryrun[\s\S]*--dry-run/ });
@@ -106,6 +108,7 @@ test("a missing value, a wrong value, a second value or a stray word stops the c
     ["project.mjs", ["set", "--name", "app", "--name", "other"], /twice/], ["project.mjs", ["order", "--clear", "--what", "x"], /--clear/], ["project.mjs", ["order", "--what", "x", "--quote", "y", "--minutes", "999"], /--minutes/], ["project.mjs", ["show", "app"], /app/],
     ["bugs.mjs", ["done", "B1", "B2", "--result", "duplicate", "--note", "x"], /B2/], ["bugs.mjs", ["limits", "--daily", "many"], /--daily/], ["bugs.mjs", ["pull", "--limit", "all"], /--limit/], ["bugs.mjs", ["release", "--note", "x"], /<id>/],
     ["questions.mjs", ["list", "--answered", "--every"], /--answered/], ["questions.mjs", ["applied"], /<id>/], ["worklog.mjs", ["query", "--from", "soon"], /YYYY-MM-DD/], ["worklog.mjs", ["add", "--kind", "loud", "--text", "x"], /milestone/],
+    ["evidence.mjs", ["add", "--for", "x"], /--evidence/], ["evidence.mjs", ["add", "--evidence", "x"], /--for/], ["evidence.mjs", ["reject", "--for", "x"], /--why/], ["evidence.mjs", ["status", "--status", "good"], /verified/], ["evidence.mjs", ["status", "--all", "--project", "app"], /only one/], ["health.mjs", ["--harness", "vim"], /claude, codex/], ["worklog.mjs", ["add", "--kind", "done", "--text", "x", "--work", "play"], /bug, feature/],
     ["dashboard.mjs", ["srve"], /srve/], ["dashboard.mjs", ["serve", "--port", "http"], /--port/], ["dashboard.mjs", ["serve", "--hours", "0"], /--hours/], ["dashboard.mjs", ["--days", "week"], /--days/], ["docs-check.mjs", ["indx"], /indx/], ["guard.mjs", ["instal"], /instal/],
   ];
   for (const [script, args, says] of cases) still(script, args, { status: 2, says });

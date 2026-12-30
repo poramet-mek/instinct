@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { bugsFile } from "./bugs.mjs";
 import * as lib from "./lib.mjs";
+import { evidenceFile } from "./proof.mjs";
 import { badRule, branchExists, config, suggest, summary } from "./policy.mjs";
 import { limitText, machine, minutes, MINUTES_ARE, slotsIn, WEIGHT_OF, WEIGHTS } from "./runner.mjs";
 
@@ -258,7 +259,7 @@ function set(o) {
     // The queue, the orders, the bug inbox and the worklog live under the group's name, so they move with the project.
     // This comes last, because an answer refused after it would leave them where no record looks.
     const from = { name, group: rec.group }, to = { name, group: o.group.trim() };
-    const moves = (isNew ? [] : [[questionsOf(from), questionsOf(to)], [lib.ordersFile(from), lib.ordersFile(to)], [bugsFile(from), bugsFile(to)], [worklogDir(from), worklogDir(to)]]).filter(([a]) => fs.existsSync(a));
+    const moves = (isNew ? [] : [[questionsOf(from), questionsOf(to)], [lib.ordersFile(from), lib.ordersFile(to)], [bugsFile(from), bugsFile(to)], [evidenceFile(from), evidenceFile(to)], [worklogDir(from), worklogDir(to)]]).filter(([a]) => fs.existsSync(a));
     for (const [a, b] of moves) if (fs.existsSync(b)) lib.fail(`${b} already exists, so ${a} cannot move there. Merge the two by hand, then set the group again.`);
     for (const [a, b] of moves) {
       fs.mkdirSync(path.dirname(b), { recursive: true });

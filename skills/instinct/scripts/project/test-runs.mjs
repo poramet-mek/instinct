@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { note, who } from "./activity.mjs";
 import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { readTicket, ticketsIn } from "./line.mjs";
@@ -90,6 +91,8 @@ function throughWorker(job) {
 
 if (command === "policy") {
   const d = await decide({ cwd, event: o.event, from: o.from, to: o.to, scope: o.scope, cmd: o.cmd });
+  const own = lib.findProject(cwd);
+  if (own) note({ kind: "policy", project: own.name, group: own.group, event: d.event, decision: d.decision, tier: Object.values(d.scopes)[0] || null, ...(d.decision === "reuse" && { run: d.reuse.run.exec, spared: d.reuse.run.seconds }), ...who() });
   console.log(o.json ? JSON.stringify(d, null, 2) : explain(d));
 } else if (command === "run") {
   // --again takes a failed run by its id, so its words, quotes and folder come from the record and not from a shell.
@@ -140,6 +143,7 @@ if (command === "policy") {
   if (!hit) { console.log(`MISS: ${why}.`); process.exit(1); }
   const red = failures.filter((f) => f.blocks);
   if (red.length) { console.log(`MISS: ${hit.tier} passed at ${hit.at}, but ${red.map((f) => f.cmd).join(" and ")} failed on the same files. Run only what failed, then check again:\n${red.map((f) => `  ${rerun(where, project, f)}`).join("\n")}`); process.exit(1); }
+  if (project) note({ kind: "check", project: project.name, group: project.group, decision: "reuse", tier: t, run: hit.exec, spared: hit.seconds, ...who() });
   console.log(`HIT: ${hit.tier} passed at ${hit.at} on head ${hit.head} in ${hit.seconds ?? "?"}s: ${hit.cmd}`);
   for (const f of failures) if (f.state === "open") console.log(`still red: ${f.cmd} (${f.tier}, failed at ${f.at}). This answer does not cover it.`);
 } else if (command === "since") {

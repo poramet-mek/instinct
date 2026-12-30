@@ -3,8 +3,11 @@
 // Usage: worklog.mjs add|query|last-report|report-path [flags]. See the log-work skill.
 import fs from "node:fs";
 import path from "node:path";
+import { hash, readLines, redact, who } from "./activity.mjs";
 import * as lib from "./lib.mjs";
 import { worklogDir } from "./project.mjs";
+import { pointer, WORK } from "./proof.mjs";
+import { append } from "./run-log.mjs";
 
 export const KINDS = ["start", "milestone", "problem", "decision", "blocked", "done", "note"];
 const US = "\x1f", RS = "\x1e";
@@ -13,14 +16,14 @@ const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 // Work logged for something nobody recorded: a repository with no record yet, or work that has no repository.
 // Its folder in the worklog is the only trace, so the names come from the entries.
-function loose(reg, env) {
+export function loose(reg, env) {
   const root = path.join(lib.homeDir(env), "worklog");
   const known = new Set(Object.entries(reg.projects).map(([name, rec]) => lib.norm(worklogDir({ name, group: rec.group || "ungrouped" }, env))));
   const dirs = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)) : []);
   return dirs(root).flatMap(dirs).filter((d) => !known.has(lib.norm(d))).flatMap((d) => {
     const file = fs.readdirSync(d).filter((f) => f.endsWith(".jsonl")).sort().at(-1);
     const last = file && readJsonl(path.join(d, file)).at(-1);
-    return last ? [{ name: last.project, group: last.group, tracker: "none", roots: [], loose: true }] : [];
+    return last ? [{ name: last.project, group: last.group, tracker: "none", roots: [], loose: true, ...(last.root && { root: last.root }) }] : [];
   });
 }
 
@@ -49,24 +52,47 @@ function add(o) {
   const at = typeof o.at === "string" ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(o.at) ? `${o.at}T12:00:00` : o.at) : new Date();
   if (Number.isNaN(at.getTime())) lib.misuse("--at is not a date");
   const project = ownerOf(o, cwd);
+  const given = (o.evidence || []).filter((e) => typeof e === "string" && e.trim()), proof = given.map((e) => pointer(e, cwd));
   const entry = {
     ts: at.toISOString(),
     project: project.name,
     group: project.group,
     kind: o.kind,
-    task: typeof o.task === "string" ? o.task : null,
+    task: text(o.task),
     ticket: typeof o.ticket === "string" ? o.ticket : lib.NO_TICKET,
-    text: o.text.trim().replace(/\s+/g, " "),
-    evidence: (o.evidence || []).filter((e) => typeof e === "string"),
+    text: redact(o.text.trim().replace(/\s+/g, " ")),
+    evidence: given.map(redact),
     branch: text(o.project) ? null : lib.git(["rev-parse", "--abbrev-ref", "HEAD"], cwd),
-    session: typeof o.session === "string" ? o.session : null,
+    ...who(),
+    ...(typeof o.session === "string" && { session: o.session }),
+    ...(o.work && { work: o.work }),
+    ...(o["needs-owner"] && { owner: true }),
+    ...(proof.length && { proof }),
+    // Where the repository stood, to read the entry later. It is no claim that this commit is the work.
+    ...(!text(o.project) && { head: lib.git(["rev-parse", "--verify", "-q", "HEAD"], cwd) }),
     ...(project.root ? { root: project.root } : {}),
   };
+  entry.id = `e${hash(entry.project, entry.kind, entry.task, entry.ticket, entry.text, entry.evidence, entry.work, lib.day(at))}`;
   const file = path.join(worklogDir(project), `${lib.day(at).slice(0, 7)}.jsonl`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, JSON.stringify(entry) + "\n");
-  console.log(`logged ${entry.kind} for ${project.name}: ${file}`);
+  // The same words on the same day are a second try of one call, not a second piece of work.
+  if (readLines(file).rows.some((x) => x.id === entry.id)) return console.log(`already logged as ${entry.id}, and not logged twice: ${file}`);
+  append(file, entry);
+  console.log(`logged ${entry.kind} for ${project.name}: ${file}\nid: ${entry.id}`);
+  hints(entry, given);
   if (project.root) console.log("This repository is not recorded yet. The entry is safe, and the setup-project skill takes it along when it records the project.");
+}
+
+// What the owner will miss, said while the agent can still add it. An entry is never refused for it.
+function hints(entry, given) {
+  if (entry.text.includes("[removed]") || entry.evidence.some((e) => e.includes("[removed]"))) console.log("Something that looked like a credential was taken out of the entry. Change that credential if it was real.");
+  for (const [i, p] of (entry.proof || []).entries()) {
+    if (p.found === false) console.log(`not found: ${given[i]} is no ${p.path ? "file" : "commit or run"} here, so it proves nothing.`);
+    else if (p.outside) console.log(`outside the project: ${p.path}. The owner's page does not open it. Keep a copy in .scratch/ of the repository.`);
+    else if (p.type === "note") console.log(`only words: "${p.note}" is no commit, run, file or address, so nobody can check it.`);
+  }
+  if (entry.kind !== "done") return;
+  if (!entry.proof) console.log(`The owner sees this as reported and not as proven. Add what shows it: evidence.mjs add --for ${entry.id} --evidence <commit> --evidence <run id or file>`);
+  else if (!entry.work) console.log(`Add --work ${Object.keys(WORK).join("|")} next time, so that the right evidence is asked for.`);
 }
 
 export function lastEntry(project, env) {
@@ -75,7 +101,24 @@ export function lastEntry(project, env) {
   return file ? readJsonl(path.join(dir, file)).sort((a, b) => new Date(a.ts) - new Date(b.ts)).at(-1) || null : null;
 }
 
-const readJsonl = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
+const readJsonl = (file) => readLines(file).rows;
+
+// Every entry of a project, each once, with an id also for one from before entries had ids. bad counts unreadable lines.
+export function entriesOf(project, env) {
+  const dir = worklogDir(project, env), out = { rows: [], bad: 0, twice: 0 }, ids = new Set();
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^\d{4}-\d{2}\.jsonl$/.test(x)).sort() : []) {
+    const { rows, bad } = readLines(path.join(dir, f));
+    out.bad += bad;
+    for (const e of rows) {
+      if (typeof e.text !== "string" || Number.isNaN(new Date(e.ts).getTime())) { out.bad++; continue; }
+      const id = typeof e.id === "string" ? e.id : `w${hash(e.ts, e.kind, e.text)}`;
+      if (ids.has(id)) { out.twice++; continue; }
+      ids.add(id);
+      out.rows.push({ ...e, id });
+    }
+  }
+  return out;
+}
 
 function journal(project, from, to) {
   const dir = worklogDir(project);
@@ -237,12 +280,13 @@ function reportPath(o) {
 if (lib.isMain(import.meta.url)) {
   const { command, o } = lib.readArgs(process.argv.slice(2), {
     usage: `Usage:
-  worklog.mjs add --kind ${KINDS.join("|")} --text <sentence> [--task <name>] [--ticket <id>] [--evidence <pointer>]...
+  worklog.mjs add --kind ${KINDS.join("|")} --text <sentence> [--task <name>] [--ticket <id>] [--evidence <pointer>]... [--work ${Object.keys(WORK).join("|")}] [--needs-owner]
+      a pointer is a commit, the id of a test run, a file in the project, or an address. before:<pointer> shows the state before the work
   worklog.mjs query [--project <p> | --group <g> | --all] [--task <t>] [--ticket <id>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--json] [--no-derive] [--all-authors]
   worklog.mjs last-report [--group <g>]
   worklog.mjs report-path --name <period> [--group <g>]`,
-    options: { kind: KINDS, text: "value", task: "value", ticket: "value", evidence: "many", project: "value", group: "value", at: "value", session: "value", all: "flag", from: "value", to: "value", json: "flag", "no-derive": "flag", "all-authors": "flag", name: "value" },
-    commands: { add: "kind text task ticket evidence project group at session", query: "project group all task ticket from to json no-derive all-authors", "last-report": "group", "report-path": "name group" },
+    options: { kind: KINDS, text: "value", task: "value", ticket: "value", evidence: "many", work: Object.keys(WORK), "needs-owner": "flag", project: "value", group: "value", at: "value", session: "value", all: "flag", from: "value", to: "value", json: "flag", "no-derive": "flag", "all-authors": "flag", name: "value" },
+    commands: { add: "kind text task ticket evidence work needs-owner project group at session", query: "project group all task ticket from to json no-derive all-authors", "last-report": "group", "report-path": "name group" },
   });
   ({ add, query, "last-report": lastReport, "report-path": reportPath })[command](o);
 }

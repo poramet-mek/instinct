@@ -4,6 +4,7 @@
 // caller is gone, and this one stops the test. There is no service: it ends with its run.
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { who } from "./activity.mjs";
 import { inputOf, kept } from "./input.mjs";
 import * as lib from "./lib.mjs";
 import { leave, mark, sweep } from "./line.mjs";
@@ -60,7 +61,7 @@ async function main(job) {
 
   // From here on there is something to record, whatever happens.
   const from = Date.now(), begun = performance.now(), ran = meter();
-  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }) };
+  const row = { started: new Date(from).toISOString(), tier, cmd, cwd: folderOf(at), ...kept(before), who: job.who, ...who(), env, exec, limit, weight: job.weight, ...(queue !== "light" && { queue }), ...(waited && { queued: waited }) };
   if (ticket) mark(ticket, { started: row.started, row });
   const early = clock();
   const child = spawn(cmd, { cwd: at, shell: true, stdio: "inherit", windowsHide: !job.shares, env: { ...process.env, INSTINCT_RUN: exec, INSTINCT_RUNS: [...job.inside, exec].join(" ") } });
@@ -88,9 +89,10 @@ async function main(job) {
     after = await inputOf(where);
     steady = Boolean(before.input) && after.input === before.input && after.head === before.head;
   }
+  // over: what the runner itself took so far, without the test and without waiting for others.
   let stands = null, lost = null;
   try {
-    stands = publish(file, { at: new Date(new Date(row.started).getTime() + Math.round(seconds * 1000)).toISOString(), ...row, steady, result, seconds, exit: first.ended?.code ?? null, ...(first.ended?.signal && { signal: first.ended.signal }) });
+    stands = publish(file, { at: new Date(new Date(row.started).getTime() + Math.round(seconds * 1000)).toISOString(), ...row, steady, result, seconds, over: Math.max(0, Math.round(performance.now() / 100 - (seconds + (waited || 0)) * 10) / 10), exit: first.ended?.code ?? null, ...(first.ended?.signal && { signal: first.ended.signal }) });
   } catch (err) { lost = err.message; }
 
   const run = { exec, root: root && { ...root, until }, worker: { pid: process.pid, until: Infinity } };
@@ -107,6 +109,7 @@ async function main(job) {
 
   const word = { timeout: "TIMEOUT", cancelled: "CANCELLED", interrupted: "INTERRUPTED", error: "ERROR" }[result] || result.toUpperCase();
   const code = first.ended?.code;
+  say(`\nrun id: ${exec}   (as evidence: --evidence ${exec})`);
   say(`\n${word} ${tier} in ${seconds}s at ${before.head}${result === "fail" && code !== 1 ? ` (${code === null ? `ended by ${first.ended.signal}` : `exit code ${code}`} of the command itself)` : ""}${before.dirty ? " (dirty tree, not reusable)" : steady || !after ? "" : " (files changed during the run, not reusable)"}: ${cmd}`);
   if (before.dirty && !before.why.startsWith("the tree has uncommitted changes")) say(`It counts for no commit: ${before.why}.`);
   if (before.sparse) say(`This checkout leaves out ${before.left} files of the commit, so the result counts for no other checkout.`);
