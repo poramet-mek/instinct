@@ -301,7 +301,7 @@ function levels({ h, main, plugins, real_, last, reads, configs, seenAt, o, env 
   out.runtime = !proof ? answer("unknown", real_.length ? "nothing recorded that this program used it" : "the program was not found, so nothing could be seen") : !real_.length ? answer("unknown", "it was used before, and the program is not found now", { at: proof.at }) : current ? answer("yes", proof.how, { at: proof.at }) : answer("unknown", `${proof.how}, with another build than the one installed now`, { at: proof.at });
   if (out.discovered.state === "unknown" && current && real_.length) out.discovered = answer("yes", proof.how, { at: proof.at });
   out.lastUse = proof ? answer("yes", proof.how, { at: proof.at, rev: proof.rev }) : answer("unknown", "no trace. That does not mean that it was not used");
-  out.restart = !main?.installedAt || !real_.length ? answer("unknown", "nothing to compare") : proof && proof.at > main.installedAt && current ? answer("no", "it was seen with this build") : answer("maybe", `a session opened before ${main.installedAt} still holds the old text`);
+  out.restart = !main?.installedAt || !real_.length ? answer("unknown", "nothing to compare") : proof && proof.at > main.installedAt && current ? answer("no", "it was seen with this build") : answer("maybe", `a session opened before ${day(main.installedAt)} still holds the old text`);
   return out;
 }
 // Free questions only: none of these commands calls a model.

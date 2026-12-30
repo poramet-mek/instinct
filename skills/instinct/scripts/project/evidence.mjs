@@ -400,7 +400,7 @@ export function inspect(project, env = process.env, others = () => null) {
     return {
       id: `${lib.slug(project.group)}/${lib.slug(project.name)}/${u.key}`, for: u.task && !u.entries.length ? u.key : u.entries.at(-1)?.id || u.key, project: project.name, group: project.group, task: u.task, title: u.title, goal: u.goal || null, ticket: u.ticket && u.ticket !== lib.NO_TICKET ? u.ticket : null, file: u.file || null, work: u.work,
       stage: u.done ? "done" : u.blocked ? "blocked" : u.state === "open" ? "open" : u.state === "unknown" && !u.entries.length ? "unknown" : "active", reopened: Boolean(u.reopened), ...j,
-      harnesses: uniq([...u.entries.map((e) => e.harness), ...j.runs.map((r) => r.harness)].filter(Boolean)), sessions: uniq(u.entries.map((e) => e.session).filter(Boolean)).length, revs: uniq(u.entries.map((e) => e.rev).filter(Boolean)),
+      harnesses: uniq([...u.entries.map((e) => e.harness), ...j.runs.filter((r) => r.link !== "same files").map((r) => r.harness)].filter(Boolean)), sessions: uniq(u.entries.map((e) => e.session).filter(Boolean)).length, revs: uniq(u.entries.map((e) => e.rev).filter(Boolean)),
       started: start?.at || null, ended: end?.at || null, minutes: start && end && end.at > start.at ? Math.round((new Date(end.at) - new Date(start.at)) / 60000) : null, updated: times.at(-1) || null,
       entries: u.entries, said: u.proof.map(({ sha256, size, basis, ...q }) => ({ ...q, ...(q.note && { note: redact(q.note) }), by: q.source === "operator" ? "owner" : "agent" })), guesses, timeline: line, again: againOf(j),
     };

@@ -53,8 +53,8 @@ function still(script, args, { status, says, cwd = root, env: more } = {}) {
 const COMMANDS = {
   "test-runs.mjs": ["policy", "run", "record", "void", "check", "since", "stats"], "project.mjs": ["show", "detect", "set", "machine", "list", "audit", "order"],
   "guard.mjs": ["install", "remove", "status"], "bugs.mjs": ["add", "pull", "next", "done", "release", "list", "limits"], "questions.mjs": ["add", "list", "answer", "applied"],
-  "worklog.mjs": ["add", "query", "last-report", "report-path"], "dashboard.mjs": [null, "serve"], "docs-check.mjs": [null, "check", "index"],
-  "health.mjs": [null, "check", "hooks"], "evidence.mjs": [null, "status", "audit", "add", "accept", "reject"],
+  "worklog.mjs": ["add", "query", "last-report", "report-path"], "dashboard.mjs": [null, "serve", "evidence"], "docs-check.mjs": [null, "check", "index"],
+  "health.mjs": [null, "check", "hooks"], "evidence.mjs": [null, "status", "audit", "add", "accept", "reject"], "metrics.mjs": [null, "show"],
 };
 const every = Object.entries(COMMANDS).flatMap(([script, list]) => list.map((c) => [script, c ? [c] : []]));
 

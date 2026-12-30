@@ -58,6 +58,9 @@ export const METRICS = {
   caught: ["quality", "", "measured", ["Faults found before the work was called done", "ข้อผิดพลาดที่เจอก่อนบอกว่าเสร็จ"], ["Checks linked to a work that failed before its done entry and passed later.", "การตรวจของงานที่ล้มก่อนรายการเสร็จ และผ่านในภายหลัง"], ["Failures made on purpose, to show the fault first, are left out only when they were named so.", "ตัดการล้มที่ตั้งใจออกได้เฉพาะเมื่อระบุไว้"], JUDGED],
   owner: ["quality", "", "measured", ["Work that waits for you", "งานที่รอคุณตัดสิน"], ["Work that asks for the owner's decision now.", "งานที่ขอการตัดสินของเจ้าของตอนนี้"], ["", ""], JUDGED],
 };
+// Something this computer can check itself: a commit in git, a run it saw, a file that did not change, the owner's word.
+export const seen = (w) => Boolean(w.commits.length || w.runs.some((r) => r.seen) || w.artifacts.some((a) => a.state === "intact") || w.approval === "accepted");
+export const proven = (w) => w.verification === "VERIFIED";
 const week = (t) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return lib.day(d); };
 
 export function measure(s, activity, { days = 30, now = new Date() } = {}) {
@@ -106,10 +109,9 @@ export function measure(s, activity, { days = 30, now = new Date() } = {}) {
   const known = [...shared, ...extra].filter((x) => typeof x.spared === "number"), gross = known.reduce((a, x) => a + x.spared, 0), cost = over.reduce((a, x) => a + x, 0);
   put("saved", known.length ? gross - cost : null, known.length, { num: round(gross), den: round(cost) });
 
-  const seen = (w) => w.commits.length || w.runs.some((r) => r.seen) || w.artifacts.some((a) => a.state === "intact") || w.approval === "accepted";
   const own = (w) => w.runs.filter((r) => r.seen && !r.before && r.link !== "same files"), checked = works.filter((w) => w.runs.some((r) => r.seen));
   share("coverage", done.filter(seen), done);
-  share("verified", done.filter((w) => w.verification === "VERIFIED"), done);
+  share("verified", done.filter(proven), done);
   count("bare", done.filter((w) => !seen(w)), done.length);
   const mine = works.filter((w) => own(w).length);
   share("first", mine.filter((w) => own(w)[0].result === "pass"), mine);

@@ -5,6 +5,7 @@
 // record, and writes one HTML file. With "serve" it keeps a page open on this machine instead: that page shows
 // the present state on every load and saves the answer the operator types under a question.
 // Usage: dashboard.mjs [--group <g> | --project <n> | --all] [--days 7] [--lang th|en] [--out <file>] [--text | --json]
+//        dashboard.mjs evidence [the same scope] [--out <file> | --json]   what each piece of work has to show for itself
 //        dashboard.mjs serve [--port 4747] [--open] [--hours 12] [the same scope flags]
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -13,6 +14,8 @@ import http from "node:http";
 import path from "node:path";
 import * as lib from "./lib.mjs";
 import { read as readBugs } from "./bugs.mjs";
+import { collect as evidence, html as evidencePage } from "./evidence-page.mjs";
+import { proven } from "./metrics.mjs";
 import { isRed } from "./policy.mjs";
 import { giveAnswer, read as readQuestions } from "./questions.mjs";
 import { readRuns, runsFile } from "./run-log.mjs";
@@ -199,7 +202,7 @@ export function gather(o = {}, env = process.env) {
 }
 
 const WORDS = {
-  en: { title: "instinct dashboard", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", bugs: "Bug inbox", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
+  en: { title: "instinct dashboard", evidence: "Evidence of the work, installs and numbers", last: (d) => `last ${d} days`, questions: "Waiting for your answer", running: "Running now", bugs: "Bug inbox", active: "In progress", waiting: "Waiting for a merge", finished: "Finished in this period", team: "Team", tests: "Tests", none: "Nothing here.",
     id: "Id", question: "Question", holds: "What waits", took: "What the run did instead", age: "Age", task: "Task", level: "Level", steps: "Steps", stop: "Stop line", moved: "Last change", branch: "Branch", seat: "Agent and model", jobs: "Jobs", by: "By level", notStarted: "Did not start", tier: "Tier", runs: "Runs", failed: "Failed", median: "Median pass", lastPass: "Last pass", when: "When", what: "What",
     blocked: "blocked", parked: "parked", nothing: "nothing waits", fallbacks: (n) => `Times a native subagent stood in for an Orca worker: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u} ago`, units: ["min", "h", "d"], answer: 'To answer, tell the lead in the chat, such as "Q2: half up".', made: "Made", noFolder: "folder not found",
     report: "Report", result: "State", where: "Where it went", tries: "Tries", states: { new: "new", working: "in hand" },
@@ -209,7 +212,7 @@ const WORDS = {
     answered: "Answered here, waiting for an agent to act", waitsOn: "waits for this answer", answerCol: "Answer", context: "Why it came up", recommend: "The run would pick", wentOn: "The run went on with", undo: "undo", typeAnswer: "Type your answer", save: "Save answer", copy: "Copy answer", empty: "Type an answer first.", failed2: "Not saved:",
     saved: "Saved. No agent is woken: the next session in this project acts on it, or tell the lead to go on.", copied: "Copied. Paste it in the chat with the lead.", select: "Could not copy. The line is selected: copy it and paste it in the chat with the lead.",
     answerStatic: "This page is a file and cannot save. Type the answer, press Copy, and paste it in the chat with the lead. To save from the page itself, open it with: dashboard.mjs serve", answerLive: "An answer is saved to the question queue at once and cannot be changed after. No agent is woken by it: the next session in the project reads it." },
-  th: { title: "instinct dashboard", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", bugs: "คิว bug", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
+  th: { title: "instinct dashboard", evidence: "หลักฐานของงาน การติดตั้ง และตัวเลข", last: (d) => `${d} วันล่าสุด`, questions: "รอคุณตอบ", running: "กำลังรันอยู่", bugs: "คิว bug", active: "งานที่กำลังทำ", waiting: "รอ merge", finished: "เสร็จในช่วงนี้", team: "ทีม", tests: "เทสต์", none: "ไม่มีรายการ",
     id: "รหัส", question: "คำถาม", holds: "ขวางอะไร", took: "ที่ทำไปก่อน", age: "อายุ", task: "งาน", level: "ระดับ", steps: "ขั้น", stop: "เงื่อนไขหยุด", moved: "ขยับล่าสุด", branch: "Branch", seat: "agent และโมเดล", jobs: "งาน", by: "ตามระดับ", notStarted: "เริ่มไม่สำเร็จ", tier: "ชุด", runs: "รัน", failed: "ไม่ผ่าน", median: "เวลากลางที่ผ่าน", lastPass: "ผ่านล่าสุด", when: "เมื่อ", what: "อะไร",
     blocked: "ติดขัด", parked: "จดคำถามไว้", nothing: "ไม่ขวาง", fallbacks: (n) => `จำนวนครั้งที่ subagent ในตัวทำแทน worker ของ Orca: ${n}`, mode: "mode", land: "land", ago: (n, u) => `${n} ${u}ก่อน`, units: ["นาที", "ชม.", "วัน"], answer: 'ตอบได้โดยบอก lead ในแชต เช่น "Q2: ปัดขึ้น"', made: "สร้างเมื่อ", noFolder: "หาโฟลเดอร์ไม่เจอ",
     report: "รายงาน", result: "สถานะ", where: "ผลอยู่ที่", tries: "ครั้งที่ลอง", states: { new: "ใหม่", working: "กำลังแก้" },
@@ -348,7 +351,8 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.q{font-weight:500}
 .lane i{position:absolute;height:6px;min-width:3px;border-radius:3px}.lane .c{top:1px;background:var(--chart-1,var(--d-hi))}.lane .p{top:13px;background:var(--chart-2,#16a34a)}.lane .f{top:13px;background:var(--destructive,var(--d-warn))}.lane .u{top:13px;background:var(--border,var(--d-line))}
 @media (max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}body{padding:14px}}
 </style></head><body><main>
-<h1>${esc(w.title)}</h1>
+<h1>${esc(w.title)}</h1>${live ? `
+<div class="sub"><a href="evidence">${esc(w.evidence)}</a></div>` : ""}
 <div class="sub">${esc(data.scope)} · ${esc(w.last(data.days))} · ${esc(w.made)} ${esc(`${lib.day(new Date(data.at))} ${new Date(data.at).toTimeString().slice(0, 5)}`)}</div>
 <div class="sub">${data.projects.map((p) => `${esc(p.name)} <span class="tag">${esc(w.mode)} ${esc(p.mode)}</span> <span class="tag">${esc(w.land)} ${esc(p.land)}</span>${p.root ? "" : ` <span class="tag wait">${esc(w.noFolder)}</span>`}`).join(" &nbsp; ")}</div>
 <div class="tiles">${(data.orca === "ok" ? ["questions", "running", "active", "waiting"] : ["questions", "active", "waiting", "finished"]).map((k, i) => `<div class="tile${i === 0 && count(k) ? " first" : ""}"><b>${count(k)}</b>${esc(w[k])}</div>`).join("")}</div>
@@ -384,6 +388,8 @@ ${parts.map(table).join("\n")}
 `;
 }
 
+const langOf = (o, env = process.env) => o.lang || lib.findProject(path.resolve(o.dir || process.cwd()), env)?.lang || Object.values(lib.readRegistry(env).projects).find((p) => p.lang)?.lang || "en";
+
 // The page on this machine only. Another site can make a browser call a local port, so three things must hold
 // before an answer is written: the Host is this machine's own name, the request carries the token only this
 // page was given, and the body is JSON, which a form on another site cannot send.
@@ -395,6 +401,9 @@ export function serve(o = {}, env = process.env) {
     if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.host || "")) return reply(res, 403, { ok: false, error: "this page answers on this machine only" });
     if (req.method === "GET" && where === "/") {
       try { return reply(res, 200, html(gather(o, env), { token }), "text/html"); } catch (err) { return reply(res, 500, String(err.message), "text/plain"); }
+    }
+    if (req.method === "GET" && where === "/evidence") {
+      try { return reply(res, 200, evidencePage(evidence({ ...o, days: undefined, ...(!o.group && !o.project && { all: true }) }, env), { lang: langOf(o, env), live: true }), "text/html"); } catch (err) { return reply(res, 500, String(err.message), "text/plain"); }
     }
     if (req.method === "GET" && where === "/favicon.ico") { res.writeHead(204); return res.end(); }
     if (req.method !== "POST" || where !== "/answer") return reply(res, 404, { ok: false, error: "not found" });
@@ -414,18 +423,34 @@ export function serve(o = {}, env = process.env) {
   });
 }
 
-if (lib.isMain(import.meta.url)) {
+function main() {
   const { command, o } = lib.readArgs(process.argv.slice(2), {
     usage: `Usage: dashboard.mjs [--group <g> | --project <n> | --all] [--days 7] [--lang ${lib.LANGS.join("|")}] [--out <file> | --text | --json] [--dir <folder>]
+       dashboard.mjs evidence [--group <g> | --project <n> | --all] [--days 30] [--lang ${lib.LANGS.join("|")}] [--reference <folder>] [--probe] [--out <file> | --json] [--dir <folder>]
        dashboard.mjs serve [--port 4747] [--open] [--hours 12] [the same scope, days and language]
-The first writes one page. serve keeps a page open on this machine until its hours are over.`,
-    options: { group: "value", project: "value", all: "flag", days: "number", lang: lib.LANGS, out: "value", text: "flag", json: "flag", port: "number", open: "flag", hours: "number" },
-    commands: { page: "group project all days lang out text json", serve: "group project all days lang port open hours" }, fallback: "page",
+The first writes one page. evidence writes another, ~/.instinct/evidence.html: what is proven of each piece of work, the installs and the numbers. serve keeps a page open on this machine until its hours are over.`,
+    options: { group: "value", project: "value", all: "flag", days: "number", lang: lib.LANGS, out: "value", text: "flag", json: "flag", port: "number", open: "flag", hours: "number", reference: "value", probe: "flag" },
+    commands: { evidence: "group project all days lang out json reference probe", page: "group project all days lang out text json", serve: "group project all days lang port open hours" }, fallback: "page",
     oneOf: [["group", "project", "all"], ["out", "text", "json"]],
   });
   const port = Number(o.port ?? 4747), hours = Number(o.hours ?? 12);
   if (!Number.isInteger(port) || port > 65535) lib.misuse("--port is a number from 0 to 65535. 0 picks a free one.");
   if (!(hours > 0)) lib.misuse("--hours needs a positive number");
+  if (command === "evidence") {
+    if (!(Number(o.days ?? 30) > 0)) lib.misuse("--days needs a positive number");
+    // The page is for the owner, who wants all projects unless one is named.
+    const scope = o.group || o.project ? o : { ...o, all: true }, d = evidence(scope);
+    if (o.json) { process.stdout.write(`${JSON.stringify(d, null, 2)}\n`); return; }
+    const file = path.resolve(typeof o.out === "string" ? o.out : path.join(lib.homeDir(), "evidence.html"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const again = `node "${path.resolve(process.argv[1])}" ${process.argv.slice(2).map((a) => (/^[\w=:./\\-]+$/.test(a) ? a : `"${a}"`)).join(" ")}`.replace(/\\/g, "/");
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, evidencePage(d, { lang: langOf(o), command: again }));
+    fs.renameSync(`${file}.${process.pid}.tmp`, file);
+    const done = d.works.filter((w) => w.stage === "done"), n = (s) => done.filter((w) => w.status === s).length;
+    console.log(`evidence: ${file}`);
+    console.log(`${done.length} reported done: ${done.filter(proven).length} proven. By status: ${n("VERIFIED")} verified, ${n("PENDING OWNER REVIEW")} waiting for you, ${n("STALE")} out of date, ${n("FAILED")} failed, ${n("REPORTED")} reported only`);
+    return;
+  }
   const data = gather(o);
   if (command === "serve") {
     const server = serve(o);
@@ -448,3 +473,4 @@ The first writes one page. serve keeps a page open on this machine until its hou
     console.log(`${n("questions")} waiting for an answer, ${data.orca === "ok" ? `${n("running")} agents running now, ` : ""}${n("active")} in progress, ${n("waiting")} waiting for a merge, ${n("finished")} finished in ${data.days} days`);
   }
 }
+if (lib.isMain(import.meta.url)) main();
