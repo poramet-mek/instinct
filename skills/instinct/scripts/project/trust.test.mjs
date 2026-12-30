@@ -277,9 +277,11 @@ test("before and after: only a check after the work speaks for it", () => {
   assert.deepEqual([all.c21.missing.includes("picture"), all.c21.approval, all.c22.missing.includes("before")], [true, "none", true]);
   // The full test is found by its files alone. It would speak for all of the work above, so it has a repository of its own.
   const s = repo("order17", "--test", `full=${pass}`);
-  put(s, "f.txt", "1\n"); const c = commit(s), whole = tested(s, "--tier", "full");
+  const was = git(s, "rev-parse", "HEAD^{tree}"); put(s, "f.txt", "1\n"); const c = commit(s), whole = tested(s, "--tier", "full");
+  fs.writeFileSync(log(s), `${JSON.stringify({ ...lines(s).find((x) => x.exec === whole), exec: "00000000000000bb", result: "fail", tree: was, input: was, at: "2026-01-01T00:00:01.000Z", started: "2026-01-01T00:00:00.000Z" })}\n${fs.readFileSync(log(s), "utf8")}`);
   add(s, "free", c); add(s, "c17", c, `before:${whole}`);
   const { free, c17 } = works(s);
+  assert.equal(codes(free).includes("red-before"), false, "the full test failed before, and nothing says for whose work");
   assert.deepEqual([free.status, c17.status, codes(c17).includes("before-only")], ["VERIFIED", "REPORTED", true]);
   // What the owner says settles no work that a test has to settle.
   const accept = (w) => { const f = path.join(HOME, "evidence/g/order.jsonl"); put(path.dirname(f), "order.jsonl", `${fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""}${JSON.stringify({ id: `a${w.task}`, at: new Date().toISOString(), for: w.for, type: "approval", source: "operator", verdict: "accept", basis: w.basis })}\n`); };

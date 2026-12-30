@@ -262,7 +262,8 @@ function weigh(repo, linked, was, now, last) {
     // The full test covers everybody's work. It speaks against this one only on the very files that this one left or passed on.
     && (link !== "same files" || x.tree === last || x.tree === pass?.x.tree)).sort((a, b) => byTime(a.x, b.x));
   const later = live.some(({ x, link }) => link === "same files" && isRed(x) && !x.dirty && covers(repo, x, now) && !after.some(({ x: p }) => closes(p, x)) && !reds.some((r) => r.x === x));
-  const before = pass && live.filter(({ x }) => isRed(x) && x.at < pass.x.at && sameCheck(x, pass.x) && x.tree !== pass.x.tree && !covers(repo, x, was)).sort((a, b) => byTime(a.x, b.x))[0];
+  // The full test may have failed for the work of anybody, so only a run that belongs to this work shows its fault.
+  const before = pass && live.filter(({ x, link }) => link !== "same files" && repo.tree(x.tree) && isRed(x) && x.at < pass.x.at && sameCheck(x, pass.x) && x.tree !== pass.x.tree && !covers(repo, x, was)).sort((a, b) => byTime(a.x, b.x))[0];
   return { pass, old, red: reds.at(-1) || null, later, before: before || null };
 }
 
